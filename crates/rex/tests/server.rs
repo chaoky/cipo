@@ -2,27 +2,40 @@
 
 use anyhow::Result;
 use rex::{
-    Client, Size, Status, Stream, block_event,
-    input::{self, Action, Mods},
+    Action, Activity, Block, Client, Event, Input, Key, Mods, Size, Status, Stream,
     testing::{Server, plain_shell, text_when},
 };
 use std::time::Duration;
 
-async fn type_line(client: &Client, block: &rex::Block, line: &str) -> Result<()> {
+async fn press(
+    client: &Client,
+    block: &Block,
+    name: Option<&'static str>,
+    text: &str,
+    mods: Mods,
+) -> Result<()> {
+    let key = Key {
+        name,
+        text: text.into(),
+        mods,
+        action: Action::Press,
+    };
+    client.input(block, &Input::Key(key)).await
+}
+
+async fn type_line(client: &Client, block: &Block, line: &str) -> Result<()> {
     for c in line.chars() {
-        let event = input::key(None, &c.to_string(), Mods::default(), Action::Press);
-        client.input(block, event).await?;
+        press(client, block, None, &c.to_string(), Mods::default()).await?;
     }
-    let enter = input::key(Some("enter"), "", Mods::default(), Action::Press);
-    client.input(block, enter).await
+    press(client, block, Some("enter"), "", Mods::default()).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     let server = Server::start().await?;
     let (client, mut events) = Client::connect(&server.socket()).await?;
-    let (session, _) = client.open_session("teia").await?;
-    let (again, _) = client.open_session("teia").await?;
+    let session = client.open_session("teia").await?;
+    let again = client.open_session("teia").await?;
     assert_eq!(session, again, "the session is reused");
 
     let mut spawn = plain_shell();
@@ -42,16 +55,14 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     // Ctrl+C reaches the program.
     type_line(&client, &block, "sleep 60").await?;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(client.activity(&block).await?, (true, false));
+    assert_eq!(client.activity(&block).await?, Activity::Busy);
     let ctrl = Mods {
         ctrl: true,
         ..Default::default()
     };
-    client
-        .input(&block, input::key(None, "c", ctrl, Action::Press))
-        .await?;
+    press(&client, &block, None, "c", ctrl).await?;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(client.activity(&block).await?, (false, false));
+    assert_eq!(client.activity(&block).await?, Activity::Quiet);
 
     let size = Size {
         cols: 91,
@@ -69,28 +80,26 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
         r"printf '\033]7501;state=blocked:kind=question:msg=cGljayBvbmU=\007'",
     )
     .await?;
+    let asks = Status::Blocked("pick one".into());
     let seen = tokio::time::timeout(Duration::from_secs(5), async {
         while let Some(event) = events.recv().await {
-            if let Some((id, "program_status_changed", _)) = block_event(&event) {
-                return id == block.id;
+            if event == Event::Changed(block.id.clone())
+                && client.status(&block).await?.as_ref() == Some(&asks)
+            {
+                return anyhow::Ok(true);
             }
         }
-        false
+        Ok(false)
     });
-    assert!(seen.await?);
-    assert_eq!(
-        client.status(&block).await?,
-        Some(Status {
-            state: "blocked".into(),
-            message: "pick one".into()
-        })
-    );
+    assert!(seen.await??);
 
     type_line(&client, &block, "exit").await?;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(client.activity(&block).await?, (false, true));
+    assert_eq!(client.activity(&block).await?, Activity::Ended);
+    while events.try_recv().is_ok() {}
     client.close(&block).await?;
     assert_eq!(client.blocks(&session).await?, []);
+    while events.recv().await.expect("still connected") != Event::Closed(block.id.clone()) {}
     Ok(())
 }
 
@@ -99,7 +108,7 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     let server = Server::start().await?;
     let relay = server.relay()?;
     let (client, mut events) = Client::connect(&relay.path).await?;
-    let (session, instance) = client.open_session("teia").await?;
+    let session = client.open_session("teia").await?;
     let block = client.spawn(&session, &plain_shell()).await?;
     let mut stream = Stream::open(&client, &block).await?;
     assert!(stream.next().await.unwrap().starts_with(b"GHOSTSNP"));
@@ -113,8 +122,8 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     assert!(client.blocks(&session).await.is_err());
 
     let (client, _events) = Client::connect(&relay.path).await?;
-    let (same, still) = client.open_session("teia").await?;
-    assert_eq!((same, still), (session.clone(), instance));
+    let same = client.open_session("teia").await?;
+    assert_eq!(same, session);
     assert_eq!(client.blocks(&session).await?, std::slice::from_ref(&block));
     text_when(&client, &block, |t| t.contains("still-2")).await?;
     assert!(Stream::open(&client, &block).await?.next().await.is_some());
@@ -125,11 +134,11 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
 async fn a_restarted_server_has_a_new_name() -> Result<()> {
     let mut server = Server::start().await?;
     let (client, _events) = Client::connect(&server.socket()).await?;
-    let (_, before) = client.open_session("teia").await?;
+    let before = client.open_session("teia").await?.server;
     drop(client);
     server.restart().await?;
     let (client, _events) = Client::connect(&server.socket()).await?;
-    let (_, after) = client.open_session("teia").await?;
+    let after = client.open_session("teia").await?.server;
     assert_ne!(before, after);
     Ok(())
 }

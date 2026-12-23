@@ -15,8 +15,8 @@ component CardView inherits Rectangle {
 
     x: root.card.x * root.zoom;
     y: root.card.y * root.zoom;
-    width: 230px * root.zoom;
-    height: 72px * root.zoom;
+    width: Teia.card-width * root.zoom;
+    height: Teia.card-height * root.zoom;
 
     face := Press {
         label: root.card.node.title;
@@ -133,18 +133,24 @@ export component Map inherits Rectangle {
     }
 
     // Moves a place on the map to the middle of the view.
-    public function centre(x: length, y: length) {
+    function centre(x: length, y: length) {
         root.touched = true;
         root.gliding = true;
         root.pan-x = root.width / 2 - x * root.zoom;
         root.pan-y = root.height / 2 - y * root.zoom;
     }
 
-    // The same, but only for a card that isn't fully in view.
-    public function reveal(x: length, y: length) {
-        if (root.pan-x + (x - 115px) * root.zoom < 0 || root.pan-x + (x + 115px) * root.zoom > root.width || root.pan-y + (y - 36px) * root.zoom < 0 || root.pan-y + (y + 36px) * root.zoom > root.height) {
-            root.centre(x, y);
+    // Moves the map only if the card isn't fully in view.
+    public function reveal(card: Card) {
+        if (root.sees(root.pan-x + card.x * root.zoom, Teia.card-width * root.zoom, root.width) && root.sees(root.pan-y + card.y * root.zoom, Teia.card-height * root.zoom, root.height)) {
+            return;
         }
+        root.centre(card.x + Teia.card-width / 2, card.y + Teia.card-height / 2);
+    }
+
+    // Whether something fits between the edges, along one direction.
+    pure function sees(start: length, size: length, space: length) -> bool {
+        return start >= 0 && start + size <= space;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -161,7 +167,7 @@ export component Map inherits Rectangle {
         }
     }
 
-    public function fit() {
+    function fit() {
         root.gliding = false;
         root.zoom = clamp(min(root.width / max(1px, Teia.map-width), root.height / max(1px, Teia.map-height)), 0.25, 1);
         root.pan-x = (root.width - Teia.map-width * root.zoom) / 2;

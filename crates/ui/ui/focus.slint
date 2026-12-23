@@ -5,10 +5,6 @@ import { Icon } from "parts.slint";
 
 // The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse.
 component Terminal inherits Rectangle {
-    public function take-focus() {
-        keys.focus();
-    }
-
     background: Theme.terminal;
     border-radius: 10px;
     border-width: keys.has-focus ? 1px : 0px;
@@ -26,11 +22,11 @@ component Terminal inherits Rectangle {
             Teia.screen-focus(false);
         }
         key-pressed(event) => {
-            Teia.screen-key(event.text, event.modifiers.shift, event.modifiers.control, event.modifiers.alt, event.modifiers.meta, event.repeat, true);
+            Teia.screen-key(event, true);
             return accept;
         }
         key-released(event) => {
-            Teia.screen-key(event.text, event.modifiers.shift, event.modifiers.control, event.modifiers.alt, event.modifiers.meta, false, false);
+            Teia.screen-key(event, false);
             return accept;
         }
 
@@ -69,10 +65,10 @@ component Terminal inherits Rectangle {
                     if (event.kind == PointerEventKind.down) {
                         keys.focus();
                     }
-                    Teia.screen-mouse(event.kind, event.button, self.mouse-x / 1phx, self.mouse-y / 1phx, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                    Teia.screen-mouse(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
                 }
                 scroll-event(event) => {
-                    Teia.screen-wheel(event.delta-y / 1px, self.mouse-x / 1phx, self.mouse-y / 1phx, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                    Teia.screen-wheel(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
                     return accept;
                 }
             }
@@ -106,7 +102,7 @@ component Block inherits VerticalLayout {
                 text: root.block.code;
                 font-family: Theme.mono;
                 font-size: 15px;
-                color: #ffe3e9;
+                color: Theme.terminal-text;
                 wrap: word-wrap;
             }
         }
@@ -138,7 +134,7 @@ component Block inherits VerticalLayout {
                 height: 18px;
                 border-radius: 4px;
                 border-width: 1.5px;
-                border-color: #b4748c;
+                border-color: Theme.outline;
                 accessible-role: checkbox;
                 accessible-checked: root.block.kind == BlockKind.done;
                 accessible-label: "Task";
@@ -155,7 +151,7 @@ component Block inherits VerticalLayout {
             horizontal-stretch: 1;
             text: root.block.text;
             default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-            default-color: #ffe3e9;
+            default-color: Theme.terminal-text;
             link-color: Theme.accent;
             link-clicked(link) => {
                 Teia.follow(link);

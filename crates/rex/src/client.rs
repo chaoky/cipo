@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, anyhow, bail};
+use crate::Event;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
@@ -44,9 +45,10 @@ pub(crate) async fn websocket(
     Ok(client_async(request, stream).await?.0)
 }
 
-/// Rex's events, in order. The channel closes when the connection does.
-pub type Events = mpsc::UnboundedReceiver<Value>;
+/// What happens in Rex, in order. The channel closes when the connection does.
+pub type Events = mpsc::UnboundedReceiver<Event>;
 
+type Socket = WebSocketStream<UnixStream>;
 type Waiting = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value>>>>>;
 
 /// A control connection. Clones share it.
@@ -61,60 +63,22 @@ pub struct Client {
 impl Client {
     pub async fn connect(socket: &Path) -> Result<(Self, Events)> {
         let mut ws = websocket(socket, "/api/control", "rex.control.v1").await?;
-        let hello = json!({
-            "type": "hello",
-            "client": {
-                "kind": "cli",
-                "platform": std::env::consts::OS,
-                "name": "teia",
-                "version": env!("CARGO_PKG_VERSION"),
-            },
-            "api_revision": API_REVISION,
-        });
-        ws.send(Message::text(hello.to_string())).await?;
-        let answer = tokio::time::timeout(TIMEOUT, ws.next())
-            .await?
-            .context("Rex closed the connection")??;
-        let welcome: Value = serde_json::from_str(answer.to_text()?)?;
-        if welcome["type"] != "welcome" {
-            bail!("Rex refused the connection: {welcome}");
-        }
+        shake_hands(&mut ws).await?;
 
-        let (requests, mut outgoing) = mpsc::unbounded_channel();
+        let (requests, outgoing) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
         let waiting = Waiting::default();
+        tokio::spawn(carry(ws, outgoing, waiting.clone(), events));
         let client = Self {
             requests,
-            waiting: waiting.clone(),
+            waiting,
             next: Arc::default(),
             socket: socket.into(),
         };
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    message = outgoing.recv() => match message {
-                        Some(message) => if ws.send(message).await.is_err() { break },
-                        // Every clone of the client is gone.
-                        None => break,
-                    },
-                    message = ws.next() => match message {
-                        Some(Ok(Message::Text(text))) => {
-                            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                                route(value, &waiting, &events);
-                            }
-                        }
-                        Some(Ok(Message::Close(_)) | Err(_)) | None => break,
-                        Some(Ok(_)) => {}
-                    },
-                }
-            }
-            // Dropping the senders tells everyone who still waits.
-            waiting.lock().unwrap().clear();
-        });
         Ok((client, incoming))
     }
 
-    pub async fn call(&self, method: &str, payload: Value) -> Result<Value> {
+    pub(crate) async fn call(&self, method: &str, payload: Value) -> Result<Value> {
         let id = format!("teia-{}", self.next.fetch_add(1, Ordering::Relaxed));
         let (answer, answered) = oneshot::channel();
         self.waiting.lock().unwrap().insert(id.clone(), answer);
@@ -139,23 +103,74 @@ impl Client {
     }
 }
 
-fn route(value: Value, waiting: &Waiting, events: &mpsc::UnboundedSender<Value>) {
-    if value["type"] != "response" {
-        let _ = events.send(value);
-        return;
+async fn shake_hands(ws: &mut Socket) -> Result<()> {
+    let hello = json!({
+        "type": "hello",
+        "client": {
+            "kind": "cli",
+            "platform": std::env::consts::OS,
+            "name": "teia",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+        "api_revision": API_REVISION,
+    });
+    ws.send(Message::text(hello.to_string())).await?;
+    let answer = tokio::time::timeout(TIMEOUT, ws.next())
+        .await?
+        .context("Rex closed the connection")??;
+    let welcome: Value = serde_json::from_str(answer.to_text()?)?;
+    ensure!(
+        welcome["type"] == "welcome",
+        "Rex refused the connection: {welcome}"
+    );
+    Ok(())
+}
+
+/// Carries messages both ways until either side is gone.
+async fn carry(
+    mut ws: Socket,
+    mut outgoing: mpsc::UnboundedReceiver<Message>,
+    waiting: Waiting,
+    events: mpsc::UnboundedSender<Event>,
+) {
+    loop {
+        tokio::select! {
+            // No more requests means that every clone of the client is gone.
+            request = outgoing.recv() => match request {
+                Some(request) => if ws.send(request).await.is_err() { break },
+                None => break,
+            },
+            message = ws.next() => match message {
+                Some(Ok(Message::Text(text))) => deliver(&text, &waiting, &events),
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            },
+        }
     }
-    let id = value["id"].as_str().unwrap_or_default();
-    let Some(answer) = waiting.lock().unwrap().remove(id) else {
+    // Dropping the senders tells everyone who still waits.
+    waiting.lock().unwrap().clear();
+}
+
+/// Gives an answer to whoever asked, and an event to whoever listens.
+fn deliver(text: &str, waiting: &Waiting, events: &mpsc::UnboundedSender<Event>) {
+    let Ok(message) = serde_json::from_str::<Value>(text) else {
         return;
     };
-    let _ = answer.send(match value.get("error") {
-        Some(error) if !error.is_null() => Err(anyhow!(
-            "{}",
-            error["message"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| error.to_string())
-        )),
-        _ => Ok(value["payload"].clone()),
-    });
+    if message["type"] == "response" {
+        let id = message["id"].as_str().unwrap_or_default();
+        if let Some(asker) = waiting.lock().unwrap().remove(id) {
+            let _ = asker.send(answer(&message));
+        }
+    } else if let Some(event) = Event::read(&message) {
+        let _ = events.send(event);
+    }
+}
+
+fn answer(response: &Value) -> Result<Value> {
+    let error = &response["error"];
+    if error.is_null() {
+        return Ok(response["payload"].clone());
+    }
+    let reason = error["message"].as_str().map(str::to_owned);
+    Err(anyhow!(reason.unwrap_or_else(|| error.to_string())))
 }

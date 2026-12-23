@@ -17,46 +17,65 @@ pub struct Agent<'a> {
     pub project: &'a Path,
     /// The `teia` program, which is also the MCP server.
     pub teia: &'a Path,
-    /// This node's conversation. The caller keeps it.
-    pub session: &'a str,
-    /// Whether that conversation already has a transcript to go on from.
-    pub resume: bool,
+    pub conversation: &'a Conversation,
+}
+
+/// Claude Code's own ID for a conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Conversation {
+    New(String),
+    Old(String),
+}
+
+impl Conversation {
+    /// Goes on with a saved conversation if Claude Code still has it. It deletes old ones.
+    pub fn resume_or_new(saved: Option<&str>) -> Self {
+        saved
+            .filter(|id| config_folder().is_some_and(|folder| has_transcript(&folder, id)))
+            .map_or_else(
+                || Self::New(uuid::Uuid::new_v4().to_string()),
+                |id| Self::Old(id.into()),
+            )
+    }
+
+    pub fn id(&self) -> &str {
+        match self {
+            Self::New(id) | Self::Old(id) => id,
+        }
+    }
+
+    fn option(&self) -> &'static str {
+        match self {
+            Self::New(_) => "--session-id",
+            Self::Old(_) => "--resume",
+        }
+    }
 }
 
 impl Agent<'_> {
     pub fn command(&self) -> Vec<String> {
-        let project = self.project.to_string_lossy();
-        let tools = json!({ "mcpServers": { "teia": {
-            "command": self.teia,
-            "args": ["mcp"],
-            "env": { PROJECT: project, NODE: self.node },
-        }}});
-        let session = if self.resume {
-            "--resume"
-        } else {
-            "--session-id"
-        };
         [
             "claude",
-            session,
-            self.session,
+            self.conversation.option(),
+            self.conversation.id(),
             "--name",
             self.title,
             "--mcp-config",
-            &tools.to_string(),
+            &self.tools(),
         ]
         .map(str::to_owned)
         .into()
     }
-}
 
-pub fn new_session() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-/// Whether Claude Code still has the conversation. It deletes old ones.
-pub fn has_transcript(session: &str) -> bool {
-    config_folder().is_some_and(|folder| has_transcript_in(&folder, session))
+    /// Tells Claude Code to start `teia mcp` for this node.
+    fn tools(&self) -> String {
+        json!({ "mcpServers": { "teia": {
+            "command": self.teia,
+            "args": ["mcp"],
+            "env": { PROJECT: self.project.to_string_lossy(), NODE: self.node },
+        }}})
+        .to_string()
+    }
 }
 
 fn config_folder() -> Option<PathBuf> {
@@ -67,7 +86,7 @@ fn config_folder() -> Option<PathBuf> {
 
 /// Transcripts are in one folder per working directory, whose name Claude Code makes up. So look
 /// in all of them.
-fn has_transcript_in(config: &Path, session: &str) -> bool {
+fn has_transcript(config: &Path, session: &str) -> bool {
     let file = format!("{session}.jsonl");
     fs::read_dir(config.join("projects"))
         .into_iter()
@@ -80,21 +99,20 @@ fn has_transcript_in(config: &Path, session: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn command(resume: bool) -> Vec<String> {
+    fn command(conversation: &Conversation) -> Vec<String> {
         Agent {
             node: "7f3a",
             title: "Email \"receipts\"",
             project: Path::new("/home/me/my shop"),
             teia: Path::new("/bin/teia"),
-            session: "0-1-2",
-            resume,
+            conversation,
         }
         .command()
     }
 
     #[test]
     fn a_new_agent_knows_its_node_and_has_the_tools() {
-        let command = command(false);
+        let command = command(&Conversation::New("0-1-2".into()));
         assert_eq!(
             command[..5],
             [
@@ -115,17 +133,18 @@ mod tests {
 
     #[test]
     fn an_old_agent_goes_on_where_it_was() {
-        assert_eq!(command(true)[1..3], ["--resume", "0-1-2"]);
+        let command = command(&Conversation::Old("0-1-2".into()));
+        assert_eq!(command[1..3], ["--resume", "0-1-2"]);
     }
 
     #[test]
     fn finds_a_transcript_in_any_folder() {
         let config = tempfile::tempdir().unwrap();
-        assert!(!has_transcript_in(config.path(), "abc"));
+        assert!(!has_transcript(config.path(), "abc"));
         let folder = config.path().join("projects/-home-me");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("abc.jsonl"), "").unwrap();
-        assert!(has_transcript_in(config.path(), "abc"));
-        assert!(!has_transcript_in(config.path(), "abcd"));
+        assert!(has_transcript(config.path(), "abc"));
+        assert!(!has_transcript(config.path(), "abcd"));
     }
 }

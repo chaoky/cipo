@@ -1,7 +1,7 @@
 //! From a key in the window, through a real Rex server, to pixels on the screen and back again after
 //! the connection drops.
 
-use app::{App, Config, ui::Teia};
+use app::{App, Config, Message, ui::Teia};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex::{
     Block, Client,
@@ -111,7 +111,7 @@ fn a_shell_in_the_window() {
             };
 
             until(&app, "Rex is there", || teia.get_problem().is_empty()).await;
-            app.open("dev");
+            app.send(Message::Open("dev".into()));
             until(&app, "the first frame", || {
                 teia.get_screen().row_count() > 10
             })
@@ -164,9 +164,9 @@ fn a_shell_in_the_window() {
             shows("back-2").await;
 
             // Leaving doesn't end the program, and a new window finds it again.
-            app.select(None);
+            app.send(Message::Deselect);
             assert_eq!(teia.get_screen().row_count(), 0);
-            app.open("dev");
+            app.send(Message::Open("dev".into()));
             shows("back-2").await;
 
             until(&app, "shown again", || teia.get_screen().row_count() > 0).await;

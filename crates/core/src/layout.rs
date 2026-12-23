@@ -6,12 +6,24 @@ use std::{
     iter,
 };
 
-pub const CARD: (f32, f32) = (230., 72.);
+pub struct Size {
+    pub width: f32,
+    pub height: f32,
+}
+
+pub const CARD: Size = Size {
+    width: 230.,
+    height: 72.,
+};
 /// From one level's cards to the next.
 const LEVEL: f32 = 320.;
 /// From one card to the one below.
 const ROW: f32 = 92.;
-const MARGIN: (f32, f32) = (70., 30.);
+/// Around the whole map.
+const MARGIN: Size = Size {
+    width: 70.,
+    height: 30.,
+};
 
 /// Nodes whose children are hidden.
 pub type Collapsed = HashSet<String>;
@@ -70,16 +82,16 @@ pub fn map(project: &Project, collapsed: &Collapsed) -> Map {
     let left = Stack::side(project, collapsed, left);
 
     let tall = right.height.max(left.height).max(ROW);
-    let origin = MARGIN.0 + left.depth() as f32 * LEVEL;
+    let origin = MARGIN.width + left.depth() as f32 * LEVEL;
     let root = Card {
         id: project.root().id.clone(),
         x: origin,
-        y: MARGIN.1 + (tall - ROW) / 2.,
+        y: MARGIN.height + (tall - ROW) / 2.,
         leftward: false,
     };
     Map {
-        width: (right.depth() + left.depth()) as f32 * LEVEL + CARD.0 + 2. * MARGIN.0,
-        height: tall + ROW - CARD.1 + MARGIN.1,
+        width: (right.depth() + left.depth()) as f32 * LEVEL + CARD.width + 2. * MARGIN.width,
+        height: tall + ROW - CARD.height + MARGIN.height,
         cards: iter::once(root)
             .chain(right.cards(origin, tall, false))
             .chain(left.cards(origin, tall, true))
@@ -177,7 +189,7 @@ impl<'a> Stack<'a> {
     /// On one side of the root's `origin`, in the middle of the map's height.
     fn cards(self, origin: f32, tall: f32, leftward: bool) -> impl Iterator<Item = Card> {
         let level = if leftward { -LEVEL } else { LEVEL };
-        let top = MARGIN.1 + (tall - self.height) / 2.;
+        let top = MARGIN.height + (tall - self.height) / 2.;
         self.places.into_iter().map(move |place| Card {
             id: place.node.id.clone(),
             x: origin + place.depth as f32 * level,
@@ -229,32 +241,40 @@ impl Paths {
 /// How far the arrow's tip and the line's end stay off the card.
 const TIP: f32 = 1.;
 const LINE_END: f32 = 9.;
-/// The arrow's length, and half its width.
-const ARROW: (f32, f32) = (10., 5.);
+const ARROW_LENGTH: f32 = 10.;
+const ARROW_HALF: f32 = 5.;
 
 fn curve(from: &Card, to: &Card) -> String {
-    let start = if to.leftward { from.x } else { from.x + CARD.0 };
+    let start = if to.leftward {
+        from.x
+    } else {
+        from.x + CARD.width
+    };
     let (end, middle) = (before(to, LINE_END), (start + before(to, LINE_END)) / 2.);
     let (y1, y2) = (centre(from), centre(to));
     format!("M{start} {y1}C{middle} {y1} {middle} {y2} {end} {y2}")
 }
 
 fn arrow(to: &Card) -> String {
-    let (tip, base, y) = (before(to, TIP), before(to, TIP + ARROW.0), centre(to));
-    format!("M{tip} {y}L{base} {}L{base} {}Z", y - ARROW.1, y + ARROW.1)
+    let (tip, base, y) = (before(to, TIP), before(to, TIP + ARROW_LENGTH), centre(to));
+    format!(
+        "M{tip} {y}L{base} {}L{base} {}Z",
+        y - ARROW_HALF,
+        y + ARROW_HALF
+    )
 }
 
 /// This far from the side where a card's line arrives.
 fn before(card: &Card, distance: f32) -> f32 {
     if card.leftward {
-        card.x + CARD.0 + distance
+        card.x + CARD.width + distance
     } else {
         card.x - distance
     }
 }
 
 fn centre(card: &Card) -> f32 {
-    card.y + CARD.1 / 2.
+    card.y + CARD.height / 2.
 }
 
 #[cfg(test)]
@@ -316,10 +336,10 @@ mod tests {
         assert!(card("c").x < card("root").x && card("c").leftward);
         assert_eq!(card("a").y, (card("a1").y + card("a2").y) / 2.);
         for (i, a) in map.cards.iter().enumerate() {
-            assert!(a.x >= 0. && a.x + CARD.0 <= map.width);
-            assert!(a.y >= 0. && a.y + CARD.1 <= map.height);
+            assert!(a.x >= 0. && a.x + CARD.width <= map.width);
+            assert!(a.y >= 0. && a.y + CARD.height <= map.height);
             for b in &map.cards[i + 1..] {
-                let apart = (a.x - b.x).abs() >= CARD.0 || (a.y - b.y).abs() >= CARD.1;
+                let apart = (a.x - b.x).abs() >= CARD.width || (a.y - b.y).abs() >= CARD.height;
                 assert!(apart, "{} is over {}", a.id, b.id);
             }
         }

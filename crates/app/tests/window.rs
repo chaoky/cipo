@@ -1,7 +1,7 @@
 //! Drives the real window on Slint's testing backend, which needs no display.
 
 use app::{
-    App, Config,
+    App, Config, Message,
     ui::{AppWindow, Kind, Teia},
 };
 use i_slint_backend_testing::{
@@ -101,11 +101,11 @@ fn a_second_click_opens_a_note() {
 fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
     let (_folder, app) = open();
     let teia = app.window().global::<Teia>();
-    app.open("mail");
+    app.send(Message::Open("mail".into()));
     assert!(teia.get_focus() && !teia.get_terminal());
     teia.invoke_follow("node:paynote".into());
     assert_eq!(selected(&app), "Payment decisions");
-    app.open("pay");
+    app.send(Message::Open("pay".into()));
     assert!(
         teia.get_terminal(),
         "an agent without a summary has a terminal"
@@ -116,7 +116,7 @@ fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
 fn a_selection_inside_something_collapsed_opens_it() {
     let (_folder, app) = open();
     press(app.window(), "Collapse Checkout");
-    app.select(Some("card"));
+    app.send(Message::Select("card".into()));
     assert!(titles(&app).contains(&"Card provider setup".into()));
 }
 
@@ -157,7 +157,7 @@ fn shortcuts_work_after_a_terminal_and_with_a_menu_open() {
     let window = app.window();
     let teia = window.global::<Teia>();
     let switch = [Key::Control.into(), Key::Shift.into(), ' '];
-    app.open("dev");
+    app.send(Message::Open("dev".into()));
     mock_elapsed_time(Duration::from_millis(16));
     assert!(teia.get_terminal());
     for focus in [false, true, false] {

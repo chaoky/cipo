@@ -1,6 +1,6 @@
 //! A Rex server for one test, apart from the user's own, and a connection to it that can be cut.
 
-use crate::{Block, Client, Spawn, TERMINAL};
+use crate::{Block, Client, Program, Spawn};
 use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::{
@@ -98,20 +98,22 @@ impl Server {
         let (cut, cuts) = watch::channel(());
         let server = self.socket();
         tokio::spawn(async move {
-            while let Ok((mut client, _)) = listener.accept().await {
-                let (server, mut cuts) = (server.clone(), cuts.clone());
-                cuts.mark_unchanged();
-                tokio::spawn(async move {
-                    if let Ok(mut server) = UnixStream::connect(server).await {
-                        tokio::select! {
-                            _ = tokio::io::copy_bidirectional(&mut client, &mut server) => {}
-                            _ = cuts.changed() => {}
-                        }
-                    }
-                });
+            while let Ok((client, _)) = listener.accept().await {
+                tokio::spawn(join(client, server.clone(), cuts.clone()));
             }
         });
         Ok(Relay { path, cut })
+    }
+}
+
+/// Passes everything between a client and the server, until the next cut.
+async fn join(mut client: UnixStream, server: PathBuf, mut cuts: watch::Receiver<()>) {
+    cuts.mark_unchanged();
+    if let Ok(mut server) = UnixStream::connect(server).await {
+        tokio::select! {
+            _ = tokio::io::copy_bidirectional(&mut client, &mut server) => {}
+            _ = cuts.changed() => {}
+        }
     }
 }
 
@@ -131,8 +133,7 @@ impl Relay {
 pub fn plain_shell() -> Spawn {
     Spawn {
         label: "test".into(),
-        command: vec!["/bin/sh".into()],
-        shell: Some("none".into()),
+        program: Program::Direct(vec!["/bin/sh".into()]),
         env: vec![("PS1".into(), "$ ".into()), ("ENV".into(), String::new())],
         ..Default::default()
     }
@@ -155,5 +156,5 @@ pub async fn text_when(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    bail!("the {TERMINAL} never got there. It shows:\n{text}")
+    bail!("the terminal never got there. It shows:\n{text}")
 }

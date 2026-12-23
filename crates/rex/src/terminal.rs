@@ -1,7 +1,19 @@
-use crate::{Client, TERMINAL};
+//! What Rex can do with terminals.
+
+use crate::{Client, Input, Spawn};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+
+/// Rex's name for a block that runs a program in a terminal.
+const FLAVOR: &str = "com.superlogical.terminal.shell";
+
+/// A group of terminals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    /// The server's own ID, which is a new one after Rex restarts.
+    pub server: String,
+}
 
 /// A terminal in Rex.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,8 +30,150 @@ pub struct Size {
     pub cell: (u32, u32),
 }
 
+/// What a program says it's doing, through OSC 7501. Claude Code does this.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Waiting for the user's next request.
+    Idle,
+    Working,
+    /// Waiting for an answer to this question.
+    Blocked(String),
+    Error(String),
+    /// Done, or one this version doesn't know.
+    Other,
+}
+
+/// What Rex itself sees of a terminal's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// Only the program it was started with is there.
+    Quiet,
+    /// That one has started another, as a shell does with a command.
+    Busy,
+    Ended,
+}
+
+impl Client {
+    /// Subscribes to every event, and finds or creates the session with this name.
+    pub async fn open_session(&self, label: &str) -> Result<Session> {
+        let server = self.subscribe().await?;
+        let id = match self.find_session(label).await? {
+            Some(id) => id,
+            None => self.create_session(label).await?,
+        };
+        self.call("session.attach", json!({ "session_id": id }))
+            .await?;
+        Ok(Session { id, server })
+    }
+
+    async fn subscribe(&self) -> Result<String> {
+        let scope = json!({ "event_scope": "all", "attach_session_ids": [] });
+        let answer = self.call("session.bootstrap", scope).await?;
+        text(&answer["server_status"]["instance_id"]).context("Rex didn't say who it is")
+    }
+
+    async fn find_session(&self, label: &str) -> Result<Option<String>> {
+        let answer = self.call("session.list", json!({})).await?;
+        let found = items(&answer["sessions"]).find(|s| s["label"] == label);
+        Ok(found.and_then(|s| text(&s["session_id"])))
+    }
+
+    async fn create_session(&self, label: &str) -> Result<String> {
+        let answer = self
+            .call("session.create", json!({ "label": label }))
+            .await?;
+        text(&answer["session_id"]).context("Rex created no session")
+    }
+
+    pub async fn blocks(&self, session: &Session) -> Result<Vec<Block>> {
+        let request = json!({ "session_id": session.id });
+        let answer = self.call("session.list_blocks", request).await?;
+        Ok(items(&answer["blocks"])
+            .filter_map(|block| text(&block["block_id"]))
+            .map(|id| session.block(id))
+            .collect())
+    }
+
+    /// Starts a terminal in a window of its own.
+    pub async fn spawn(&self, session: &Session, spawn: &Spawn) -> Result<Block> {
+        let request = json!({
+            "session_id": session.id,
+            "window_label": spawn.label,
+            "layout": { "block": {
+                "flavor": FLAVOR,
+                "label": spawn.label,
+                "options": spawn.options(),
+            }},
+        });
+        let answer = self.call("session.new_window", request).await?;
+        text(&answer["block_ids"][0])
+            .map(|id| session.block(id))
+            .context("Rex started no terminal")
+    }
+
+    pub async fn close(&self, block: &Block) -> Result<()> {
+        self.block_call("block.close", block, json!({}))
+            .await
+            .map(drop)
+    }
+
+    /// Resizes the terminal. Rex holds a resize back while another client owns the terminal, so this
+    /// takes it over first.
+    pub async fn resize(&self, block: &Block, size: Size) -> Result<()> {
+        let take = json!({
+            "session_id": block.session,
+            "block_ids": [block.id],
+            "mode": "take",
+        });
+        self.call("session.own_block", take).await?;
+        self.method(block, "resize", size.json()).await.map(drop)
+    }
+
+    /// Rex turns this into the bytes the running program expects.
+    pub async fn input(&self, block: &Block, input: &Input) -> Result<()> {
+        self.block_call("block.event", block, json!({ "event": input.json() }))
+            .await
+            .map(drop)
+    }
+
+    /// What the program last said it's doing, if it ever did.
+    pub async fn status(&self, block: &Block) -> Result<Option<Status>> {
+        let answer = self.method(block, "program_status", json!({})).await?;
+        // A record with an ID is about a part of the program.
+        let own = |record: &&Value| record["id"].as_str().unwrap_or_default().is_empty();
+        Ok(items(&answer["records"]).find(own).map(Status::read))
+    }
+
+    pub async fn activity(&self, block: &Block) -> Result<Activity> {
+        self.method(block, "process", json!({}))
+            .await
+            .map(|answer| Activity::read(&answer))
+    }
+
+    /// Calls one of the terminal's own methods.
+    pub(crate) async fn method(&self, block: &Block, method: &str, args: Value) -> Result<Value> {
+        let request = json!({ "method": method, "args": args });
+        self.block_call("block.method", block, request).await
+    }
+
+    async fn block_call(&self, method: &str, block: &Block, mut request: Value) -> Result<Value> {
+        request["session_id"] = json!(block.session);
+        request["block_id"] = json!(block.id);
+        self.call(method, request).await
+    }
+}
+
+impl Session {
+    fn block(&self, id: String) -> Block {
+        Block {
+            session: self.id.clone(),
+            id,
+        }
+    }
+}
+
 impl Size {
-    fn json(self) -> Value {
+    pub(crate) fn json(self) -> Value {
         json!({
             "columns": self.cols,
             "rows": self.rows,
@@ -29,232 +183,37 @@ impl Size {
     }
 }
 
-/// What to run in a new terminal.
-#[derive(Clone, Debug, Default)]
-pub struct Spawn {
-    pub label: String,
-    /// The user's own shell runs it, so that it's found as it would be in a terminal. Empty for
-    /// just the shell.
-    pub command: Vec<String>,
-    /// `none` runs `command` directly. `None` is the user's own shell.
-    pub shell: Option<String>,
-    pub cwd: PathBuf,
-    pub env: Vec<(String, String)>,
-    /// Typed in once the shell is ready.
-    pub typed: String,
-    pub size: Option<Size>,
-    /// Rex's `theme` object.
-    pub theme: Value,
-}
-
-impl Spawn {
-    fn options(&self) -> Value {
-        let mut options = json!({
-            "cwd": self.cwd,
-            "env": self.env.iter().cloned().map(|(k, v)| (k, Value::from(v)))
-                .collect::<serde_json::Map<_, _>>(),
-            // Keeps the last output on screen when the program ends.
-            "exit": { "on_completion": false },
-        });
-        if !self.command.is_empty() {
-            options["command"] = json!(self.command);
-        }
-        if let Some(shell) = &self.shell {
-            options["shell"] = json!(shell);
-            // Without a shell there is nothing to log in with, and some programs fail to start.
-            options["login"] = json!(shell != "none");
-        }
-        if !self.typed.is_empty() {
-            options["initial_input"] = json!(self.typed);
-        }
-        if let Some(size) = self.size {
-            options["size"] = size.json();
-        }
-        if !self.theme.is_null() {
-            options["theme"] = self.theme.clone();
-        }
-        options
-    }
-}
-
-/// What a program says it's doing, through OSC 7501. Claude Code does this.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Status {
-    /// `idle`, `working`, `done`, `blocked` or `error`.
-    pub state: String,
-    /// The question or the error, for example.
-    pub message: String,
-}
-
 impl Status {
     fn read(record: &Value) -> Self {
-        let text = |key: &str| record[key].as_str().unwrap_or_default().to_owned();
-        Self {
-            state: text("state"),
-            message: text("msg"),
+        let message = || text(&record["msg"]).unwrap_or_default();
+        match record["state"].as_str() {
+            Some("idle") => Self::Idle,
+            Some("working") => Self::Working,
+            Some("blocked") => Self::Blocked(message()),
+            Some("error") => Self::Error(message()),
+            _ => Self::Other,
         }
     }
 }
 
-impl Client {
-    /// Subscribes to every event and finds or creates the session with this name. Returns its ID and
-    /// the server's own, which changes when Rex restarts.
-    pub async fn open_session(&self, label: &str) -> Result<(String, String)> {
-        let start = self
-            .call(
-                "session.bootstrap",
-                json!({ "event_scope": "all", "attach_session_ids": [] }),
-            )
-            .await?;
-        let instance = start["server_status"]["instance_id"]
-            .as_str()
-            .context("Rex didn't say who it is")?
-            .to_owned();
-        let sessions = self.call("session.list", json!({})).await?;
-        let found = sessions["sessions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|s| s["label"] == label)
-            .and_then(|s| s["session_id"].as_str())
-            .map(str::to_owned);
-        let session = match found {
-            Some(session) => session,
-            None => self
-                .call("session.create", json!({ "label": label }))
-                .await?["session_id"]
-                .as_str()
-                .context("Rex created no session")?
-                .to_owned(),
-        };
-        self.call("session.attach", json!({ "session_id": session }))
-            .await?;
-        Ok((session, instance))
-    }
-
-    pub async fn blocks(&self, session: &str) -> Result<Vec<Block>> {
-        let answer = self
-            .call("session.list_blocks", json!({ "session_id": session }))
-            .await?;
-        Ok(answer["blocks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|b| b["block_id"].as_str())
-            .map(|id| Block {
-                session: session.into(),
-                id: id.into(),
-            })
-            .collect())
-    }
-
-    /// Starts a terminal in a window of its own.
-    pub async fn spawn(&self, session: &str, spawn: &Spawn) -> Result<Block> {
-        let answer = self
-            .call(
-                "session.new_window",
-                json!({
-                    "session_id": session,
-                    "window_label": spawn.label,
-                    "layout": { "block": {
-                        "flavor": TERMINAL,
-                        "label": spawn.label,
-                        "options": spawn.options(),
-                    }},
-                }),
-            )
-            .await?;
-        Ok(Block {
-            session: session.into(),
-            id: answer["block_ids"][0]
-                .as_str()
-                .context("Rex started no terminal")?
-                .into(),
-        })
-    }
-
-    pub async fn close(&self, block: &Block) -> Result<()> {
-        self.call(
-            "block.close",
-            json!({ "session_id": block.session, "block_id": block.id }),
-        )
-        .await
-        .map(drop)
-    }
-
-    /// Calls one of the terminal's own methods.
-    pub async fn method(&self, block: &Block, method: &str, args: Value) -> Result<Value> {
-        self.call(
-            "block.method",
-            json!({
-                "session_id": block.session,
-                "block_id": block.id,
-                "method": method,
-                "args": args,
-            }),
-        )
-        .await
-    }
-
-    /// Resizes the terminal. Rex holds a resize back while another client owns the terminal, so this
-    /// takes it over first.
-    pub async fn resize(&self, block: &Block, size: Size) -> Result<()> {
-        self.call(
-            "session.own_block",
-            json!({
-                "session_id": block.session,
-                "block_ids": [block.id],
-                "mode": "take",
-            }),
-        )
-        .await?;
-        self.method(block, "resize", size.json()).await.map(drop)
-    }
-
-    /// Sends a key, paste or mouse event. See [`crate::input`].
-    pub async fn input(&self, block: &Block, event: Value) -> Result<()> {
-        self.call(
-            "block.event",
-            json!({
-                "session_id": block.session,
-                "block_id": block.id,
-                "event": event,
-            }),
-        )
-        .await
-        .map(drop)
-    }
-
-    /// What the program last said it's doing, if it ever did.
-    pub async fn status(&self, block: &Block) -> Result<Option<Status>> {
-        let answer = self.method(block, "program_status", json!({})).await?;
-        Ok(answer["records"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|r| r["id"].as_str().unwrap_or_default().is_empty())
-            .map(Status::read))
-    }
-
-    /// Whether something other than the shell itself is running, and whether the shell has ended.
-    pub async fn activity(&self, block: &Block) -> Result<(bool, bool)> {
-        let answer = self.method(block, "process", json!({})).await?;
+impl Activity {
+    fn read(answer: &Value) -> Self {
         let (child, foreground) = (&answer["child"]["pid"], &answer["foreground"]["pid"]);
-        Ok((
-            foreground.is_number() && foreground != child,
-            !child.is_number(),
-        ))
+        if !child.is_number() {
+            Self::Ended
+        } else if foreground.is_number() && foreground != child {
+            Self::Busy
+        } else {
+            Self::Quiet
+        }
     }
 }
 
-/// Which terminal an event is about, with the event's name and content.
-pub fn block_event(event: &Value) -> Option<(&str, &str, &Value)> {
-    let event = &event["payload"]["payload"]["event"];
-    let payload = &event["payload"];
-    let block = payload["block_id"].as_str()?;
-    if event["type"] == "block_event" {
-        Some((block, payload["name"].as_str()?, &payload["payload"]))
-    } else {
-        Some((block, event["type"].as_str()?, payload))
-    }
+fn text(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+/// A JSON list's items, or none if it isn't one.
+fn items(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
 }

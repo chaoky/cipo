@@ -48,6 +48,8 @@ export global Teia {
     in property <[TreeRow]> rows;
 
     in property <[Card]> cards;
+    in property <length> card-width;
+    in property <length> card-height;
     in property <length> map-width;
     in property <length> map-height;
     // Lines between cards, as SVG paths. The faint ones don't touch the selected node.
@@ -84,9 +86,9 @@ export global Teia {
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);
-    callback screen-key(text: string, shift: bool, ctrl: bool, alt: bool, logo: bool, repeat: bool, pressed: bool);
-    callback screen-mouse(kind: PointerEventKind, button: PointerEventButton, x: float, y: float, shift: bool, ctrl: bool, alt: bool);
-    callback screen-wheel(delta: float, x: float, y: float, shift: bool, ctrl: bool, alt: bool);
+    callback screen-key(event: KeyEvent, down: bool);
+    callback screen-mouse(event: PointerEvent, x: float, y: float);
+    callback screen-wheel(event: PointerScrollEvent, x: float, y: float);
 
     public pure function status-color(status: Status, kind: Kind) -> color {
         if (kind == Kind.note) {

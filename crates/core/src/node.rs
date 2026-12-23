@@ -11,16 +11,6 @@ pub enum Kind {
     Terminal,
 }
 
-impl Kind {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Agent => "Agent",
-            Self::Note => "Note",
-            Self::Terminal => "Terminal",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Summary {

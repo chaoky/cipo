@@ -43,6 +43,16 @@ enum NewKind {
     Terminal,
 }
 
+impl From<NewKind> for Kind {
+    fn from(kind: NewKind) -> Self {
+        match kind {
+            NewKind::Agent => Self::Agent,
+            NewKind::Note => Self::Note,
+            NewKind::Terminal => Self::Terminal,
+        }
+    }
+}
+
 #[derive(Deserialize, schemars::JsonSchema)]
 struct Create {
     /// An agent is a Claude Code conversation, a note is markdown, and a terminal is a shell.
@@ -63,18 +73,11 @@ impl Tools {
     #[tool(annotations(read_only_hint = true))]
     fn search_nodes(&self, Parameters(search): Parameters<Search>) -> Result<String, String> {
         let project = self.load()?;
-        let words: Vec<_> = search
-            .query
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let query = search.query.to_lowercase();
         let found: Vec<_> = project
             .nodes
             .iter()
-            .filter(|node| {
-                let text = format!("{}\n{}", node.title, node.body).to_lowercase();
-                words.iter().all(|word| text.contains(word))
-            })
+            .filter(|node| has_words(node, &query))
             .map(brief)
             .collect();
         Ok(json!({ "nodes": found }).to_string())
@@ -88,28 +91,16 @@ impl Tools {
         let node = project
             .get(id)
             .ok_or_else(|| format!("There is no node \"{id}\". search_nodes lists them."))?;
-        let mut answer = brief(node);
-        answer["text"] = node.body.clone().into();
+        let mut answer = whole(&project, node);
         answer["yours"] = (node.id == self.node).into();
-        answer["children"] = project.children(id).map(brief).collect();
-        answer["edges"] = node
-            .edges
-            .iter()
-            .map(|edge| json!({ "to": edge.to, "kind": edge.kind }))
-            .collect();
         Ok(answer.to_string())
     }
 
     /// Add a node to the user's map. It shows at once.
     #[tool(annotations(destructive_hint = false))]
     fn create_node(&self, Parameters(create): Parameters<Create>) -> Result<String, String> {
-        let kind = match create.kind {
-            NewKind::Agent => Kind::Agent,
-            NewKind::Note => Kind::Note,
-            NewKind::Terminal => Kind::Terminal,
-        };
         let node = NewNode {
-            kind,
+            kind: create.kind.into(),
             title: create.title,
             parent: Some(create.parent.unwrap_or_else(|| self.node.clone())),
             body: create.text,
@@ -127,14 +118,29 @@ fn explain(error: anyhow::Error) -> String {
     format!("{error:#}")
 }
 
+fn has_words(node: &Node, query: &str) -> bool {
+    let text = format!("{}\n{}", node.title, node.body).to_lowercase();
+    query.split_whitespace().all(|word| text.contains(word))
+}
+
+/// What a list says about a node.
 fn brief(node: &Node) -> Value {
     json!({
         "id": node.id,
-        "kind": node.kind.name().to_lowercase(),
+        "kind": node.kind,
         "title": node.title,
         "parent": node.parent,
         "gist": node.gist(),
     })
+}
+
+/// Everything about a node.
+fn whole(project: &Project, node: &Node) -> Value {
+    let mut answer = brief(node);
+    answer["text"] = json!(node.body);
+    answer["children"] = project.children(&node.id).map(brief).collect();
+    answer["edges"] = json!(node.edges);
+    answer
 }
 
 #[tool_handler]

@@ -1,7 +1,38 @@
-//! Events for [`Client::input`](crate::Client::input). Rex turns them into the bytes the running
-//! program expects.
-
 use serde_json::{Value, json};
+
+/// What the user does in a terminal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    Key(Key),
+    Paste(String),
+    /// The terminal got or lost the keyboard.
+    Focus(bool),
+    Mouse(Mouse),
+    /// One step. Rex counts events and ignores the distance.
+    Wheel {
+        down: bool,
+        place: Place,
+        mods: Mods,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    /// Rex's name for a key that types nothing, such as `arrow_up`. For the rest, it's found from
+    /// the text.
+    pub name: Option<&'static str>,
+    pub text: String,
+    pub mods: Mods,
+    pub action: Action,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mouse {
+    Down(Button, Place, Mods),
+    Up(Button, Place, Mods),
+    /// With the button that's held down.
+    Move(Option<Button>, Place, Mods),
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -44,42 +75,6 @@ impl Action {
     }
 }
 
-/// `name` is Rex's name for a key that types nothing, such as `arrow_up`. For the rest, it's found
-/// from the text.
-pub fn key(name: Option<&str>, text: &str, mods: Mods, action: Action) -> Value {
-    let plain = text.chars().next().filter(|_| text.chars().count() == 1);
-    // The key without Shift. Only letters are the same on every keyboard layout.
-    let base = plain.map(|c| c.to_lowercase().next().unwrap_or(c));
-    let name = match (name, base) {
-        (Some(name), _) => name.to_owned(),
-        // Rex needs the name of a letter's key, or Ctrl+C does nothing.
-        (None, Some(c @ 'a'..='z')) => format!("key_{c}"),
-        (None, Some(c @ '0'..='9')) => format!("digit_{c}"),
-        (None, Some(' ')) => "space".into(),
-        _ => "unidentified".into(),
-    };
-    let types = action != Action::Release && !mods.ctrl && !mods.logo;
-    // Shift is already part of the text, as in "A", unless the key types nothing.
-    let used_shift = mods.shift && types && !text.is_empty();
-    json!({ "type": "key", "payload": {
-        "key": name,
-        "mods": mods.text(),
-        "consumed_mods": if used_shift { "shift" } else { "" },
-        "text": if types { text } else { "" },
-        "unshifted_codepoint": base.map_or(0, |c| c as u32),
-        "composing": false,
-        "action": action.name(),
-    }})
-}
-
-pub fn paste(text: &str) -> Value {
-    json!({ "type": "paste", "payload": { "text": text } })
-}
-
-pub fn focus(focused: bool) -> Value {
-    json!({ "type": "focus", "payload": { "action": if focused { "in" } else { "out" } } })
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     Left,
@@ -104,31 +99,89 @@ pub struct Place {
     pub pixel: (u32, u32),
 }
 
-/// `button` is the one pressed or released, or the one held down while moving.
-pub fn mouse(action: &str, button: Option<Button>, place: Place, mods: Mods) -> Value {
-    let mut payload = json!({
-        "action": action,
-        "x": place.cell.0,
-        "y": place.cell.1,
-        "pixel": { "x": place.pixel.0, "y": place.pixel.1 },
-        "mods": mods.text(),
-    });
-    if let Some(button) = button {
-        payload["button"] = button.name().into();
-        payload["buttons"] = json!({ button.name(): action != "release" });
+impl Input {
+    pub(crate) fn json(&self) -> Value {
+        let (kind, payload) = match self {
+            Self::Key(key) => ("key", key.json()),
+            Self::Paste(text) => ("paste", json!({ "text": text })),
+            Self::Focus(focused) => {
+                let action = if *focused { "in" } else { "out" };
+                ("focus", json!({ "action": action }))
+            }
+            Self::Mouse(mouse) => ("mouse", mouse.json()),
+            Self::Wheel { down, place, mods } => ("wheel", wheel(*down, *place, *mods)),
+        };
+        json!({ "type": kind, "payload": payload })
     }
-    json!({ "type": "mouse", "payload": payload })
 }
 
-/// One step of the wheel. Rex counts events and ignores the distance.
-pub fn wheel(down: bool, place: Place, mods: Mods) -> Value {
-    json!({ "type": "wheel", "payload": {
+impl Key {
+    fn json(&self) -> Value {
+        let types = self.action != Action::Release && !self.mods.ctrl && !self.mods.logo;
+        // Shift is already part of the text, as in "A", unless the key types nothing.
+        let used_shift = self.mods.shift && types && !self.text.is_empty();
+        json!({
+            "key": self.rex_name(),
+            "mods": self.mods.text(),
+            "consumed_mods": if used_shift { "shift" } else { "" },
+            "text": if types { &self.text } else { "" },
+            "unshifted_codepoint": self.unshifted().map_or(0, |c| c as u32),
+            "composing": false,
+            "action": self.action.name(),
+        })
+    }
+
+    fn rex_name(&self) -> String {
+        match (self.name, self.unshifted()) {
+            (Some(name), _) => name.into(),
+            // Rex needs the name of a letter's key, or Ctrl+C does nothing.
+            (None, Some(c @ 'a'..='z')) => format!("key_{c}"),
+            (None, Some(c @ '0'..='9')) => format!("digit_{c}"),
+            (None, Some(' ')) => "space".into(),
+            _ => "unidentified".into(),
+        }
+    }
+
+    /// The character without Shift. Only for letters is that the same on every keyboard layout.
+    fn unshifted(&self) -> Option<char> {
+        let mut chars = self.text.chars();
+        match (chars.next(), chars.next()) {
+            (Some(only), None) => only.to_lowercase().next(),
+            _ => None,
+        }
+    }
+}
+
+impl Mouse {
+    fn json(self) -> Value {
+        let (action, button, place, mods) = match self {
+            Self::Down(button, place, mods) => ("press", Some(button), place, mods),
+            Self::Up(button, place, mods) => ("release", Some(button), place, mods),
+            Self::Move(button, place, mods) => ("motion", button, place, mods),
+        };
+        let mut payload = json!({
+            "action": action,
+            "x": place.cell.0,
+            "y": place.cell.1,
+            "pixel": { "x": place.pixel.0, "y": place.pixel.1 },
+            "mods": mods.text(),
+        });
+        if let Some(button) = button {
+            payload["button"] = button.name().into();
+            payload["buttons"] = json!({ button.name(): action != "release" });
+        }
+        payload
+    }
+}
+
+fn wheel(down: bool, place: Place, mods: Mods) -> Value {
+    json!({
         "delta_y": if down { 1 } else { -1 },
         "delta_mode": "line",
         "x": place.cell.0,
         "y": place.cell.1,
         "mods": mods.text(),
-    }})
+    })
 }
 
 #[cfg(test)]
@@ -148,9 +201,19 @@ mod tests {
         logo: false,
     };
 
+    fn press(name: Option<&'static str>, text: &str, mods: Mods) -> Value {
+        Input::Key(Key {
+            name,
+            text: text.into(),
+            mods,
+            action: Action::Press,
+        })
+        .json()
+    }
+
     #[test]
     fn ctrl_c_names_the_key_and_types_nothing() {
-        let event = key(None, "c", CTRL, Action::Press);
+        let event = press(None, "c", CTRL);
         assert_eq!(event["payload"]["key"], "key_c");
         assert_eq!(event["payload"]["mods"], "ctrl");
         assert_eq!(event["payload"]["text"], "");
@@ -159,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_capital_uses_up_its_shift() {
-        let event = key(None, "A", SHIFT, Action::Press);
+        let event = press(None, "A", SHIFT);
         assert_eq!(event["payload"]["key"], "key_a");
         assert_eq!(event["payload"]["text"], "A");
         assert_eq!(event["payload"]["consumed_mods"], "shift");
@@ -167,7 +230,7 @@ mod tests {
 
     #[test]
     fn shift_enter_keeps_its_shift() {
-        let event = key(Some("enter"), "", SHIFT, Action::Press);
+        let event = press(Some("enter"), "", SHIFT);
         assert_eq!(event["payload"]["key"], "enter");
         assert_eq!(event["payload"]["mods"], "shift");
         assert_eq!(event["payload"]["consumed_mods"], "");
@@ -175,7 +238,7 @@ mod tests {
 
     #[test]
     fn accents_are_typed_as_text() {
-        let event = key(None, "ã", Mods::default(), Action::Press);
+        let event = press(None, "ã", Mods::default());
         assert_eq!(event["payload"]["key"], "unidentified");
         assert_eq!(event["payload"]["text"], "ã");
     }

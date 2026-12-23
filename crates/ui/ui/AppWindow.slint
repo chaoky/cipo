@@ -16,7 +16,17 @@ import { Focus } from "focus.slint";
 import { Map } from "map.slint";
 import { Sidebar } from "sidebar.slint";
 
-export { BlockKind, Card, Kind, NodeInfo, Status, Teia, TextBlock, TreeRow }
+export {
+    BlockKind,
+    Card,
+    Kind,
+    NodeInfo,
+    Status,
+    Teia,
+    TextBlock,
+    Theme,
+    TreeRow,
+}
 component MenuItem inherits Press {
     in property <Kind> kind;
     height: 42px;
@@ -55,9 +65,8 @@ export component AppWindow inherits Window {
     default-font-size: 16px;
     forward-focus: shortcuts;
 
-    // Brings a card into view, by its middle.
-    public function reveal(x: length, y: length) {
-        map.reveal(x, y);
+    public function reveal(card: Card) {
+        map.reveal(card);
     }
 
     // Slint has no other way to the clipboard, so it goes through an unseen text field.
