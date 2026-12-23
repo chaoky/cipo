@@ -1,0 +1,235 @@
+//! What each cell looks like: its style, the selection and the cursor, worked out into colours.
+
+use super::{Rgb, canvas::mix, font::Letter};
+use anyhow::Result;
+use ghostty_vt::{
+    render::{CellIteration, CellIterator, CursorVisualStyle, RowIteration, Snapshot},
+    screen::CellWide,
+    style::{RgbColor, Style, Underline},
+};
+
+/// Behind selected text.
+const SELECTION: Rgb = [0x6b, 0x33, 0x49];
+/// How much of its colour faint text keeps.
+const FAINT: u8 = 140;
+
+/// What all cells share.
+pub struct Scene {
+    foreground: Rgb,
+    pub background: Rgb,
+    pub cursor_color: Rgb,
+    pub cursor: Option<Cursor>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cursor {
+    pub row: u16,
+    col: u16,
+    shape: CursorShape,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorShape {
+    Block,
+    Outline,
+    Bar,
+    Underline,
+}
+
+/// Cells of one row, without those that show nothing.
+#[derive(Default)]
+pub struct Row(pub Vec<Look>);
+
+#[derive(Debug)]
+pub struct Look {
+    pub col: usize,
+    pub foreground: Rgb,
+    /// Only if it isn't the terminal's own.
+    pub background: Option<Rgb>,
+    pub underline: Underline,
+    pub strikethrough: bool,
+    /// Unless it's a block, which is in the colours already.
+    pub cursor: Option<CursorShape>,
+    pub letter: Letter,
+}
+
+impl Scene {
+    pub fn read(snapshot: &Snapshot, focused: bool) -> Result<Self> {
+        let colors = snapshot.colors()?;
+        let foreground = rgb(colors.foreground);
+        let cursor = snapshot.cursor()?;
+        let shape = match cursor.visual_style {
+            _ if !focused => CursorShape::Outline,
+            CursorVisualStyle::Block => CursorShape::Block,
+            CursorVisualStyle::Bar => CursorShape::Bar,
+            CursorVisualStyle::Underline => CursorShape::Underline,
+            _ => CursorShape::Outline,
+        };
+        let place = cursor.viewport.filter(|_| cursor.visible);
+        Ok(Self {
+            foreground,
+            background: rgb(colors.background),
+            cursor_color: colors.cursor.map_or(foreground, rgb),
+            cursor: place.map(|place| Cursor {
+                row: place.y,
+                col: place.x,
+                shape,
+            }),
+        })
+    }
+
+    fn cursor_at(&self, row: u16, col: usize) -> Option<CursorShape> {
+        self.cursor
+            .filter(|cursor| cursor.row == row && cursor.col as usize == col)
+            .map(|cursor| cursor.shape)
+    }
+}
+
+impl Row {
+    /// Replaces the cells with those of another row.
+    pub fn read(
+        &mut self,
+        line: &RowIteration,
+        cells: &mut CellIterator,
+        scene: &Scene,
+        row: u16,
+    ) -> Result<()> {
+        self.0.clear();
+        let has_selection = line.selection()?.is_some();
+        let mut cells = cells.update(line)?;
+        let mut cols = 0..;
+        while let (Some(cell), Some(col)) = (cells.next(), cols.next()) {
+            let cursor = scene.cursor_at(row, col);
+            if cursor.is_some() || has_selection || shows_something(cell)? {
+                self.0.push(Look::read(cell, col, cursor, scene)?);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Most of a screen is empty, so this comes before anything slower.
+fn shows_something(cell: &CellIteration) -> Result<bool> {
+    Ok(cell.graphemes_len()? > 0 || cell.has_styling()? || cell.bg_color()?.is_some())
+}
+
+impl Look {
+    fn read(
+        cell: &CellIteration,
+        col: usize,
+        cursor: Option<CursorShape>,
+        scene: &Scene,
+    ) -> Result<Self> {
+        let style = cell.style()?;
+        let wide = cell.raw_cell()?.wide()?;
+        let own = Colors {
+            foreground: cell.fg_color()?.map_or(scene.foreground, rgb),
+            background: cell.bg_color()?.map(rgb),
+        };
+        let colors = own
+            .styled(&style, scene)
+            .marked(cell.is_selected()?, cursor, scene);
+        let mut text = String::new();
+        if !style.invisible && !matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead) {
+            cell.graphemes_utf8(&mut text)?;
+        }
+        Ok(Self {
+            col,
+            foreground: colors.foreground,
+            background: colors.background,
+            underline: style.underline,
+            strikethrough: style.strikethrough,
+            cursor: cursor.filter(|shape| *shape != CursorShape::Block),
+            letter: Letter {
+                text,
+                bold: style.bold,
+                italic: style.italic,
+                span: if wide == CellWide::Wide { 2 } else { 1 },
+            },
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Colors {
+    foreground: Rgb,
+    background: Option<Rgb>,
+}
+
+impl Colors {
+    fn styled(self, style: &Style, scene: &Scene) -> Self {
+        let inverted = if style.inverse {
+            Self {
+                foreground: self.background.unwrap_or(scene.background),
+                background: Some(self.foreground),
+            }
+        } else {
+            self
+        };
+        if !style.faint {
+            return inverted;
+        }
+        let behind = inverted.background.unwrap_or(scene.background);
+        Self {
+            foreground: mix(behind, inverted.foreground, FAINT),
+            ..inverted
+        }
+    }
+
+    /// The cursor is on top of the selection.
+    fn marked(self, selected: bool, cursor: Option<CursorShape>, scene: &Scene) -> Self {
+        match cursor {
+            Some(CursorShape::Block) => Self {
+                foreground: scene.background,
+                background: Some(scene.cursor_color),
+            },
+            _ if selected => Self {
+                background: Some(SELECTION),
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
+fn rgb(color: RgbColor) -> Rgb {
+    [color.r, color.g, color.b]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCENE: Scene = Scene {
+        foreground: [200; 3],
+        background: [10; 3],
+        cursor_color: [255, 200, 0],
+        cursor: None,
+    };
+    const PLAIN: Colors = Colors {
+        foreground: SCENE.foreground,
+        background: None,
+    };
+
+    #[test]
+    fn inverse_swaps_with_the_terminals_own_background() {
+        let style = Style {
+            inverse: true,
+            ..Default::default()
+        };
+        let colors = PLAIN.styled(&style, &SCENE);
+        assert_eq!(colors.foreground, SCENE.background);
+        assert_eq!(colors.background, Some(SCENE.foreground));
+    }
+
+    #[test]
+    fn the_cursor_covers_the_selection() {
+        let selected = PLAIN.marked(true, None, &SCENE);
+        assert_eq!(selected.background, Some(SELECTION));
+        let cursor = PLAIN.marked(true, Some(CursorShape::Block), &SCENE);
+        assert_eq!(cursor.background, Some(SCENE.cursor_color));
+        assert_eq!(cursor.foreground, SCENE.background);
+        let outline = PLAIN.marked(false, Some(CursorShape::Outline), &SCENE);
+        assert_eq!(outline, PLAIN);
+    }
+}

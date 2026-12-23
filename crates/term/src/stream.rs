@@ -5,7 +5,6 @@
 //! connection, so a program can't fake one.
 
 use anyhow::Result;
-use ghostty_vt::Terminal;
 use serde_json::Value;
 
 const END: &[u8] = b"\x1b\\";
@@ -15,10 +14,22 @@ const END: &[u8] = b"\x1b\\";
 pub enum Step {
     /// This many bytes are plain output.
     Output(usize),
-    /// A marker of this many bytes.
-    Marker(usize, Value),
+    /// This many bytes are a marker.
+    Marker(usize, Marker),
     /// Nothing more until new bytes arrive.
     Wait,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Marker {
+    Resize {
+        cols: u16,
+        rows: u16,
+        /// Of one cell, in pixels.
+        cell: (u32, u32),
+    },
+    /// The terminal's state doesn't depend on it.
+    Other,
 }
 
 pub struct Splitter {
@@ -32,60 +43,53 @@ impl Splitter {
         }
     }
 
-    pub fn next(&self, buf: &[u8]) -> Result<Step> {
-        if buf.is_empty() {
-            return Ok(Step::Wait);
+    pub fn next(&self, bytes: &[u8]) -> Result<Step> {
+        if let Some(rest) = bytes.strip_prefix(&self.prefix[..]) {
+            return self.marker(rest);
         }
-        match find(buf, &self.prefix) {
-            Some(0) => match find(buf, END) {
-                Some(end) => Ok(Step::Marker(
-                    end + END.len(),
-                    serde_json::from_slice(&buf[self.prefix.len()..end])?,
-                )),
-                None => Ok(Step::Wait),
+        let start = find(bytes, &self.prefix).unwrap_or_else(|| self.without_start(bytes));
+        Ok(match start {
+            0 => Step::Wait,
+            count => Step::Output(count),
+        })
+    }
+
+    fn marker(&self, rest: &[u8]) -> Result<Step> {
+        let Some(length) = find(rest, END) else {
+            return Ok(Step::Wait);
+        };
+        let marker = Marker::read(&serde_json::from_slice(&rest[..length])?);
+        let whole = self.prefix.len() + length + END.len();
+        Ok(Step::Marker(whole, marker))
+    }
+
+    /// How many bytes come before what may be the start of a marker, at the end.
+    fn without_start(&self, bytes: &[u8]) -> usize {
+        let longest = bytes.len().min(self.prefix.len() - 1);
+        let start = (1..=longest)
+            .rev()
+            .find(|&count| bytes.ends_with(&self.prefix[..count]));
+        bytes.len() - start.unwrap_or(0)
+    }
+}
+
+impl Marker {
+    fn read(json: &Value) -> Self {
+        let number = |key: &str| json[key].as_u64().unwrap_or(0) as u32;
+        match (number("cols") as u16, number("rows") as u16) {
+            (cols @ 1.., rows @ 1..) if json["type"] == "resize" => Self::Resize {
+                cols,
+                rows,
+                cell: (number("cell_width_px"), number("cell_height_px")),
             },
-            Some(at) => Ok(Step::Output(at)),
-            None => {
-                // The end of the buffer may hold the start of a marker.
-                let keep = (1..self.prefix.len().min(buf.len() + 1))
-                    .rev()
-                    .find(|&n| buf.ends_with(&self.prefix[..n]))
-                    .unwrap_or(0);
-                Ok(match buf.len() - keep {
-                    0 => Step::Wait,
-                    n => Step::Output(n),
-                })
-            }
+            _ => Self::Other,
         }
     }
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    let mut from = 0;
-    while let Some(at) = haystack[from..].iter().position(|b| *b == needle[0]) {
-        if haystack[from + at..].starts_with(needle) {
-            return Some(from + at);
-        }
-        from += at + 1;
-    }
-    None
-}
-
-/// Applies a marker. Of those, only a resize changes the terminal's state.
-pub fn apply_marker(terminal: &mut Terminal, marker: &Value) -> Result<()> {
-    if marker["type"] == "resize" {
-        let number = |key: &str| marker[key].as_u64().unwrap_or(0) as u32;
-        let (cols, rows) = (number("cols") as u16, number("rows") as u16);
-        if cols > 0 && rows > 0 {
-            terminal.resize(
-                cols,
-                rows,
-                number("cell_width_px"),
-                number("cell_height_px"),
-            )?;
-        }
-    }
-    Ok(())
+    let mut starts = (0..haystack.len()).filter(|&at| haystack[at] == needle[0]);
+    starts.find(|&at| haystack[at..].starts_with(needle))
 }
 
 #[cfg(test)]
@@ -100,7 +104,7 @@ mod tests {
         assert_eq!(
             s.next(b"\x1b_rex1;7;{\"type\":\"exit\"}\x1b\\rest")
                 .unwrap(),
-            Step::Marker(26, serde_json::json!({"type": "exit"}))
+            Step::Marker(26, Marker::Other)
         );
     }
 

@@ -20,10 +20,9 @@ fn main() -> Result<()> {
 
     let mut renderer = term::Renderer::new("monospace", size)?;
     renderer.draw(&terminal)?;
-    let pixels: Vec<u8> = (0..renderer.row_count())
-        .flat_map(|y| renderer.row(y).to_vec())
-        .collect();
-    let (width, height) = (80 * renderer.cell.0, 24 * renderer.cell.1);
+    let pixels = renderer.images().concat();
+    let cell = renderer.cell();
+    let (width, height) = (80 * cell.width, 24 * cell.height);
     let file = std::fs::File::create(out)?;
     let mut png = png::Encoder::new(file, width as u32, height as u32);
     png.set_color(png::ColorType::Rgba);
