@@ -36,6 +36,8 @@ pub fn block(text: &str, cell: Area) -> Option<Block> {
     let code = c as usize;
     let area = match code {
         0x2580 => cell.top(high(4)),
+        // What the upper half leaves, so the two meet when the height is odd.
+        0x2584 => cell.bottom(cell.height - high(4)),
         0x2581..=0x2588 => cell.bottom(high(code - 0x2580)),
         0x2589..=0x258f => cell.left(wide(0x2590 - code)),
         0x2590 => cell.right(cell.width - wide(4)),
@@ -108,7 +110,8 @@ mod tests {
     fn halves_and_quarters_leave_no_gap() {
         let whole = covered("█");
         assert_eq!(whole, CELL.width * CELL.height);
-        for (one, other) in [("▌", "▐"), ("▚", "▞"), ("▛", "▗"), ("▜", "▖")] {
+        for (one, other) in [("▀", "▄"), ("▌", "▐"), ("▚", "▞"), ("▛", "▗"), ("▜", "▖")]
+        {
             assert_eq!(covered(one) + covered(other), whole, "{one} and {other}");
         }
     }
