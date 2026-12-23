@@ -68,22 +68,13 @@ fn first_version() -> u64 {
 
 impl Node {
     pub fn parse(text: &str) -> Result<Self> {
-        let rest = text
-            .strip_prefix(FENCE)
-            .and_then(|t| t.strip_prefix('\n'))
-            .context("the file must start with a `+++` line")?;
-        let (header, body) = rest
-            .split_once("\n+++")
-            .context("the header has no closing `+++` line")?;
-        let body = match body.split_once('\n') {
-            Some(("", body)) => body,
-            None if body.is_empty() => "",
-            _ => bail!("the closing `+++` must be alone on its line"),
-        };
+        let (header, body) = split(text)?;
         // Blank lines stand in for the first fence, so that errors give the file's line numbers.
-        let mut node: Node = toml::from_str(&format!("\n{header}"))?;
-        node.body = body.trim().to_owned();
-        Ok(node)
+        let node: Node = toml::from_str(&format!("\n{header}"))?;
+        Ok(Self {
+            body: body.trim().to_owned(),
+            ..node
+        })
     }
 
     pub fn to_text(&self) -> Result<String> {
@@ -96,19 +87,39 @@ impl Node {
     /// The first line of its text worth showing in a hover tip: the next step of a summary, or what
     /// a note says.
     pub fn gist(&self) -> String {
-        let text = match self.summary {
-            Some(_) => self
-                .body
-                .split_once("## What's next")
-                .map_or(self.body.as_str(), |(_, next)| next),
-            None => &self.body,
-        };
-        text.lines()
+        let next_step = self
+            .summary
+            .and_then(|_| self.body.split_once("## What's next"))
+            .map(|(_, next)| next);
+        next_step
+            .unwrap_or(&self.body)
+            .lines()
             .map(str::trim)
-            .find(|l| !l.is_empty() && !["#", "```", "- [x]"].iter().any(|p| l.starts_with(p)))
+            .find(|line| says_something(line))
             .map(plain)
             .unwrap_or_default()
     }
+}
+
+/// A file's header, without its fences, and the text below.
+fn split(text: &str) -> Result<(&str, &str)> {
+    let rest = text
+        .strip_prefix(FENCE)
+        .and_then(|t| t.strip_prefix('\n'))
+        .context("the file must start with a `+++` line")?;
+    let (header, rest) = rest
+        .split_once("\n+++")
+        .context("the header has no closing `+++` line")?;
+    match rest.split_once('\n') {
+        Some(("", body)) => Ok((header, body)),
+        None if rest.is_empty() => Ok((header, "")),
+        _ => bail!("the closing `+++` must be alone on its line"),
+    }
+}
+
+/// Not a heading, code or a step that's done.
+fn says_something(line: &str) -> bool {
+    !line.is_empty() && !["#", "```", "- [x]"].iter().any(|p| line.starts_with(p))
 }
 
 /// A line of markdown without its marks.
@@ -117,18 +128,20 @@ fn plain(line: &str) -> String {
         .iter()
         .find_map(|p| line.strip_prefix(p))
         .unwrap_or(line);
-    let mut out = String::new();
-    let mut rest = line;
-    while let Some((before, after)) = rest.split_once('[') {
-        let Some((label, end)) = after.split_once("](") else {
-            break;
-        };
-        out += before;
-        out += label;
-        rest = end.split_once(')').map_or("", |(_, rest)| rest);
+    without_links(line).replace(['*', '`'], "")
+}
+
+/// `[label](target)` becomes `label`.
+fn without_links(line: &str) -> String {
+    let link = line.split_once('[').and_then(|(before, rest)| {
+        let (label, rest) = rest.split_once("](")?;
+        let after = rest.split_once(')').map_or("", |(_, after)| after);
+        Some((before, label, after))
+    });
+    match link {
+        Some((before, label, after)) => format!("{before}{label}{}", without_links(after)),
+        None => line.to_owned(),
     }
-    out += rest;
-    out.replace(['*', '`'], "")
 }
 
 #[cfg(test)]

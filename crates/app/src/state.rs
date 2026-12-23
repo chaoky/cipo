@@ -328,10 +328,10 @@ impl App {
         teia.set_map_width(map.width);
         teia.set_map_height(map.height);
         let lines = layout::lines(project, &map, view.selected.as_deref());
-        teia.set_strong(lines.strong.into());
-        teia.set_strong_arrows(lines.strong_arrows.into());
-        teia.set_faint(lines.faint.into());
-        teia.set_faint_arrows(lines.faint_arrows.into());
+        teia.set_strong(lines.strong.lines.into());
+        teia.set_strong_arrows(lines.strong.arrows.into());
+        teia.set_faint(lines.faint.lines.into());
+        teia.set_faint_arrows(lines.faint.arrows.into());
         let cards = map
             .cards
             .iter()

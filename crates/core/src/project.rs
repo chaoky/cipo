@@ -1,9 +1,10 @@
-use crate::{Kind, Node};
+use crate::{
+    Kind, Node,
+    files::{lock, write},
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    collections::HashSet,
-    fs::{self, File},
-    io::Write,
+    fs, iter,
     path::{Path, PathBuf},
 };
 
@@ -25,68 +26,34 @@ pub struct NewNode {
 }
 
 impl Project {
-    pub fn nodes_folder(folder: &Path) -> PathBuf {
-        folder.join("nodes")
-    }
-
     pub fn load(folder: &Path) -> Result<Self> {
         let folder = folder
             .canonicalize()
             .with_context(|| format!("{} can't be opened", folder.display()))?;
-        let files = Self::nodes_folder(&folder);
-        let mut nodes = vec![];
-        for entry in fs::read_dir(&files)
-            .with_context(|| format!("{} isn't a teia project", folder.display()))?
-        {
-            let path = entry?.path();
-            // Hidden files are half-written ones, from here or an editor.
-            let hidden = path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-            if hidden || path.extension().is_none_or(|e| e != "md") {
-                continue;
-            }
-            let node = fs::read_to_string(&path)
-                .map_err(Into::into)
-                .and_then(|text| Node::parse(&text))
-                .with_context(|| path.display().to_string())?;
-            ensure!(
-                path.file_stem().is_some_and(|name| *name == *node.id),
-                "{}: the file must be named after its id, \"{}\"",
-                path.display(),
-                node.id
-            );
-            nodes.push(node);
-        }
-        nodes.sort_by(|a, b| {
-            let key = |n: &Node| (n.parent.is_some(), n.order, n.title.clone());
-            key(a).cmp(&key(b))
-        });
-        let project = Self { folder, nodes };
+        let nodes = node_files(&folder)?
+            .iter()
+            .map(|path| read(path))
+            .collect::<Result<_>>()?;
+        let project = Self {
+            folder,
+            nodes: in_order(nodes),
+        };
         project.check()?;
         Ok(project)
     }
 
-    /// One root, every parent exists, and no loops.
-    fn check(&self) -> Result<()> {
-        let roots = self.nodes.iter().filter(|n| n.parent.is_none()).count();
-        ensure!(
-            roots == 1,
-            "a project needs exactly one node without a parent, and this one has {roots}"
-        );
-        for node in &self.nodes {
-            let mut seen = HashSet::from([node.id.as_str()]);
-            let mut at = node;
-            while let Some(parent) = &at.parent {
-                at = self
-                    .get(parent)
-                    .with_context(|| format!("{}.md: there is no node \"{parent}\"", at.id))?;
-                if !seen.insert(&at.id) {
-                    bail!("{}.md: \"{}\" is inside itself", node.id, node.title);
-                }
-            }
-        }
-        Ok(())
+    /// Adds a node and returns its ID. Safe while the app and other tools use the same project.
+    pub fn create(folder: &Path, new: NewNode) -> Result<String> {
+        let _lock = lock(folder)?;
+        let project = Self::load(folder)?;
+        let node = project.plan(new)?;
+        let path = Self::nodes_folder(&project.folder).join(format!("{}.md", node.id));
+        write(&path, &node.to_text()?)?;
+        Ok(node.id)
+    }
+
+    pub fn nodes_folder(folder: &Path) -> PathBuf {
+        folder.join("nodes")
     }
 
     pub fn root(&self) -> &Node {
@@ -106,8 +73,17 @@ impl Project {
     /// Everything inside a node, at any depth.
     pub fn inside<'a>(&'a self, id: &'a str) -> Vec<&'a Node> {
         self.children(id)
-            .flat_map(|n| std::iter::once(n).chain(self.inside(&n.id)))
+            .flat_map(|n| iter::once(n).chain(self.inside(&n.id)))
             .collect()
+    }
+
+    /// The nodes a node is in, from its parent up to the root.
+    pub fn ancestors<'a>(&'a self, node: &'a Node) -> impl Iterator<Item = &'a Node> {
+        iter::successors(self.parent(node), |n| self.parent(n))
+    }
+
+    fn parent(&self, node: &Node) -> Option<&Node> {
+        self.get(node.parent.as_deref()?)
     }
 
     /// Where a node's program runs: its own `dir`, or the project's folder.
@@ -122,97 +98,121 @@ impl Project {
         }
     }
 
-    /// Adds a node and returns its ID. Safe while the app and other tools use the same project.
-    pub fn create(folder: &Path, new: NewNode) -> Result<String> {
+    /// One root, every parent exists, and no loops.
+    fn check(&self) -> Result<()> {
+        let roots = self.nodes.iter().filter(|n| n.parent.is_none()).count();
+        ensure!(
+            roots == 1,
+            "a project needs exactly one node without a parent, and this one has {roots}"
+        );
+        self.nodes.iter().try_for_each(|n| self.check_parent(n))?;
+        self.nodes.iter().try_for_each(|n| self.check_loop(n))
+    }
+
+    fn check_parent(&self, node: &Node) -> Result<()> {
+        match &node.parent {
+            Some(id) if self.get(id).is_none() => {
+                bail!("{}.md: there is no node \"{id}\"", node.id)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Above a node there are fewer nodes than there are in all, unless they go round in a loop.
+    fn check_loop(&self, node: &Node) -> Result<()> {
+        let count = self.nodes.len();
+        ensure!(
+            self.ancestors(node).take(count).count() < count,
+            "{}.md: \"{}\" is inside itself",
+            node.id,
+            node.title
+        );
+        Ok(())
+    }
+
+    /// The node that a request asks for: last among its siblings, in the folder of its parent.
+    fn plan(&self, new: NewNode) -> Result<Node> {
         let title = new.title.trim();
         ensure!(!title.is_empty(), "a node needs a title");
         ensure!(!title.contains('\n'), "a title is one line");
-        let _lock = lock(folder)?;
-        let project = Self::load(folder)?;
-        let parent = match new.parent {
-            Some(id) => project
-                .get(&id)
+        let parent = match &new.parent {
+            Some(id) => self
+                .get(id)
                 .with_context(|| format!("there is no node \"{id}\""))?,
-            None => project.root(),
+            None => self.root(),
         };
-        let id = (0u32..)
-            .map(|n| fresh_id(title, n))
-            .find(|id| project.get(id).is_none())
-            .context("no free ID")?;
-        let node = Node {
-            id: id.clone(),
+        let last = self.children(&parent.id).map(|n| n.order).max();
+        Ok(Node {
+            id: self.free_id(title)?,
             kind: new.kind,
             title: title.into(),
             parent: Some(parent.id.clone()),
             dir: parent.dir.clone(),
-            order: project
-                .children(&parent.id)
-                .map(|n| n.order)
-                .max()
-                .unwrap_or(0)
-                + 1,
+            order: last.unwrap_or(0) + 1,
             summary: None,
             version: 1,
             edges: vec![],
             body: new.body,
-        };
-        write(
-            &Self::nodes_folder(&project.folder).join(format!("{id}.md")),
-            &node.to_text()?,
-        )?;
-        Ok(id)
+        })
     }
+
+    fn free_id(&self, title: &str) -> Result<String> {
+        (0..)
+            .map(|attempt| random_id(title, attempt))
+            .find(|id| self.get(id).is_none())
+            .context("no free ID")
+    }
+}
+
+fn node_files(project: &Path) -> Result<Vec<PathBuf>> {
+    let entries = fs::read_dir(Project::nodes_folder(project))
+        .with_context(|| format!("{} isn't a teia project", project.display()))?;
+    let paths = entries
+        .map(|entry| Ok(entry?.path()))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(paths.into_iter().filter(|p| is_node_file(p)).collect())
+}
+
+fn is_node_file(path: &Path) -> bool {
+    // Hidden files are half-written ones, from here or an editor.
+    let hidden = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+    !hidden && path.extension().is_some_and(|e| e == "md")
+}
+
+fn read(path: &Path) -> Result<Node> {
+    let node = fs::read_to_string(path)
+        .map_err(Into::into)
+        .and_then(|text| Node::parse(&text))
+        .with_context(|| path.display().to_string())?;
+    ensure!(
+        path.file_stem().is_some_and(|name| *name == *node.id),
+        "{}: the file must be named after its id, \"{}\"",
+        path.display(),
+        node.id
+    );
+    Ok(node)
+}
+
+fn in_order(mut nodes: Vec<Node>) -> Vec<Node> {
+    nodes.sort_by_cached_key(|n| (n.parent.is_some(), n.order, n.title.clone()));
+    nodes
 }
 
 /// Four hex digits that no other computer is likely to pick for the same project.
-fn fresh_id(title: &str, attempt: u32) -> String {
-    use std::hash::{BuildHasher, Hasher, RandomState};
-    let mut hash = RandomState::new().build_hasher();
-    hash.write(title.as_bytes());
-    hash.write_u32(attempt);
-    format!("{:04x}", hash.finish() as u16)
-}
-
-pub(crate) fn local_folder(folder: &Path) -> Result<PathBuf> {
-    let local = folder.join(".local");
-    fs::create_dir_all(&local)?;
-    // The folder keeps itself out of git, whatever the project's own rules say.
-    let ignore = local.join(".gitignore");
-    if !ignore.exists() {
-        fs::write(ignore, "*\n")?;
-    }
-    Ok(local)
-}
-
-/// Held while changing the project's files. Released when dropped.
-pub(crate) fn lock(folder: &Path) -> Result<File> {
-    let file = File::create(local_folder(folder)?.join("lock"))?;
-    file.lock()?;
-    Ok(file)
-}
-
-/// Replaces a file in one step, so nobody reads half of it.
-pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
-    let folder = path.parent().context("no folder")?;
-    let mut file = tempfile::Builder::new()
-        .prefix(".new-")
-        .tempfile_in(folder)?;
-    file.write_all(text.as_bytes())?;
-    file.as_file().sync_all()?;
-    #[cfg(unix)]
-    {
-        // Temporary files are private. These are ordinary ones.
-        use std::os::unix::fs::PermissionsExt;
-        file.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))?;
-    }
-    file.persist(path)?;
-    Ok(())
+fn random_id(title: &str, attempt: u32) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    format!(
+        "{:04x}",
+        RandomState::new().hash_one((title, attempt)) as u16
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();

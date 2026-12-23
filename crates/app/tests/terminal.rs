@@ -91,7 +91,8 @@ fn a_shell_in_the_window() {
             // Asks Rex directly, over a connection of its own.
             let shows = async |expected: &'static str| {
                 let local = Local::load(&folder).unwrap();
-                let (session, id) = local.nodes["dev"].terminal.clone().unwrap();
+                let terminal = local.nodes["dev"].terminal.clone().unwrap();
+                let (session, id) = (terminal.session, terminal.block);
                 let socket = socket.clone();
                 handle
                     .spawn(async move {

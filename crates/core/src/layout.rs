@@ -1,11 +1,15 @@
 //! Where nodes go: the rows of the tree, and the cards and lines of the map.
 
 use crate::{Node, Project};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 
 pub const CARD: (f32, f32) = (230., 72.);
 /// From one level's cards to the next.
 const LEVEL: f32 = 320.;
+/// From one card to the one below.
 const ROW: f32 = 92.;
 const MARGIN: (f32, f32) = (70., 30.);
 
@@ -15,31 +19,30 @@ pub type Collapsed = HashSet<String>;
 pub struct Row<'a> {
     pub node: &'a Node,
     pub depth: usize,
-    pub children: bool,
 }
 
 pub fn tree<'a>(project: &'a Project, collapsed: &Collapsed) -> Vec<Row<'a>> {
-    fn add<'a>(
-        project: &'a Project,
-        collapsed: &Collapsed,
-        node: &'a Node,
-        depth: usize,
-        rows: &mut Vec<Row<'a>>,
-    ) {
-        rows.push(Row {
-            node,
-            depth,
-            children: project.children(&node.id).next().is_some(),
-        });
-        if !collapsed.contains(&node.id) {
-            for child in project.children(&node.id) {
-                add(project, collapsed, child, depth + 1, rows);
-            }
-        }
-    }
-    let mut rows = vec![];
-    add(project, collapsed, project.root(), 0, &mut rows);
-    rows
+    rows_from(project, collapsed, project.root(), 0)
+}
+
+fn rows_from<'a>(
+    project: &'a Project,
+    collapsed: &Collapsed,
+    node: &'a Node,
+    depth: usize,
+) -> Vec<Row<'a>> {
+    let below = shown_children(project, collapsed, node)
+        .flat_map(|child| rows_from(project, collapsed, child, depth + 1));
+    iter::once(Row { node, depth }).chain(below).collect()
+}
+
+fn shown_children<'a>(
+    project: &'a Project,
+    collapsed: &Collapsed,
+    node: &'a Node,
+) -> impl Iterator<Item = &'a Node> {
+    let hidden = collapsed.contains(&node.id);
+    project.children(&node.id).filter(move |_| !hidden)
 }
 
 /// A node on the map, at its top left corner.
@@ -62,61 +65,44 @@ pub struct Map {
 /// The root in the middle, with its branches spread over both sides. A branch stays on its side when
 /// something is collapsed.
 pub fn map(project: &Project, collapsed: &Collapsed) -> Map {
-    let root = project.root();
-    let half = leaves(project, root) / 2.;
-    let mut right = 0.;
-    let (mut rightward, mut leftward) = (vec![], vec![]);
-    for branch in project.children(&root.id) {
-        let size = leaves(project, branch);
-        if right + size / 2. <= half {
-            right += size;
-            rightward.push(branch);
-        } else {
-            leftward.push(branch);
-        }
-    }
+    let (right, left) = sides(project);
+    let right = Stack::side(project, collapsed, right);
+    let left = Stack::side(project, collapsed, left);
 
-    let lay = |branches: &[&Node]| {
-        let mut side = Side {
-            project,
-            collapsed,
-            next: 0.,
-            depth: 0,
-            places: vec![],
-        };
-        if !collapsed.contains(&root.id) {
-            for branch in branches {
-                side.place(branch, 1);
-            }
-        }
-        side
-    };
-    let (rightward, leftward) = (lay(&rightward), lay(&leftward));
-    let tall = rightward.next.max(leftward.next).max(ROW);
-    let origin = MARGIN.0 + leftward.depth as f32 * LEVEL;
-
-    let mut cards = vec![Card {
-        id: root.id.clone(),
+    let tall = right.height.max(left.height).max(ROW);
+    let origin = MARGIN.0 + left.depth() as f32 * LEVEL;
+    let root = Card {
+        id: project.root().id.clone(),
         x: origin,
         y: MARGIN.1 + (tall - ROW) / 2.,
         leftward: false,
-    }];
-    for (side, is_left) in [(&rightward, false), (&leftward, true)] {
-        let top = MARGIN.1 + (tall - side.next) / 2.;
-        cards.extend(side.places.iter().map(|(id, depth, y)| Card {
-            id: id.clone(),
-            x: origin + *depth as f32 * if is_left { -LEVEL } else { LEVEL },
-            y: top + y,
-            leftward: is_left,
-        }));
-    }
+    };
     Map {
-        width: (rightward.depth + leftward.depth) as f32 * LEVEL + CARD.0 + 2. * MARGIN.0,
-        height: tall + 50.,
-        cards,
+        width: (right.depth() + left.depth()) as f32 * LEVEL + CARD.0 + 2. * MARGIN.0,
+        height: tall + ROW - CARD.1 + MARGIN.1,
+        cards: iter::once(root)
+            .chain(right.cards(origin, tall, false))
+            .chain(left.cards(origin, tall, true))
+            .collect(),
     }
 }
 
+/// The root's branches, on the right until that has half of the height. Counts what's collapsed too,
+/// so that opening and closing moves nothing across.
+fn sides(project: &Project) -> (Vec<&Node>, Vec<&Node>) {
+    let half = leaves(project, project.root()) / 2.;
+    let mut used = 0.;
+    project.children(&project.root().id).partition(|branch| {
+        let size = leaves(project, branch);
+        let fits = used + size / 2. <= half;
+        if fits {
+            used += size;
+        }
+        fits
+    })
+}
+
+/// How many rows a node needs with everything open.
 fn leaves(project: &Project, node: &Node) -> f32 {
     let inside: f32 = project
         .children(&node.id)
@@ -125,35 +111,79 @@ fn leaves(project: &Project, node: &Node) -> f32 {
     inside.max(1.)
 }
 
-struct Side<'a> {
-    project: &'a Project,
-    collapsed: &'a Collapsed,
-    /// Where the next card without children goes.
-    next: f32,
-    depth: usize,
-    places: Vec<(String, usize, f32)>,
+/// Nodes above each other, before the map has a size to centre them in.
+#[derive(Default)]
+struct Stack<'a> {
+    height: f32,
+    places: Vec<Place<'a>>,
 }
 
-impl Side<'_> {
-    /// Returns the card's height on the side. A parent is halfway between its first and last child.
-    fn place(&mut self, node: &Node, depth: usize) -> f32 {
-        self.depth = self.depth.max(depth);
-        let mut ends: Option<(f32, f32)> = None;
-        if !self.collapsed.contains(&node.id) {
-            for child in self.project.children(&node.id) {
-                let y = self.place(child, depth + 1);
-                ends = Some((ends.map_or(y, |(first, _)| first), y));
+struct Place<'a> {
+    node: &'a Node,
+    /// Steps from the root.
+    depth: usize,
+    y: f32,
+}
+
+impl<'a> Stack<'a> {
+    /// The branches on one side of the root.
+    fn side(project: &'a Project, collapsed: &Collapsed, branches: Vec<&'a Node>) -> Self {
+        let open = !collapsed.contains(&project.root().id);
+        let shown = branches.into_iter().filter(|_| open);
+        Self::of(shown.map(|node| Self::branch(project, collapsed, node)))
+    }
+
+    /// Each one below the last.
+    fn of(stacks: impl Iterator<Item = Self>) -> Self {
+        stacks.fold(Self::default(), |above, below| {
+            let moved = below.places.into_iter().map(|place| Place {
+                y: place.y + above.height,
+                ..place
+            });
+            Self {
+                places: above.places.into_iter().chain(moved).collect(),
+                height: above.height + below.height,
             }
-        }
-        let y = match ends {
-            Some((first, last)) => (first + last) / 2.,
-            None => {
-                self.next += ROW;
-                self.next - ROW
-            }
+        })
+    }
+
+    /// A node with what's inside it. A parent is halfway between its first and last child.
+    fn branch(project: &'a Project, collapsed: &Collapsed, node: &'a Node) -> Self {
+        let inside = Self::of(
+            shown_children(project, collapsed, node)
+                .map(|child| Self::branch(project, collapsed, child)),
+        );
+        let children: Vec<_> = inside.places.iter().filter(|p| p.depth == 1).collect();
+        let y = match children[..] {
+            [first, .., last] => (first.y + last.y) / 2.,
+            [only] => only.y,
+            [] => 0.,
         };
-        self.places.push((node.id.clone(), depth, y));
-        y
+        let own = Place { node, depth: 1, y };
+        let deeper = inside.places.into_iter().map(|place| Place {
+            depth: place.depth + 1,
+            ..place
+        });
+        Self {
+            height: inside.height.max(ROW),
+            places: iter::once(own).chain(deeper).collect(),
+        }
+    }
+
+    fn depth(&self) -> usize {
+        self.places.iter().map(|p| p.depth).max().unwrap_or(0)
+    }
+
+    /// On one side of the root's `origin`, in the middle of the map's height.
+    fn cards(self, origin: f32, tall: f32, leftward: bool) -> impl Iterator<Item = Card> {
+        let level = if leftward { -LEVEL } else { LEVEL };
+        let top = MARGIN.1 + (tall - self.height) / 2.;
+        self.places.into_iter().map(move |place| Card {
+            id: place.node.id.clone(),
+            x: origin + place.depth as f32 * level,
+            y: top + place.y,
+            leftward,
+        })
     }
 }
 
@@ -161,50 +191,70 @@ impl Side<'_> {
 /// they're drawn stronger.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lines {
-    pub strong: String,
-    pub strong_arrows: String,
-    pub faint: String,
-    pub faint_arrows: String,
+    pub strong: Paths,
+    pub faint: Paths,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Paths {
+    pub lines: String,
+    pub arrows: String,
 }
 
 pub fn lines(project: &Project, map: &Map, selected: Option<&str>) -> Lines {
-    use std::fmt::Write;
     let cards: HashMap<&str, &Card> = map.cards.iter().map(|c| (&c.id[..], c)).collect();
-    let mut lines = Lines::default();
-    for node in &project.nodes {
-        let Some(parent) = node.parent.as_deref() else {
-            continue;
-        };
-        let (Some(a), Some(b)) = (cards.get(parent), cards.get(&node.id[..])) else {
-            continue;
-        };
-        let near = selected.is_none_or(|s| s == parent || s == node.id);
-        let (path, arrows) = if near {
-            (&mut lines.strong, &mut lines.strong_arrows)
-        } else {
-            (&mut lines.faint, &mut lines.faint_arrows)
-        };
-        let (from_y, to_y) = (a.y + CARD.1 / 2., b.y + CARD.1 / 2.);
-        // The line stops short of the card, behind its arrow.
-        let (from, to, tip, back) = if b.leftward {
-            (a.x, b.x + CARD.0 + 9., b.x + CARD.0 + 1., 10.)
-        } else {
-            (a.x + CARD.0, b.x - 9., b.x - 1., -10.)
-        };
-        let middle = (from + to) / 2.;
-        let _ = write!(
-            path,
-            "M{from} {from_y}C{middle} {from_y} {middle} {to_y} {to} {to_y}"
-        );
-        let base = tip + back;
-        let _ = write!(
-            arrows,
-            "M{tip} {to_y}L{base} {} L{base} {}Z",
-            to_y - 5.,
-            to_y + 5.
-        );
+    let (strong, faint): (Vec<_>, Vec<_>) = project
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let parent = cards.get(node.parent.as_deref()?)?;
+            Some((*parent, *cards.get(&node.id[..])?))
+        })
+        .partition(|(from, to)| selected.is_none_or(|s| s == from.id || s == to.id));
+    Lines {
+        strong: Paths::between(&strong),
+        faint: Paths::between(&faint),
     }
-    lines
+}
+
+impl Paths {
+    fn between(pairs: &[(&Card, &Card)]) -> Self {
+        Self {
+            lines: pairs.iter().map(|(from, to)| curve(from, to)).collect(),
+            arrows: pairs.iter().map(|(_, to)| arrow(to)).collect(),
+        }
+    }
+}
+
+/// How far the arrow's tip and the line's end stay off the card.
+const TIP: f32 = 1.;
+const LINE_END: f32 = 9.;
+/// The arrow's length, and half its width.
+const ARROW: (f32, f32) = (10., 5.);
+
+fn curve(from: &Card, to: &Card) -> String {
+    let start = if to.leftward { from.x } else { from.x + CARD.0 };
+    let (end, middle) = (before(to, LINE_END), (start + before(to, LINE_END)) / 2.);
+    let (y1, y2) = (centre(from), centre(to));
+    format!("M{start} {y1}C{middle} {y1} {middle} {y2} {end} {y2}")
+}
+
+fn arrow(to: &Card) -> String {
+    let (tip, base, y) = (before(to, TIP), before(to, TIP + ARROW.0), centre(to));
+    format!("M{tip} {y}L{base} {}L{base} {}Z", y - ARROW.1, y + ARROW.1)
+}
+
+/// This far from the side where a card's line arrives.
+fn before(card: &Card, distance: f32) -> f32 {
+    if card.leftward {
+        card.x + CARD.0 + distance
+    } else {
+        card.x - distance
+    }
+}
+
+fn centre(card: &Card) -> f32 {
+    card.y + CARD.1 / 2.
 }
 
 #[cfg(test)]
@@ -296,8 +346,8 @@ mod tests {
         let map = map(&project, &Collapsed::new());
         let count = |s: &str| s.matches('M').count();
         let all = lines(&project, &map, None);
-        assert_eq!((count(&all.strong), count(&all.faint)), (5, 0));
+        assert_eq!((count(&all.strong.lines), count(&all.faint.lines)), (5, 0));
         let a = lines(&project, &map, Some("a"));
-        assert_eq!((count(&a.strong), count(&a.faint)), (3, 2));
+        assert_eq!((count(&a.strong.lines), count(&a.faint.lines)), (3, 2));
     }
 }

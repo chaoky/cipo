@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use teia_core::{Kind, Local, Node};
+use teia_core::{Kind, Local, Node, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
 
@@ -223,10 +223,9 @@ impl<N: Fn(News)> Connection<'_, N> {
         // A restarted Rex reopens each terminal as an empty shell. Those are of no use.
         let restarted = self.local.rex != instance;
         for node in self.local.nodes.values_mut() {
-            let Some((session, id)) = node.terminal.clone() else {
+            let Some(block) = node.terminal.clone().map(block) else {
                 continue;
             };
-            let block = Block { session, id };
             let exists = blocks.contains(&block);
             if restarted && exists {
                 let _ = self.client.close(&block).await;
@@ -252,8 +251,7 @@ impl<N: Fn(News)> Connection<'_, N> {
     }
 
     fn block(&self, node: &str) -> Option<Block> {
-        let (session, id) = self.local.nodes.get(node)?.terminal.clone()?;
-        Some(Block { session, id })
+        self.local.nodes.get(node)?.terminal.clone().map(block)
     }
 
     /// Whether the node's terminal is still in Rex. Forgets it if not.
@@ -375,7 +373,10 @@ impl<N: Fn(News)> Connection<'_, N> {
             spawn.shell = Some("none".into());
         }
         let block = self.client.spawn(&self.session, &spawn).await?;
-        running.terminal = Some((block.session.clone(), block.id.clone()));
+        running.terminal = Some(Terminal {
+            session: block.session.clone(),
+            block: block.id.clone(),
+        });
         self.local.save(&self.config.project)?;
         self.states.remove(&node.id);
         Ok(block)
@@ -389,7 +390,7 @@ impl<N: Fn(News)> Connection<'_, N> {
             .local
             .nodes
             .iter()
-            .find(|(_, n)| n.terminal.as_ref().is_some_and(|(_, id)| id == block))
+            .find(|(_, n)| n.terminal.as_ref().is_some_and(|t| t.block == block))
             .map(|(id, _)| id.clone());
         let Some(node) = node else {
             return Ok(());
@@ -457,6 +458,13 @@ impl<N: Fn(News)> Connection<'_, N> {
         };
         self.states.insert(node.to_owned(), state);
         Ok(())
+    }
+}
+
+fn block(terminal: Terminal) -> Block {
+    Block {
+        session: terminal.session,
+        id: terminal.block,
     }
 }
 
