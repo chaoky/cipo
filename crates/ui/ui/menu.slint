@@ -1,0 +1,69 @@
+import { Theme } from "theme.slint";
+import { Kind } from "types.slint";
+import { KindIcon, Press } from "parts.slint";
+
+component MenuItem inherits Press {
+    in property <Kind> kind;
+    height: 42px;
+    border-radius: 8px;
+    ring: Theme.card-asleep;
+    background: self.hovered ? Theme.paper-hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 10px;
+
+        KindIcon {
+            kind: root.kind;
+            width: 18px;
+            color: Theme.card-asleep;
+        }
+
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+    }
+}
+
+// The kinds of node to create. A click anywhere else dismisses it.
+export component NewNodeMenu inherits TouchArea {
+    in property <length> place-x;
+    in property <length> place-y;
+    callback chosen(kind: Kind);
+    callback dismissed();
+
+    clicked => {
+        root.dismissed();
+    }
+
+    Rectangle {
+        x: clamp(root.place-x, 8px, root.width - self.width - 8px);
+        y: clamp(root.place-y, 8px, root.height - self.height - 8px);
+        width: 200px;
+        height: items.preferred-height;
+        background: Theme.paper;
+        border-radius: 12px;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        items := VerticalLayout {
+            padding: 6px;
+
+            for item in [
+                { kind: Kind.agent, name: "Agent" },
+                { kind: Kind.note, name: "Note" },
+                { kind: Kind.terminal, name: "Terminal" },
+            ]: MenuItem {
+                kind: item.kind;
+                label: item.name;
+                clicked => {
+                    root.chosen(item.kind);
+                }
+            }
+        }
+    }
+}

@@ -1,104 +1,29 @@
 import { Theme } from "theme.slint";
-import { Card, Kind, Status, Teia } from "types.slint";
-import { KindIcon, Press } from "parts.slint";
+import { Card, Teia } from "types.slint";
+import { Press } from "parts.slint";
+import { CardView } from "card.slint";
 
-component CardView inherits Rectangle {
-    in property <Card> card;
+// The lines between cards. The faint ones don't touch the selected node.
+component Lines inherits Rectangle {
     in property <float> zoom;
-    // Zoomed far out, names are drawn larger than scale so they can still be read.
-    private property <bool> far: root.zoom < 0.65;
-    private property <bool> resting: root.card.node.status == Status.asleep || root.card.node.status == Status.off;
-    private property <color> status: Teia.status-color(root.card.node.status, root.card.node.kind);
-    private property <color> outline: root.card.node.attention != "" ? Theme.yellow : root.status;
-    private property <color> ink: root.card.selected ? Theme.ink : root.resting ? Theme.text : Theme.bright;
-    private property <length> radius: (root.card.node.kind == Kind.note ? 3px : root.card.node.kind == Kind.terminal ? 6px : 14px) * root.zoom;
 
-    x: root.card.x * root.zoom;
-    y: root.card.y * root.zoom;
-    width: Teia.card-width * root.zoom;
-    height: Teia.card-height * root.zoom;
-
-    face := Press {
-        label: root.card.node.title;
-        more: root.card.node.tip;
-        border-radius: root.radius;
-        ring-radius: root.radius;
-        border-width: root.resting && !root.card.selected ? 0px : max(1px, 2px * root.zoom);
-        border-color: root.outline;
-        background: root.card.selected ? Theme.pink : root.card.node.kind == Kind.note ? Theme.card-note : root.card.node.kind == Kind.terminal ? Theme.card-terminal : root.resting ? Theme.card-asleep : self.hovered ? Theme.card.brighter(15%) : Theme.card;
-        clicked => {
-            if (root.card.selected) {
-                Teia.open(root.card.node.id);
-            } else {
-                Teia.select(root.card.node.id);
-            }
+    for line in [
+        { path: Teia.faint, arrows: Teia.faint-arrows, opacity: 0.3 },
+        { path: Teia.strong, arrows: Teia.strong-arrows, opacity: 1 },
+    ]: Rectangle {
+        Path {
+            commands: line.path;
+            viewbox-width: Teia.map-width / 1px;
+            viewbox-height: Teia.map-height / 1px;
+            stroke: Theme.edge.with-alpha(line.opacity);
+            stroke-width: max(1px, 2.5px * root.zoom);
         }
 
-        if root.resting && !root.card.selected: Path {
-            // A dashed outline, half its width inside the edge.
-            property <float> r: root.radius / 1px;
-            property <float> w: self.width / 1px - 1;
-            property <float> h: self.height / 1px - 1;
-            stroke: root.outline;
-            stroke-width: max(1px, 2px * root.zoom);
-            stroke-dash-array: [6px, 4px];
-            viewbox-width: self.width / 1px;
-            viewbox-height: self.height / 1px;
-            commands: "M\{1 + self.r} 1H\{self.w - self.r}Q\{self.w} 1 \{self.w} \{1 + self.r}V\{self.h - self.r}Q\{self.w} \{self.h} \{self.w - self.r} \{self.h}H\{1 + self.r}Q1 \{self.h} 1 \{self.h - self.r}V\{1 + self.r}Q1 1 \{1 + self.r} 1Z";
-        }
-
-        VerticalLayout {
-            padding-left: 14px * root.zoom;
-            padding-right: 14px * root.zoom;
-            alignment: center;
-
-            HorizontalLayout {
-                spacing: 7px * root.zoom;
-
-                KindIcon {
-                    kind: root.card.node.kind;
-                    width: (root.far ? 24px : 18px) * root.zoom;
-                    color: root.card.selected ? Theme.ink : root.status;
-                }
-
-                Text {
-                    text: root.card.node.title;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                    font-size: (root.far ? 23px : 16px) * root.zoom;
-                    font-weight: 700;
-                    color: root.ink;
-                }
-            }
-
-            if root.card.node.attention != "": Text {
-                text: root.card.node.attention;
-                overflow: elide;
-                font-size: (root.far ? 21px : 14px) * root.zoom;
-                color: root.card.selected ? Theme.ink-soft : Theme.yellow;
-            }
-        }
-    }
-
-    if root.card.inside > 0: Press {
-        property <length> size: 30px * root.zoom;
-        label: (root.card.collapsed ? "Expand " : "Collapse ") + root.card.node.title;
-        more: root.card.inside + " inside";
-        width: max(self.size, count.preferred-width + 12px * root.zoom);
-        height: self.size;
-        x: root.card.leftward ? -13px * root.zoom : root.width - self.width + 15px * root.zoom;
-        y: -13px * root.zoom;
-        border-radius: self.size / 2;
-        background: Theme.pink;
-        clicked => {
-            Teia.toggle(root.card.node.id);
-        }
-
-        count := Text {
-            text: root.card.collapsed ? "+" + root.card.inside : "−";
-            font-size: 14px * root.zoom;
-            font-weight: 700;
-            color: Theme.card-asleep;
+        Path {
+            commands: line.arrows;
+            viewbox-width: Teia.map-width / 1px;
+            viewbox-height: Teia.map-height / 1px;
+            fill: Theme.edge.with-alpha(line.opacity);
         }
     }
 }
@@ -142,15 +67,17 @@ export component Map inherits Rectangle {
 
     // Moves the map only if the card isn't fully in view.
     public function reveal(card: Card) {
-        if (root.sees(root.pan-x + card.x * root.zoom, Teia.card-width * root.zoom, root.width) && root.sees(root.pan-y + card.y * root.zoom, Teia.card-height * root.zoom, root.height)) {
-            return;
+        if (!root.sees-across(card) || !root.sees-down(card)) {
+            root.centre(card.x + Teia.card-width / 2, card.y + Teia.card-height / 2);
         }
-        root.centre(card.x + Teia.card-width / 2, card.y + Teia.card-height / 2);
     }
 
-    // Whether something fits between the edges, along one direction.
-    pure function sees(start: length, size: length, space: length) -> bool {
-        return start >= 0 && start + size <= space;
+    pure function sees-across(card: Card) -> bool {
+        return root.pan-x + card.x * root.zoom >= 0 && root.pan-x + (card.x + Teia.card-width) * root.zoom <= root.width;
+    }
+
+    pure function sees-down(card: Card) -> bool {
+        return root.pan-y + card.y * root.zoom >= 0 && root.pan-y + (card.y + Teia.card-height) * root.zoom <= root.height;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -169,7 +96,9 @@ export component Map inherits Rectangle {
 
     function fit() {
         root.gliding = false;
-        root.zoom = clamp(min(root.width / max(1px, Teia.map-width), root.height / max(1px, Teia.map-height)), 0.25, 1);
+        let across = root.width / max(1px, Teia.map-width);
+        let down = root.height / max(1px, Teia.map-height);
+        root.zoom = clamp(min(across, down), 0.25, 1);
         root.pan-x = (root.width - Teia.map-width * root.zoom) / 2;
         root.pan-y = (root.height - Teia.map-height * root.zoom) / 2;
     }
@@ -178,9 +107,10 @@ export component Map inherits Rectangle {
     function zoom-to(target: float, x: length, y: length) {
         root.touched = true;
         root.gliding = false;
-        root.pan-x = x - (x - root.pan-x) * (clamp(target, 0.25, 1.5) / root.zoom);
-        root.pan-y = y - (y - root.pan-y) * (clamp(target, 0.25, 1.5) / root.zoom);
-        root.zoom = clamp(target, 0.25, 1.5);
+        let zoom = clamp(target, 0.25, 1.5);
+        root.pan-x = x - (x - root.pan-x) * (zoom / root.zoom);
+        root.pan-y = y - (y - root.pan-y) * (zoom / root.zoom);
+        root.zoom = zoom;
     }
 
     background: Theme.stage;
@@ -211,11 +141,14 @@ export component Map inherits Rectangle {
             }
         }
         moved => {
-            if (self.dragged || abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 4) {
-                self.dragged = true;
+            let x = self.mouse-x - self.pressed-x;
+            let y = self.mouse-y - self.pressed-y;
+            // A hand is never quite still while it clicks.
+            self.dragged = self.dragged || abs(x / 1px) + abs(y / 1px) > 4;
+            if (self.dragged) {
                 root.touched = true;
-                root.pan-x = self.from-x + self.mouse-x - self.pressed-x;
-                root.pan-y = self.from-y + self.mouse-y - self.pressed-y;
+                root.pan-x = self.from-x + x;
+                root.pan-y = self.from-y + y;
             }
         }
         clicked => {
@@ -241,24 +174,8 @@ export component Map inherits Rectangle {
             width: Teia.map-width * root.zoom;
             height: Teia.map-height * root.zoom;
 
-            for line in [
-                { path: Teia.faint, arrows: Teia.faint-arrows, opacity: 0.3 },
-                { path: Teia.strong, arrows: Teia.strong-arrows, opacity: 1 },
-            ]: Rectangle {
-                Path {
-                    commands: line.path;
-                    viewbox-width: Teia.map-width / 1px;
-                    viewbox-height: Teia.map-height / 1px;
-                    stroke: Theme.edge.with-alpha(line.opacity);
-                    stroke-width: max(1px, 2.5px * root.zoom);
-                }
-
-                Path {
-                    commands: line.arrows;
-                    viewbox-width: Teia.map-width / 1px;
-                    viewbox-height: Teia.map-height / 1px;
-                    fill: Theme.edge.with-alpha(line.opacity);
-                }
+            Lines {
+                zoom: root.zoom;
             }
 
             for card in Teia.cards: CardView {

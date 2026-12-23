@@ -10,10 +10,10 @@ import {
     TextBlock,
     TreeRow,
 } from "types.slint";
-import { KindIcon, Press } from "parts.slint";
 import { Bar } from "bar.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
+import { NewNodeMenu } from "menu.slint";
 import { Sidebar } from "sidebar.slint";
 
 export {
@@ -27,32 +27,6 @@ export {
     Theme,
     TreeRow,
 }
-component MenuItem inherits Press {
-    in property <Kind> kind;
-    height: 42px;
-    border-radius: 8px;
-    ring: Theme.card-asleep;
-    background: self.hovered ? Theme.paper-hover : transparent;
-
-    HorizontalLayout {
-        padding-left: 10px;
-        spacing: 10px;
-
-        KindIcon {
-            kind: root.kind;
-            width: 18px;
-            color: Theme.card-asleep;
-        }
-
-        Text {
-            text: root.label;
-            vertical-alignment: center;
-            font-size: 15px;
-            color: Theme.ink;
-        }
-    }
-}
-
 export component AppWindow inherits Window {
     in property <string> name: "teia";
     title: root.name;
@@ -149,38 +123,15 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.menu-open: TouchArea {
-            clicked => {
+        if root.menu-open: NewNodeMenu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            chosen(kind) => {
                 root.menu-open = false;
+                Teia.create(kind, root.menu-parent);
             }
-
-            Rectangle {
-                x: clamp(root.menu-x, 8px, root.width - self.width - 8px);
-                y: clamp(root.menu-y, 8px, root.height - self.height - 8px);
-                width: 200px;
-                height: items.preferred-height;
-                background: Theme.paper;
-                border-radius: 12px;
-                drop-shadow-blur: 34px;
-                drop-shadow-offset-y: 10px;
-                drop-shadow-color: Theme.shadow;
-
-                items := VerticalLayout {
-                    padding: 6px;
-
-                    for item in [
-                        { kind: Kind.agent, name: "Agent" },
-                        { kind: Kind.note, name: "Note" },
-                        { kind: Kind.terminal, name: "Terminal" },
-                    ]: MenuItem {
-                        kind: item.kind;
-                        label: item.name;
-                        clicked => {
-                            root.menu-open = false;
-                            Teia.create(item.kind, root.menu-parent);
-                        }
-                    }
-                }
+            dismissed => {
+                root.menu-open = false;
             }
         }
     }
