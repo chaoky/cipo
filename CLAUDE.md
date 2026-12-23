@@ -10,6 +10,20 @@
 - `devenv test`: clippy, tests, formatting. Run it before calling work done.
 - `slint-viewer --check crates/ui/ui`: a fast check of the UI files.
 
+## Code style
+
+Write for the reader: the flow of data should be clear at a glance.
+
+- **Pure core, thin edges.** Functions take data and return data. Files, Rex, Slint, threads and clocks
+  stay in small outer functions that call them.
+- **Top down.** A file starts with its main flow, as a few named steps. The details come below, in the
+  order they're used.
+- **Small functions**, with one job each. Past about 25 lines, look for the steps inside.
+- **Types over loose values.** An enum or a named struct, not a pair, a flag or a piece of text.
+- **Iterators** over loops that build something up, unless a plain loop reads better. `term` changes
+  its pixel buffers in place, for speed.
+- Make public only what another crate uses.
+
 ## Resource limits
 
 Builds of the Slint stack, and rust-analyzer on generated UI code, have frozen this machine.

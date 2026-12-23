@@ -249,7 +249,7 @@ A node can't go inside itself. Escape cancels. Clicking the dot opens the edges 
 
 ## Stack
 
-Rust, Slint 1.19 and Nix, following `../gymini-slint`: its devenv setup, generated-UI crate, network worker thread, headless tests and memory caps. Its patched `i-slint-core` isn't needed here.
+**Decided** on 2026-12-23, after the minimal version worked with real shells and with Claude Code: Rust, Slint 1.19 and Nix, following `../gymini-slint`: its devenv setup, generated-UI crate, network worker thread, headless tests and memory caps. Its patched `i-slint-core` isn't needed here.
 
 **Rex and libghostty come first.** We only write what neither of them does.
 
