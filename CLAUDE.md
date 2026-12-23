@@ -24,6 +24,17 @@ Write for the reader: the flow of data should be clear at a glance.
   its pixel buffers in place, for speed.
 - Make public only what another crate uses.
 
+## How data flows in `app`
+
+- A click, a changed file or news from Rex becomes a `Message`. `update.rs` changes the model with it
+  and may return an `Effect`; `view.rs` works out what to show. Neither touches Slint, files or Rex,
+  so test new behaviour there first.
+- `app.rs` runs that loop, and `window.rs` puts the result into Slint.
+- `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
+  pixels and keys go to and from Rex directly, not through the model.
+- `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
+  what to run for a node, `doing.rs` works out its status.
+
 ## Resource limits
 
 Builds of the Slint stack, and rust-analyzer on generated UI code, have frozen this machine.
@@ -41,7 +52,9 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 - It uses the normal Rex server, in a session named `teia`. To stay away from that, run
   `rex server run` with its own `--state-dir` and `--listen`, and set `TEIA_REX_SOCKET`. Its
-  `XDG_RUNTIME_DIR` must have mode 0700, or Rex falls back to the default path.
+  `XDG_RUNTIME_DIR` must have mode 0700, or Rex falls back to the default path. Use a new state
+  folder each time: a restarted server reopens its old terminals as plain shells, and those can join
+  the user's tmux.
 - To drive the window and take screenshots, build with
   `SLINT_EMIT_DEBUG_INFO=1 cargo build -p app --features slint/mcp` and run with
   `SLINT_MCP_PORT=<port>`. Don't put the `mcp` feature in `Cargo.toml`.

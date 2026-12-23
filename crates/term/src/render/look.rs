@@ -129,10 +129,6 @@ impl Look {
         let colors = own
             .styled(&style, scene)
             .marked(cell.is_selected()?, cursor, scene);
-        let mut text = String::new();
-        if !style.invisible && !matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead) {
-            cell.graphemes_utf8(&mut text)?;
-        }
         Ok(Self {
             col,
             foreground: colors.foreground,
@@ -141,13 +137,22 @@ impl Look {
             strikethrough: style.strikethrough,
             cursor: cursor.filter(|shape| *shape != CursorShape::Block),
             letter: Letter {
-                text,
+                text: text(cell, &style, wide)?,
                 bold: style.bold,
                 italic: style.italic,
                 span: if wide == CellWide::Wide { 2 } else { 1 },
             },
         })
     }
+}
+
+/// Empty for the second half of a wide character.
+fn text(cell: &CellIteration, style: &Style, wide: CellWide) -> Result<String> {
+    let mut text = String::new();
+    if !style.invisible && !matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead) {
+        cell.graphemes_utf8(&mut text)?;
+    }
+    Ok(text)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
