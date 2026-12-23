@@ -1,0 +1,8 @@
+# At most 8 rustc jobs, and 8 test threads per test binary. This is a memory limit as much as a CPU
+# one: dependencies build at opt-level 3, and one optimising rustc on the Slint stack takes
+# gigabytes. `-j`, `--test-threads`, CARGO_BUILD_JOBS and RUST_TEST_THREADS override these.
+[build]
+jobs = 8
+
+[env]
+RUST_TEST_THREADS = "8"

@@ -1,0 +1,106 @@
+import { Theme } from "theme.slint";
+
+export enum Kind { agent, note, terminal }
+
+export enum Status { none, asleep, off, idle, working, needs-you }
+
+export struct NodeInfo {
+    id: string,
+    kind: Kind,
+    title: string,
+    status: Status,
+    // The hover tip, under the title: status, and the next step or question.
+    tip: string,
+    // "Needs you", or how many inside do when they're hidden.
+    attention: string,
+}
+
+export struct TreeRow {
+    node: NodeInfo,
+    depth: int,
+    // How many are inside.
+    inside: int,
+    collapsed: bool,
+    selected: bool,
+}
+
+export struct Card {
+    node: NodeInfo,
+    x: length,
+    y: length,
+    leftward: bool,
+    inside: int,
+    collapsed: bool,
+    selected: bool,
+}
+
+export enum BlockKind { heading, paragraph, bullet, task, done, code }
+
+export struct TextBlock {
+    kind: BlockKind,
+    text: styled-text,
+    // Code is shown as it is.
+    code: string,
+}
+
+// What the window shows, and what it asks for. The `app` crate fills this in.
+export global Teia {
+    in property <[TreeRow]> rows;
+
+    in property <[Card]> cards;
+    in property <length> map-width;
+    in property <length> map-height;
+    // Lines between cards, as SVG paths. The faint ones don't touch the selected node.
+    in property <string> strong;
+    in property <string> strong-arrows;
+    in property <string> faint;
+    in property <string> faint-arrows;
+
+    in property <bool> has-selection;
+    in property <NodeInfo> selected;
+    // Whether the selected node is shown at full size, instead of the map.
+    in property <bool> focus;
+    in property <int> needing;
+    // Something the user should know, such as Rex not running.
+    in property <string> problem;
+    in-out property <bool> sidebar: true;
+
+    callback select(id: string);
+    callback deselect();
+    callback open(id: string);
+    callback toggle(id: string);
+    callback switch-view();
+    callback next-needing();
+    // An empty parent is the root.
+    callback create(kind: Kind, parent: string);
+    callback follow(link: string);
+
+    // Focus: either a terminal or text.
+    in property <bool> terminal;
+    in property <[TextBlock]> text;
+
+    // One picture per row, in physical pixels.
+    in property <[image]> screen;
+    // Also in physical pixels.
+    callback screen-resized(width: float, height: float, scale: float);
+    callback screen-focus(focused: bool);
+    callback screen-key(text: string, shift: bool, ctrl: bool, alt: bool, logo: bool, repeat: bool, pressed: bool);
+    callback screen-mouse(kind: PointerEventKind, button: PointerEventButton, x: float, y: float, shift: bool, ctrl: bool, alt: bool);
+    callback screen-wheel(delta: float, x: float, y: float, shift: bool, ctrl: bool, alt: bool);
+
+    public pure function status-color(status: Status, kind: Kind) -> color {
+        if (kind == Kind.note) {
+            return Theme.note;
+        }
+        if (status == Status.needs-you) {
+            return Theme.yellow;
+        }
+        if (status == Status.working) {
+            return Theme.working;
+        }
+        if (status == Status.idle) {
+            return Theme.pink;
+        }
+        return Theme.resting;
+    }
+}

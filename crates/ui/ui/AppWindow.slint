@@ -1,0 +1,178 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    BlockKind,
+    Card,
+    Kind,
+    NodeInfo,
+    Status,
+    Teia,
+    TextBlock,
+    TreeRow,
+} from "types.slint";
+import { KindIcon, Press } from "parts.slint";
+import { Bar } from "bar.slint";
+import { Focus } from "focus.slint";
+import { Map } from "map.slint";
+import { Sidebar } from "sidebar.slint";
+
+export { BlockKind, Card, Kind, NodeInfo, Status, Teia, TextBlock, TreeRow }
+component MenuItem inherits Press {
+    in property <Kind> kind;
+    height: 42px;
+    border-radius: 8px;
+    ring: Theme.card-asleep;
+    background: self.hovered ? Theme.paper-hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 10px;
+
+        KindIcon {
+            kind: root.kind;
+            width: 18px;
+            color: Theme.card-asleep;
+        }
+
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> name: "teia";
+    title: root.name;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 560px;
+    min-height: 320px;
+    background: Theme.stage;
+    default-font-family: Theme.font;
+    default-font-size: 16px;
+    forward-focus: shortcuts;
+
+    // Brings a card into view, by its middle.
+    public function reveal(x: length, y: length) {
+        map.reveal(x, y);
+    }
+
+    // Slint has no other way to the clipboard, so it goes through an unseen text field.
+    public function copy(text: string) {
+        clipboard.text = text;
+        clipboard.select-all();
+        clipboard.copy();
+        clipboard.text = "";
+    }
+    public function pasted() -> string {
+        clipboard.text = "";
+        clipboard.paste();
+        return clipboard.text;
+    }
+
+    private property <bool> menu-open;
+    private property <string> menu-parent;
+    private property <length> menu-x;
+    private property <length> menu-y;
+
+    // The shortcuts only work while something here has the keyboard. A terminal takes it when it
+    // opens, and nothing has it once that closes.
+    private property <bool> typing: Teia.focus && Teia.terminal;
+    changed typing => {
+        if (!root.typing) {
+            shortcuts.focus();
+        }
+    }
+
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+
+    clipboard := TextInput {
+        visible: false;
+        single-line: false;
+        width: 1px;
+        height: 1px;
+    }
+
+    shortcuts := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && event.modifiers.shift && event.text == " ") {
+                Teia.switch-view();
+                return accept;
+            }
+            if (root.menu-open && event.text == Key.Escape) {
+                root.menu-open = false;
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            if Teia.sidebar: Sidebar {
+                width: 264px;
+                add(parent, x, y) => {
+                    root.menu-parent = parent;
+                    root.menu-x = x;
+                    root.menu-y = y;
+                    root.menu-open = true;
+                    shortcuts.focus();
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                Bar { }
+
+                Rectangle {
+                    vertical-stretch: 1;
+
+                    map := Map {
+                        visible: !Teia.focus;
+                    }
+
+                    if Teia.focus: Focus { }
+                }
+            }
+        }
+
+        if root.menu-open: TouchArea {
+            clicked => {
+                root.menu-open = false;
+            }
+
+            Rectangle {
+                x: clamp(root.menu-x, 8px, root.width - self.width - 8px);
+                y: clamp(root.menu-y, 8px, root.height - self.height - 8px);
+                width: 200px;
+                height: items.preferred-height;
+                background: Theme.paper;
+                border-radius: 12px;
+                drop-shadow-blur: 34px;
+                drop-shadow-offset-y: 10px;
+                drop-shadow-color: Theme.shadow;
+
+                items := VerticalLayout {
+                    padding: 6px;
+
+                    for item in [
+                        { kind: Kind.agent, name: "Agent" },
+                        { kind: Kind.note, name: "Note" },
+                        { kind: Kind.terminal, name: "Terminal" },
+                    ]: MenuItem {
+                        kind: item.kind;
+                        label: item.name;
+                        clicked => {
+                            root.menu-open = false;
+                            Teia.create(item.kind, root.menu-parent);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

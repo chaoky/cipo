@@ -1,0 +1,175 @@
+//! Drives the real window on Slint's testing backend, which needs no display.
+
+use app::{
+    App, Config,
+    ui::{AppWindow, Kind, Teia},
+};
+use i_slint_backend_testing::{
+    AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
+};
+use slint::{
+    ComponentHandle, Model, SharedString,
+    platform::{Key, WindowEvent},
+};
+use std::{fs, path::Path, rc::Rc, time::Duration};
+
+/// A copy of the sample project, with no Rex to talk to.
+fn open() -> (tempfile::TempDir, Rc<App>) {
+    init_no_event_loop();
+    let folder = tempfile::tempdir().unwrap();
+    let nodes = folder.path().join("nodes");
+    fs::create_dir(&nodes).unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop/nodes");
+    for file in fs::read_dir(sample).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), nodes.join(file.file_name())).unwrap();
+    }
+    let mut config = Config::new(folder.path().into()).unwrap();
+    config.socket = folder.path().join("no-rex.sock");
+    let app = App::new(config).unwrap();
+    app.window().show().unwrap();
+    mock_elapsed_time(Duration::from_millis(16));
+    (folder, app)
+}
+
+fn press(window: &AppWindow, label: &str) {
+    let element = ElementHandle::find_by_accessible_label(window, label)
+        .next()
+        .unwrap_or_else(|| panic!("nothing is called \"{label}\""));
+    element.invoke_accessible_default_action();
+}
+
+/// Holds the first keys down while the last one is typed.
+fn keys(window: &AppWindow, keys: &[char]) {
+    let send = |event| window.window().dispatch_event(event);
+    let text = |key: &char| SharedString::from(key.to_string());
+    for key in keys {
+        send(WindowEvent::KeyPressed { text: text(key) });
+    }
+    for key in keys.iter().rev() {
+        send(WindowEvent::KeyReleased { text: text(key) });
+    }
+    mock_elapsed_time(Duration::from_millis(16));
+}
+
+fn titles(app: &App) -> Vec<String> {
+    let rows = app.window().global::<Teia>().get_rows();
+    rows.iter().map(|r| r.node.title.into()).collect()
+}
+
+fn selected(app: &App) -> String {
+    app.window().global::<Teia>().get_selected().title.into()
+}
+
+#[test]
+fn shows_the_project_in_the_tree_and_on_the_map() {
+    let (_folder, app) = open();
+    let window = app.window();
+    assert_eq!(titles(&app).len(), 22);
+    assert_eq!(
+        titles(&app)[..3],
+        ["Bike shop site", "Checkout", "Cart totals bug"]
+    );
+    // Once as a row and once as a card.
+    let found = ElementHandle::find_by_accessible_label(window, "Launch checklist")
+        .filter(|e| e.accessible_role() == Some(AccessibleRole::Button));
+    assert_eq!(found.count(), 2);
+
+    press(window, "Collapse Checkout");
+    assert!(!titles(&app).contains(&"Cart totals bug".into()));
+    press(window, "Expand Checkout");
+    assert_eq!(titles(&app).len(), 22);
+}
+
+#[test]
+fn a_second_click_opens_a_note() {
+    let (_folder, app) = open();
+    let teia = app.window().global::<Teia>();
+    press(app.window(), "Payment decisions");
+    assert_eq!(selected(&app), "Payment decisions");
+    assert!(!teia.get_focus());
+    press(app.window(), "Payment decisions");
+    assert!(teia.get_focus());
+    assert!(!teia.get_terminal());
+    assert_eq!(teia.get_text().row_count(), 6);
+    press(app.window(), "Back to the map");
+    assert!(!teia.get_focus());
+    assert_eq!(selected(&app), "Payment decisions");
+}
+
+#[test]
+fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
+    let (_folder, app) = open();
+    let teia = app.window().global::<Teia>();
+    app.open("mail");
+    assert!(teia.get_focus() && !teia.get_terminal());
+    teia.invoke_follow("node:paynote".into());
+    assert_eq!(selected(&app), "Payment decisions");
+    app.open("pay");
+    assert!(
+        teia.get_terminal(),
+        "an agent without a summary has a terminal"
+    );
+}
+
+#[test]
+fn a_selection_inside_something_collapsed_opens_it() {
+    let (_folder, app) = open();
+    press(app.window(), "Collapse Checkout");
+    app.select(Some("card"));
+    assert!(titles(&app).contains(&"Card provider setup".into()));
+}
+
+#[test]
+fn new_nodes_are_files() {
+    let (folder, app) = open();
+    press(app.window(), "New node");
+    mock_elapsed_time(Duration::from_millis(16));
+    press(app.window(), "Note");
+    assert_eq!(selected(&app), "New note");
+    let teia = app.window().global::<Teia>();
+    teia.invoke_create(Kind::Terminal, "sale".into());
+    let project = teia_core::Project::load(folder.path()).unwrap();
+    assert_eq!(project.nodes.len(), 24);
+    let child = project.children("sale").next().unwrap();
+    assert_eq!(child.title, "New terminal");
+}
+
+#[test]
+fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
+    let (folder, app) = open();
+    let file = folder.path().join("nodes/pay.md");
+    let good = fs::read_to_string(&file).unwrap();
+    fs::write(&file, good.replace("agent", "agnet")).unwrap();
+    app.reload();
+    let teia = app.window().global::<Teia>();
+    assert!(teia.get_problem().contains("pay.md"));
+    assert_eq!(titles(&app).len(), 22);
+    fs::write(&file, good.replace("Checkout", "Till")).unwrap();
+    app.reload();
+    assert_eq!(teia.get_problem(), "");
+    assert!(titles(&app).contains(&"Till".into()));
+}
+
+#[test]
+fn shortcuts_work_after_a_terminal_and_with_a_menu_open() {
+    let (_folder, app) = open();
+    let window = app.window();
+    let teia = window.global::<Teia>();
+    let switch = [Key::Control.into(), Key::Shift.into(), ' '];
+    app.open("dev");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(teia.get_terminal());
+    for focus in [false, true, false] {
+        keys(window, &switch);
+        assert_eq!(teia.get_focus(), focus);
+    }
+
+    let menu = || ElementHandle::find_by_accessible_label(window, "Terminal").count();
+    assert_eq!(menu(), 0);
+    press(window, "New node");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(menu() > 0);
+    keys(window, &[Key::Escape.into()]);
+    assert_eq!(menu(), 0);
+}

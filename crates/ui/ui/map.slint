@@ -1,0 +1,297 @@
+import { Theme } from "theme.slint";
+import { Card, Kind, Status, Teia } from "types.slint";
+import { KindIcon, Press } from "parts.slint";
+
+component CardView inherits Rectangle {
+    in property <Card> card;
+    in property <float> zoom;
+    // Zoomed far out, names are drawn larger than scale so they can still be read.
+    private property <bool> far: root.zoom < 0.65;
+    private property <bool> resting: root.card.node.status == Status.asleep || root.card.node.status == Status.off;
+    private property <color> status: Teia.status-color(root.card.node.status, root.card.node.kind);
+    private property <color> outline: root.card.node.attention != "" ? Theme.yellow : root.status;
+    private property <color> ink: root.card.selected ? Theme.ink : root.resting ? Theme.text : Theme.bright;
+    private property <length> radius: (root.card.node.kind == Kind.note ? 3px : root.card.node.kind == Kind.terminal ? 6px : 14px) * root.zoom;
+
+    x: root.card.x * root.zoom;
+    y: root.card.y * root.zoom;
+    width: 230px * root.zoom;
+    height: 72px * root.zoom;
+
+    face := Press {
+        label: root.card.node.title;
+        more: root.card.node.tip;
+        border-radius: root.radius;
+        ring-radius: root.radius;
+        border-width: root.resting && !root.card.selected ? 0px : max(1px, 2px * root.zoom);
+        border-color: root.outline;
+        background: root.card.selected ? Theme.pink : root.card.node.kind == Kind.note ? Theme.card-note : root.card.node.kind == Kind.terminal ? Theme.card-terminal : root.resting ? Theme.card-asleep : self.hovered ? Theme.card.brighter(15%) : Theme.card;
+        clicked => {
+            if (root.card.selected) {
+                Teia.open(root.card.node.id);
+            } else {
+                Teia.select(root.card.node.id);
+            }
+        }
+
+        if root.resting && !root.card.selected: Path {
+            // A dashed outline, half its width inside the edge.
+            property <float> r: root.radius / 1px;
+            property <float> w: self.width / 1px - 1;
+            property <float> h: self.height / 1px - 1;
+            stroke: root.outline;
+            stroke-width: max(1px, 2px * root.zoom);
+            stroke-dash-array: [6px, 4px];
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: "M\{1 + self.r} 1H\{self.w - self.r}Q\{self.w} 1 \{self.w} \{1 + self.r}V\{self.h - self.r}Q\{self.w} \{self.h} \{self.w - self.r} \{self.h}H\{1 + self.r}Q1 \{self.h} 1 \{self.h - self.r}V\{1 + self.r}Q1 1 \{1 + self.r} 1Z";
+        }
+
+        VerticalLayout {
+            padding-left: 14px * root.zoom;
+            padding-right: 14px * root.zoom;
+            alignment: center;
+
+            HorizontalLayout {
+                spacing: 7px * root.zoom;
+
+                KindIcon {
+                    kind: root.card.node.kind;
+                    width: (root.far ? 24px : 18px) * root.zoom;
+                    color: root.card.selected ? Theme.ink : root.status;
+                }
+
+                Text {
+                    text: root.card.node.title;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    font-size: (root.far ? 23px : 16px) * root.zoom;
+                    font-weight: 700;
+                    color: root.ink;
+                }
+            }
+
+            if root.card.node.attention != "": Text {
+                text: root.card.node.attention;
+                overflow: elide;
+                font-size: (root.far ? 21px : 14px) * root.zoom;
+                color: root.card.selected ? Theme.ink-soft : Theme.yellow;
+            }
+        }
+    }
+
+    if root.card.inside > 0: Press {
+        property <length> size: 30px * root.zoom;
+        label: (root.card.collapsed ? "Expand " : "Collapse ") + root.card.node.title;
+        more: root.card.inside + " inside";
+        width: max(self.size, count.preferred-width + 12px * root.zoom);
+        height: self.size;
+        x: root.card.leftward ? -13px * root.zoom : root.width - self.width + 15px * root.zoom;
+        y: -13px * root.zoom;
+        border-radius: self.size / 2;
+        background: Theme.pink;
+        clicked => {
+            Teia.toggle(root.card.node.id);
+        }
+
+        count := Text {
+            text: root.card.collapsed ? "+" + root.card.inside : "−";
+            font-size: 14px * root.zoom;
+            font-weight: 700;
+            color: Theme.card-asleep;
+        }
+    }
+}
+
+component ZoomButton inherits Press {
+    in property <string> text;
+    height: 44px;
+    min-width: 44px;
+    preferred-width: words.preferred-width + 28px;
+    border-radius: 22px;
+    background: self.hovered ? Theme.paper : Theme.pink;
+
+    words := Text {
+        text: root.text;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.ink;
+    }
+}
+
+export component Map inherits Rectangle {
+    private property <float> zoom: 1;
+    // Where the map's corner is in the view.
+    private property <length> pan-x;
+    private property <length> pan-y;
+    // Set while the view moves by itself, so that dragging stays immediate.
+    private property <bool> gliding;
+
+    animate pan-x, pan-y {
+        duration: root.gliding ? 220ms : 0ms;
+        easing: ease-out;
+    }
+
+    // Moves a place on the map to the middle of the view.
+    public function centre(x: length, y: length) {
+        root.touched = true;
+        root.gliding = true;
+        root.pan-x = root.width / 2 - x * root.zoom;
+        root.pan-y = root.height / 2 - y * root.zoom;
+    }
+
+    // The same, but only for a card that isn't fully in view.
+    public function reveal(x: length, y: length) {
+        if (root.pan-x + (x - 115px) * root.zoom < 0 || root.pan-x + (x + 115px) * root.zoom > root.width || root.pan-y + (y - 36px) * root.zoom < 0 || root.pan-y + (y + 36px) * root.zoom > root.height) {
+            root.centre(x, y);
+        }
+    }
+
+    // Until the user moves it, the whole map stays in view.
+    private property <bool> touched;
+    changed width => {
+        root.refit();
+    }
+    changed height => {
+        root.refit();
+    }
+    function refit() {
+        if (!root.touched && root.width > 0 && Teia.map-width > 0) {
+            root.fit();
+        }
+    }
+
+    public function fit() {
+        root.gliding = false;
+        root.zoom = clamp(min(root.width / max(1px, Teia.map-width), root.height / max(1px, Teia.map-height)), 0.25, 1);
+        root.pan-x = (root.width - Teia.map-width * root.zoom) / 2;
+        root.pan-y = (root.height - Teia.map-height * root.zoom) / 2;
+    }
+
+    // Zooms and keeps the place under (x, y) where it is.
+    function zoom-to(target: float, x: length, y: length) {
+        root.touched = true;
+        root.gliding = false;
+        root.pan-x = x - (x - root.pan-x) * (clamp(target, 0.25, 1.5) / root.zoom);
+        root.pan-y = y - (y - root.pan-y) * (clamp(target, 0.25, 1.5) / root.zoom);
+        root.zoom = clamp(target, 0.25, 1.5);
+    }
+
+    background: Theme.stage;
+    clip: true;
+
+    Image {
+        source: @image-url("icons/dots.svg");
+        width: 100%;
+        height: 100%;
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        horizontal-alignment: left;
+        vertical-alignment: top;
+    }
+
+    ground := TouchArea {
+        property <length> from-x;
+        property <length> from-y;
+        property <bool> dragged;
+        mouse-cursor: self.pressed ? grabbing : grab;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.gliding = false;
+                self.from-x = root.pan-x;
+                self.from-y = root.pan-y;
+                self.dragged = false;
+            }
+        }
+        moved => {
+            if (self.dragged || abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 4) {
+                self.dragged = true;
+                root.touched = true;
+                root.pan-x = self.from-x + self.mouse-x - self.pressed-x;
+                root.pan-y = self.from-y + self.mouse-y - self.pressed-y;
+            }
+        }
+        clicked => {
+            if (!self.dragged) {
+                Teia.deselect();
+            }
+        }
+        scroll-event(event) => {
+            if (event.modifiers.control) {
+                root.zoom-to(root.zoom * (event.delta-y > 0 ? 1.12 : 1 / 1.12), self.mouse-x, self.mouse-y);
+            } else {
+                root.touched = true;
+                root.gliding = false;
+                root.pan-x += event.delta-x;
+                root.pan-y += event.delta-y;
+            }
+            return accept;
+        }
+
+        world := Rectangle {
+            x: root.pan-x;
+            y: root.pan-y;
+            width: Teia.map-width * root.zoom;
+            height: Teia.map-height * root.zoom;
+
+            for line in [
+                { path: Teia.faint, arrows: Teia.faint-arrows, opacity: 0.3 },
+                { path: Teia.strong, arrows: Teia.strong-arrows, opacity: 1 },
+            ]: Rectangle {
+                Path {
+                    commands: line.path;
+                    viewbox-width: Teia.map-width / 1px;
+                    viewbox-height: Teia.map-height / 1px;
+                    stroke: Theme.edge.with-alpha(line.opacity);
+                    stroke-width: max(1px, 2.5px * root.zoom);
+                }
+
+                Path {
+                    commands: line.arrows;
+                    viewbox-width: Teia.map-width / 1px;
+                    viewbox-height: Teia.map-height / 1px;
+                    fill: Theme.edge.with-alpha(line.opacity);
+                }
+            }
+
+            for card in Teia.cards: CardView {
+                card: card;
+                zoom: root.zoom;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 12px;
+        width: self.preferred-width;
+        height: 44px;
+        spacing: 6px;
+
+        ZoomButton {
+            label: "Zoom out";
+            text: "−";
+            clicked => {
+                root.zoom-to(root.zoom / 1.25, root.width / 2, root.height / 2);
+            }
+        }
+
+        ZoomButton {
+            label: "Fit all";
+            text: "Fit all";
+            clicked => {
+                root.touched = false;
+                root.fit();
+            }
+        }
+
+        ZoomButton {
+            label: "Zoom in";
+            text: "+";
+            clicked => {
+                root.zoom-to(root.zoom * 1.25, root.width / 2, root.height / 2);
+            }
+        }
+    }
+}

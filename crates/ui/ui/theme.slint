@@ -1,0 +1,40 @@
+import "fonts/SchibstedGrotesk.ttf";
+
+// Every colour and shared size, from the mock-up. Nothing else in the UI names a colour.
+export global Theme {
+    out property <string> font: "Schibsted Grotesk";
+    // A generic name, so it's the font the user has chosen for their terminal.
+    out property <string> mono: "monospace";
+
+    // Surfaces, darkest first.
+    out property <color> terminal: #210612;
+    out property <color> side: #330819;
+    out property <color> stage: #3d0c22;
+    out property <color> hover: #54193a;
+    out property <color> active: #64253f;
+    out property <color> line: #8a4460;
+    out property <color> edge: #dba0b4;
+
+    // Text on dark, and the light surface with its own text.
+    out property <color> text: #ffdfe5;
+    out property <color> bright: #ffffff;
+    out property <color> accent: #ff8fb5;
+    out property <color> pink: #ffdfe5;
+    out property <color> paper: #fff3f5;
+    out property <color> paper-hover: #f7d5da;
+    out property <color> ink: #2c0b1a;
+    out property <color> ink-soft: #6b2541;
+    out property <color> shadow: #00000088;
+    out property <color> yellow: #ffd84a;
+
+    // Cards.
+    out property <color> card: #641b3b;
+    out property <color> card-asleep: #4a1029;
+    out property <color> card-note: #6d4a3a;
+    out property <color> card-terminal: #1c040f;
+
+    // Status, as the colour of a node's icon.
+    out property <color> resting: #d99fb1;
+    out property <color> working: #83dcf0;
+    out property <color> note: #f1c9a0;
+}

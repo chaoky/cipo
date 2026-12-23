@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Teia UX overview</title>
+<meta name="claude:search" content="UX design overview for teia, a desktop mind map of Claude Code sessions, notes and terminals. Opens with a clickable mock-up: a tree-tab sidebar beside a zoomable map and a full-size focus view. Nodes are agents, notes or terminals. The tree follows one kind of edge. Below it: node kinds, status, sleeping and archiving, edges, ways to start an agent, Claude’s controls, and notes for whoever builds it. Deep wine and pale pink. Also a product design spec or prototype.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fdf1f2,#1b0710);--ink:light-dark(#2c0b1a,#fbe6ea);--field:light-dark(#f7d5da,#35101f);--line:light-dark(#d9a5b1,#6b3349);--map:light-dark(#4a1029,#2b0918);--card:#641b3b;--pink:#ffdfe5;--yel:#ffd84a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+section,header{padding:clamp(32px,5vw,68px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:clamp(26px,3.4vw,38px);line-height:1.1;font-weight:800;margin:0 0 12px;letter-spacing:-.015em;max-width:24em}
+h3{font-size:19px;line-height:1.25;margin:0 0 6px}
+p{margin:0 0 12px;max-width:66ch}code{overflow-wrap:anywhere;font-size:.92em}
+.wine{background:var(--map);color:var(--pink)}.tint{background:var(--field)}
+header{padding-top:clamp(28px,3.5vw,48px)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.left{display:flex;flex-direction:column;min-width:0;min-height:0;background:#330819}.left #tree{flex:1;min-height:0}#q{flex:none;height:36px;margin:8px 8px 6px;padding:0 14px;border-radius:18px;border:1px solid #b4748c;background:#0000;color:var(--pink)}
+#q::placeholder{color:#dcaabb}
+.term{background:#210612;color:#ffe3e9;border-radius:10px;padding:14px;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;flex:1;cursor:text}
+.tty{display:flex;gap:1ch;margin-top:1.55em}.shell .tty{margin-top:0}.tty input{flex:1;font:inherit;color:inherit;background:none;border:0;padding:0;outline:none;caret-color:var(--yel)}.term:focus-within{box-shadow:inset 0 0 0 1px #8a4460}
+#title{flex:1;min-width:0;height:32px;padding:0 6px;margin-left:-6px;border:0;border-radius:6px;background:#fff3f5;color:#2c0b1a;font:inherit;font-weight:700}#who #title{width:min(300px,calc(100% - 28px));height:36px;margin-left:0}span.go{min-width:0;height:40px}#title:focus{outline:2px solid var(--yel);outline-offset:-2px}#title[aria-invalid]:focus{outline-color:#ff7a6b}
+.cols{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:clamp(20px,3vw,44px);margin-top:28px}
+.cols p{font-size:16px;margin:0}
+.sig{display:grid;margin-top:24px}
+.sig div{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:20px;padding:14px 0;border-top:1px solid #8a4460;align-items:baseline}
+.sig b{color:var(--c);font-size:20px}
+.steps{list-style:none;padding:0;margin:28px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.steps li{background:var(--field);padding:18px}.steps li:first-child{border-radius:14px 0 0 14px}.steps li:last-child{border-radius:0 14px 14px 0;background:var(--map);color:var(--pink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,56px);margin-top:24px}
+ul{padding-left:1.1em;margin:0}li{margin-bottom:8px}.steps li{margin:0}
+[hidden]{display:none!important}
+.inn{display:grid;grid-template-columns:264px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:740px;border-radius:16px;overflow:hidden;border:1px solid #8a4460}
+#tree{background:#330819;overflow:auto;padding:8px 6px;scroll-padding:96px 0 8px}#dir{width:22px;height:30px;min-height:30px;margin:0 4px 0 -6px!important;border-radius:6px;text-align:center;background:#54193a}
+.r{display:flex;align-items:center;border-radius:8px;padding-left:calc(var(--d)*16px)}
+.r.sel{background:var(--pink);color:#2c0b1a}.r.also{background:#54193a;box-shadow:inset 3px 0 0 var(--pink)}.r.dim{opacity:.35}.r:not(.sel):hover{background:#54193a}
+.r button{border:0;background:none;height:40px;padding:0}
+.tw{width:26px;flex:none;font-size:13px}.go{flex:1;display:flex;align-items:center;gap:8px;text-align:left;font-size:15px}
+.go b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sel .go b{font-weight:700}
+.go em{flex:none;margin-left:auto;padding-right:8px;font-style:normal;font-size:13px;white-space:nowrap}.go em.y{color:var(--yel);font-weight:700}.sel .go em.y{color:inherit}
+.r{position:relative}.r .plus,.r .pin{position:absolute;right:30px;width:32px;font-size:20px;opacity:0}.r .pin{right:0;display:grid;place-items:center}.pin svg{width:16px;height:16px}.r.pinned .go{padding-right:32px}.r.pinned .pin,.r:hover .pin,.r:focus-within .pin,.r.sel .pin{opacity:1}
+.r:hover .plus,.r:focus-within .plus,.r.sel .plus,.plus[aria-expanded=true]{opacity:1}.r:hover .go,.r:focus-within .go,.r.sel .go{padding-right:62px}
+.r:hover .go em,.r:focus-within .go em,.r.sel .go em{display:none}
+@media(hover:none){.r:not(.sel) .plus{display:none}}
+#side{width:44px;padding:0;display:grid;place-items:center}#side svg{width:20px;height:20px}#need{border-color:var(--yel);color:var(--yel)}
+#menu [aria-disabled=true]{opacity:.5;cursor:not-allowed}
+#toast{position:absolute;left:12px;bottom:12px;background:#fff3f5;color:#2c0b1a;border-radius:12px;padding:4px 6px 4px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px #0008}#toast button{border:0;background:none;font-weight:700;min-height:44px;padding:0 12px;text-decoration:underline}
+.stage{position:relative;display:flex;flex-direction:column;background:#3d0c22}
+.inn.wide{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.wide .left{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:8px;background:#330819;flex:none}
+.bar button,.kinds button{min-height:40px;padding:4px 14px;border-radius:20px;border:1.5px solid #b4748c;background:none;font-size:15px;font-weight:700}
+.bar [aria-pressed=true],.kinds [aria-pressed=true]{background:#64253f;border-color:#64253f}
+.seg{display:flex;gap:6px}
+.kinds .old{flex:none;width:40px;padding:0;display:grid;place-items:center}.kinds .old svg{width:18px;height:18px}.r.live .go{opacity:.6}.none{margin:12px;font-size:14px}.kinds .new{flex:0 0 100%;height:36px;min-height:36px;padding:0 8px;border:0;border-radius:8px;background:none;text-align:left;color:#ff8fb5}.kinds .new:hover,.kinds .new[aria-expanded=true]{background:#54193a}.kinds{display:flex;flex-wrap:wrap;gap:6px;position:sticky;top:-8px;z-index:2;margin-top:-8px;padding:8px 2px 2px;background:#330819}.kinds span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#vw{display:contents}.bar .vw{flex:none;width:44px;padding:0;display:grid;place-items:center}.bar [aria-disabled=true]{opacity:.45;cursor:not-allowed}.vw svg{width:18px;height:18px}.kinds button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left}.kinds i{margin-left:auto;font-style:normal}
+svg.ln{flex:none;width:34px;height:6px}
+.rest svg{width:16px;height:16px;vertical-align:-3px;margin:0 5px 0 9px}.rest{border:0;background:none;height:40px;font-size:14px;padding:0 6px;margin-top:6px}
+.mapw{position:relative;flex:1}
+#view{position:absolute;inset:0;overflow:auto;cursor:grab;background:radial-gradient(#6b3349 1px,#0000 1.5px) 0 0/24px 24px}
+#view.drag{cursor:grabbing;user-select:none}
+#canvas{position:relative;overflow:hidden}#world{position:absolute;left:0;top:0;transform-origin:0 0}#world>svg{position:absolute;inset:0;pointer-events:none}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+.zoom button{min-width:44px;height:44px;border-radius:22px;border:0;background:var(--pink);color:#2c0b1a;font-weight:700;padding:0 14px}
+.c{position:absolute;width:230px;height:72px;display:flex;flex-direction:column;justify-content:center;border-radius:14px;border:2px solid var(--c);background:var(--card);color:#fff;padding:4px 14px;text-align:left;line-height:1.3;overflow:hidden}
+.c.asleep{background:#4a1029;border-style:dashed;color:var(--pink)}.c.sel{background:var(--pink);color:#2c0b1a;border-style:solid}.c.dim{opacity:.35}
+.c b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.c b{font-size:16px}.c i{font-style:normal;font-size:14px;color:var(--c)}.c.sel i{color:#6b2541}
+.fold{position:absolute;min-width:30px;height:30px;padding:0 6px;border:0;border-radius:15px;background:var(--pink);color:#4a1029;font-size:14px;font-weight:700}
+.far .c b{font-size:23px;line-height:1.2}.far .c i{font-size:21px}
+#strip,#full{--ink:#ffe3e9;--bg:#4a1029;--field:#8a3557;--line:#b4748c;color:var(--ink)}
+#strip{flex:none;max-height:45%;overflow:auto;background:#330819;border-top:1px solid #8a4460;padding:0 6px}#full p{margin:0}
+#full{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:12px}
+#full .term{font-size:16px;padding:18px;flex:1 0 180px}
+.md{padding:8px 12px;max-width:74ch}.md h3{font-size:19px;margin:22px 0 6px}.md h3:first-child{margin-top:0}#full .md p{margin:0 0 8px}.md ul{margin:0 0 8px;padding-left:1.2em}.md li{margin-bottom:5px}
+.md code,.md pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;background:#210612;border-radius:5px}.md code{padding:2px 6px}.md pre{padding:12px 14px;margin:4px 0 12px}
+.md .ck{list-style:none;display:flex;gap:10px;margin-left:-1.2em}.ck>span,.tick{padding:0;color:inherit;background:none;flex:none;width:18px;height:18px;margin-top:4px;border:1.5px solid var(--line);border-radius:4px;display:grid;place-items:center;font-size:13px;line-height:1}
+.lk{border:0;background:none;padding:0;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+#who{flex:1 1 130px;min-width:0;display:flex;align-items:center;gap:2px;padding-left:6px}.bar .dots{flex:none;min-width:36px;padding:0 8px;border:0;border-radius:8px;color:#ff8fb5;font-size:22px;line-height:1}.bar .dots:hover,.bar .dots[aria-expanded=true]{background:#54193a}#who div{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#who b{font-size:17px}#who b:focus-visible{outline-offset:-3px;border-radius:6px}#who button{flex:none}
+#list{position:fixed;z-index:9;overflow:auto;background:#fff3f5;color:#2c0b1a;border-radius:10px;padding:4px;box-shadow:0 10px 34px #0008;font-size:15px}#list div{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 8px;border-radius:6px;cursor:pointer}#list [aria-selected]{background:#f7d5da}#list p{margin:8px}#list svg.k{color:#4a1029;margin:0}
+#tip{position:fixed;z-index:10;max-width:min(320px,94vw);padding:8px 12px;border-radius:8px;background:#fff3f5;color:#2c0b1a;font-size:14px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 6px 20px #0008}#tip::first-line{font-weight:700}
+#menu{position:fixed;z-index:9;width:min(320px,94vw);max-height:min(640px,90vh);overflow:auto;background:#fff3f5;color:#2c0b1a;border-radius:12px;padding:6px;box-shadow:0 10px 34px #0008}
+#menu hr{border:0;border-top:1px solid #d9a5b1;margin:6px 4px}
+#menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:left;font-size:15px}
+#menu button:hover,#menu button:focus-visible{background:#f7d5da;outline-offset:-3px;outline-color:#4a1029}#menu svg.k{color:#4a1029;margin:0}#menu [aria-checked=true]{background:#fae3e7;font-weight:700}
+.edges{width:100%;border-collapse:collapse;font-size:15px}.edges td,.edges th{padding:0 8px;height:36px;text-align:left;border-top:1px solid #5a2038}.edges th{font-weight:700;font-size:14px;border-top:0;position:sticky;top:0;background:#330819;z-index:1}.edges tfoot td{position:sticky;bottom:0;background:#330819}
+.edges td:first-child{width:42%;white-space:nowrap}.edges td:first-child>*{display:inline-block;vertical-align:middle;margin-right:10px}.edges tr>:last-child{width:44px;text-align:center;padding:0}
+.edges button{border:0;background:none;min-height:34px;padding:0;text-align:left}.edges tr>:last-child button{width:40px;text-align:center;font-size:18px}.edges td:nth-child(2) button:hover{text-decoration:underline}
+.edges input{height:30px;border:0;border-radius:6px;padding:0 6px;font:inherit;background:#54193a;color:inherit;width:calc(100% - 94px)}#pat{width:50px;margin-right:6px!important}.edges #title{width:calc(100% - 94px);height:30px;margin:0}button#pat{display:inline-flex!important;align-items:center;gap:3px;border-radius:6px;background:#54193a;height:30px;min-height:30px;padding:0 4px;margin-left:-4px}#pat i{font-style:normal;font-size:11px}#pat svg{vertical-align:middle}#pat svg.ln{width:34px}.edges input::placeholder{color:#dcaabb}.edges td:nth-child(2) input{width:100%}.edges :focus-visible{outline-offset:-2px}.edges tbody tr:hover{background:#430f29}
+.port{position:absolute;width:30px;height:30px;padding:0;border:0;background:none;opacity:0;cursor:crosshair;touch-action:none}.port::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--yel);border:2px solid #3d0c22}.far .port::after{inset:2px}.c:hover+.port,.c.sel+.port,.port:hover,.port:focus-visible{opacity:1}
+#canvas:has(#drag){overflow:visible}.r.born{background:#6b2541;box-shadow:inset 3px 0 0 var(--yel)}.r.lift{opacity:.45}.r.into{box-shadow:inset 0 0 0 2px var(--yel)}.r.before::before,.r.after::after{content:"";position:absolute;left:calc(var(--d)*16px + 6px);right:4px;height:3px;border-radius:2px;background:var(--yel);z-index:1}.r.before::before{top:-2px}.r.after::after{bottom:-2px}.dragging,.dragging *{cursor:grabbing!important;user-select:none}
+g.hot{opacity:1}g.hot path:first-child{stroke-width:6}
+#drag{width:1px;height:1px;overflow:visible}#drag path{fill:none;stroke:var(--yel);stroke-width:3}.c.aim{outline:4px solid var(--yel);outline-offset:2px}
+svg.k{flex:none;width:18px;height:18px;color:var(--c);vertical-align:-3px;margin-right:6px}.go svg.k{margin:0}.sel svg.k{color:#2c0b1a}
+.c.note{border-radius:3px;background:#6d4a3a}.c.terminal{background:#1c040f;border-radius:6px}.c.off{border-style:dashed}.c.sel{background:var(--pink)}
+.ed{display:grid;flex:1 0 auto;padding:8px 12px}.ed>*{grid-area:1/1;margin:0;padding:0;border:0;font:15px/1.7 ui-monospace,Menlo,Consolas,monospace;letter-spacing:0;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+.ed textarea{width:100%;height:100%;min-height:200px;overflow:hidden;resize:none;background:none;color:transparent;caret-color:var(--yel);outline:none}.ed textarea::selection{background:#ffd84a44;color:transparent}.ed textarea::placeholder{color:#dcaabb}
+.ed i{font-style:normal;font-weight:400;color:#a8708a}.ed .h{color:#ffd84a}.ed b{color:#fff}.ed .h b{color:inherit}.ed em{font-style:normal;color:#83dcf0}.ed em.ok{color:#a9efc5}.ed s{color:#dcaabb;text-decoration:none}.ed code{font:inherit;background:#210612;color:#f1c9a0}.md:focus-visible{outline-offset:-2px;border-radius:8px}
+.big svg.k{width:56px;height:56px;color:var(--ink);display:block;margin:0 0 12px}
+#why{margin-top:20px;columns:2;column-gap:clamp(20px,4vw,56px)}#why li{break-inside:avoid}
+@media(max-width:700px){#need span{display:none}#who{order:1;flex:1 1 100%}.bar button{padding:4px 11px}.inn{grid-template-columns:minmax(0,1fr);grid-template-rows:260px minmax(0,1fr);height:860px}}
+@media(max-width:640px){#why{columns:1}.cols,.two,.steps{grid-template-columns:minmax(0,1fr)}.steps li:first-child{border-radius:14px 14px 0 0}.steps li:last-child{border-radius:0 0 14px 14px}.sig div{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style></head><body>
+<header class="wine">
+<h1><span data-tip="Mock-up with sample data">Teia: a map of your Claude sessions</span></h1>
+<p>Agents, notes and terminals live together on one map. Leave a conversation for a week, then read its summary and pick up where you stopped.</p>
+<div class="inn" id="app" style="margin-top:22px"><div class="left"><input id="q" type="search" aria-label="Search nodes" placeholder="Search" data-tip="Search titles, notes and summaries
+Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><div class="bar"><div id="who"></div><button id="need"></button><div class="seg" role="group" aria-label="View"><button id="side" aria-controls="tree"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v14" stroke="currentColor" stroke-width="1.8"/></svg></button><span id="vw"></span></div></div>
+<div class="mapw" id="mapw"><div id="view"><div id="canvas"><div id="world"></div></div></div><div class="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit all</button><button id="zin" aria-label="Zoom in">+</button></div></div><div id="full" hidden></div><div id="strip"></div><div id="toast" role="status" hidden></div></div></div>
+<ul id="why"><li>Click a node on the map to select it, and again to open it in Focus. Click the empty map to deselect.</li><li>Double-click a name in the tree or the bar, or a note’s text, to edit it.</li><li>Drag a row onto another to move it. When the tree follows a kind other than Branches, hold Ctrl to keep it in both places.</li><li>Drag from the dot under a node: to another node for an edge, or to empty space for a child.</li><li>Hover over a row to add a child or pin it.</li><li>Ctrl+K searches. Ctrl+Shift+Space switches between Map and Focus.</li></ul>
+<div id="menu" role="menu" hidden></div><div id="list" role="listbox" hidden></div><div id="tip" role="tooltip" hidden></div>
+</header>
+
+<section>
+<h2>Everything is a node</h2>
+<p>Each one is a small text file, so the map works with git. Any kind can be a child of any other.</p>
+<div class="cols big">
+<div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="currentColor"/></svg><h3>Agent</h3><p>A Claude Code conversation, with the same name in both places. It sleeps when you don’t need it, leaves a summary, and resumes with its full history while Claude still has the transcript.</p></div>
+<div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h7l3 3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 8h4M7 11h4" stroke="currentColor" stroke-width="1.5"/></svg><h3>Note</h3><p>Formatted text for plans, decisions and checklists. Double-click it to edit. Add an agent under a note and the note becomes its brief.</p></div>
+<div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="3" width="15" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.500 7l2.500 2-2.500 2M9 11.500h4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg><h3>Terminal</h3><p>A plain shell for a dev server, logs or a quick command. It never needs to sleep: an idle shell takes about 3 MB, against about 180 MB for Claude.</p></div>
+</div>
+<p style="margin-top:28px">A new node is pinned to the top of the tree, so you can always find it. It unpins itself the first time you write in it. You can pin any other node too, and those stay until you unpin them.</p></section>
+
+<section class="wine">
+<h2>The map tells you who needs you</h2>
+<p>Collapsing a branch never hides a problem: the parent counts what’s inside. The counter in the bar steps through every node that needs you.</p>
+<div class="sig" id="sig"></div>
+</section>
+
+<section>
+<h2>Resting is free, running is limited</h2>
+<p>You can keep hundreds of nodes. Only running ones use a process, and up to 9 agents can run at once. You can change that number.</p>
+<ol class="steps">
+<li><h3>Asleep</h3>A title, a place on the map and a summary you can read without starting anything.</li>
+<li><h3>Resume</h3>The whole conversation comes back. A new agent or a terminal has nothing to resume, so opening it starts it. Once Claude deletes the transcript, Resume is greyed out and only the summary stays.</li>
+<li><h3>Running</h3>Its colour on the map shows its status. Open it in Focus and type straight into its terminal.</li>
+<li><h3>Sleep</h3>Claude writes a new summary: what it was about, where it stopped, what’s next and what was decided.</li>
+</ol>
+<h3>Archive what you’ve finished</h3><p>Archiving takes a node and everything inside it off the map, and closes whatever is still open. Its history is kept: a terminal’s output, an agent’s summary, a note’s text. The archive button in the sidebar swaps the tree for the archived nodes, where you can follow any kind of edge, search, read and restore.</p></section>
+
+<section class="tint">
+<h2>Every edge has a kind</h2>
+<div class="cols" style="--n:4">
+<div><h3>Branches</h3><p>Started from another node. Each node has one parent, which sets its place on the map.</p></div>
+<div><h3>Groups</h3><p>Puts nodes from any branch under one note, as a tag would. A node can be in several groups.</p></div>
+<div><h3>Depends on</h3><p>Needs another node’s result, or needs it running.</p></div>
+<div><h3>Your own</h3><p>Type a name to create a kind, such as “Blocks”, and pick its line pattern. The tree can follow it too.</p></div>
+</div>
+<p style="margin-top:28px">The tree follows one kind at a time. A node needed by two others appears under both, and nodes without that kind of edge are grouped at the bottom. </p>
+<div class="two"><div><h3>On the map</h3><p>With nothing selected, you see the kind the tree follows. Select a node and all its edges stand out, with that kind faint behind them.</p></div><div><h3>Adding an edge</h3><p>Drag from the dot under a node to another node, or open the edges table and type a name. The arrow sets the direction. A name nobody has creates a note, so a new group takes one line.</p></div></div>
+</section>
+
+<section>
+<h2>A new agent starts with a brief, a fork or nothing</h2>
+<div class="cols">
+<div><h3>Brief</h3><p>A fresh conversation with a short handover. The usual choice for a separate task.</p></div>
+<div><h3>Fork</h3><p>A copy of the parent’s whole conversation, for trying another approach.</p></div>
+<div><h3>Blank</h3><p>An empty conversation. It can still look up its parent and receive messages.</p></div>
+</div></section>
+
+<section class="tint">
+<h2>You and Claude share the same controls</h2>
+<div class="two">
+<div><h3>One set of rules</h3><p>Menus and Claude’s tools follow the same rules. What isn’t possible right now is left out, or greyed out with the reason. Claude can do anything you can.</p></div>
+<div><h3>You choose what needs approval</h3><p>Claude Code asks before using a teia tool unless you’ve allowed it. The map records who did what. Moving, archiving, deleting and removing an edge can be undone.</p></div>
+</div></section>
+
+<section>
+<h2>Building it</h2>
+<div class="two">
+<div><h3>Version 1</h3><ul><li>Live terminals in Focus, tested before anything else</li><li>The map and tree, with notes and edges</li><li>Agents and terminals, with summaries and the running limit</li><li>Claude’s tools and messages</li></ul></div>
+<div><h3>Later</h3><ul><li>Automatic sleep, once we know it can’t lose unsent text or background tasks</li><li>Git worktrees for parallel edits</li><li>A settings screen</li><li>Placing nodes by hand</li></ul></div>
+<div><h3>What to take from the mock-up</h3><p>Behaviour, labels, colours, sizes and line patterns. If it disagrees with the design document, <code>idea.md</code>, about what you see, the mock-up is right. For states, storage and Claude’s tools, the document is.</p></div>
+<div><h3>What isn’t real</h3><p>Nothing runs. The terminals, replies, summaries and statuses are samples, and messages between agents only appear as text.</p></div>
+</div></section>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ST={asleep:['Asleep','#d99fb1'],idle:['Idle','#ffdfe5'],working:['Working','#83dcf0'],note:['Note','#f1c9a0'],up:['Running','#83dcf0'],shell:['Idle','#ffdfe5'],off:['Off','#d99fb1'],blocked:['Needs you','#ffd84a']};
+$('sig').innerHTML=[['blocked','Waiting for an answer or a login, or something failed','The hover tip says which'],['working','Claude is busy','Let it finish'],['idle','Waiting for your next message','Can be put to sleep']].map(r=>`<div style="--c:${ST[r[0]][1]}"><b>${ST[r[0]][0]}</b><span>${r[1]}</span><span>${r[2]}</span></div>`).join('');
+const seed=()=>({v:19,kinds:{},panel:false,lk:{d:null,q:'Depends on',n:'',to:''},arch:{nodes:[{id:'logo',p:'root',t:'Logo options',gone:true,s:'asleep',arch:true,sum:"## About\nTrying three logo directions for the header.\n\n## Where it stopped\nYou chose the second one and it’s **in use** on every page.\n\n## What’s next\nNothing. Finished.\n\n## Decisions\n- **Wheel mark over the wordmark**, because it still reads at 16 px\n- One colour only, so it can be printed on receipts\n\n## Files\n- `assets/logo.svg`"},{id:'logofb',p:'logo',kind:'note',t:'Logo feedback',s:'note',arch:true,text:'Two people liked the wheel mark. Nobody could read the script version on a phone.'},{id:'imp',p:'root',kind:'terminal',t:'First stock import',s:'off',arch:true,log:'~/bike-shop $ node scripts/import.js\n\nRead 198 products\nSkipped 6 with no price\nDone in 14s\n\n~/bike-shop $'}],edges:[{a:'content',b:'logo',k:'needs'},{a:'sale',b:'imp',k:'group'}]},full:false,kind:'branch',wide:false,edges:[{a:'paytest',b:'dev',k:'needs'},{a:'stock',b:'feed',k:'needs'},{a:'ship',b:'paytest',k:'needs'},{a:'pay',b:'dev',k:'needs'},{a:'pay',b:'cart',k:'needs'},{a:'pay',b:'card',k:'needs'},{a:'mail',b:'card',k:'needs'},{a:'find',b:'content',k:'needs'},{a:'sale',b:'stock',k:'group'},{a:'sale',b:'mail',k:'group'},{a:'sale',b:'hours',k:'group'},{a:'money',b:'pay',k:'group'},{a:'money',b:'card',k:'group'},{a:'money',b:'mail',k:'group'}],msg:{},sel:'pay',shut:{},n:0,nodes:[
+{id:'root',t:'Bike shop site',s:'idle',log:'> What should we do first?\n\nCheckout is the riskiest part. I’d finish that before the content pages.'},
+{id:'pay',p:'root',t:'Checkout',busy:true,s:'working',log:'> Add card payments to the checkout\n\nReading src/checkout/form.ts\nEditing src/checkout/pay.ts\n\nWorking…'},
+{id:'cart',p:'pay',t:'Cart totals bug',s:'asleep',sum:"## About\nTotals were wrong when a discount and a delivery fee applied together.\n\n## Where it stopped\nThe fix is written and its **tests pass**. Rounding is still off by a penny in one case:\n\n```\n2 x 9.99, 15% off\nexpected 16.98, got 16.99\n```\n\n## What’s next\n- [ ] Choose whether to round each line or the final total\n- [ ] Tell [Checkout](node:pay) when it’s settled\n\n## Decisions\n- **Discount before delivery**, because delivery is never discounted\n- Money stays in whole pence. Decimals caused the first bug\n\n## Files\n- `src/cart/total.ts`\n- `tests/total.test.ts`"},
+{id:'card',p:'pay',t:'Card provider setup',s:'blocked',asks:true,log:'> Install the payment library\n\nClaude wants to run:\n  npm install payment-sdk\n\nAllow this command?\n  1. Yes\n  2. No'},
+{id:'mail',p:'pay',t:'Email receipts',inbox:{from:'Checkout',text:'The card provider is nearly ready. Put the payment ID on the receipt, not the order number.'},s:'asleep',sum:"## About\nSending a receipt after each order.\n\n## Where it stopped\nThe template is ready. **Nothing sends yet.**\n\n## What’s next\n- [x] Write the template\n- [ ] Connect it once [Card provider setup](node:card) is finished\n\n## Decisions\n- **Plain HTML, no images**, so receipts open in every mail app\n- Send when the order ships, to match [Payment decisions](node:paynote)\n\n## Files\n- `src/mail/receipt.html`"},
+{id:'paynote',p:'pay',kind:'note',t:'Payment decisions',s:'note',text:"## At launch\n- **Cards only**, no bank transfer\n- Charge when the order ships, not before\n- Refunds go back to the same card\n\n## Test card\n```\n4242 4242 4242 4242\n```"},
+{id:'paytest',p:'pay',kind:'terminal',t:'Payment tests',s:'shell',log:'~/bike-shop $ npm test payments\n\n12 passed\n1 failed: rounding with two discounts\n\n~/bike-shop $'},
+{id:'dev',p:'root',kind:'terminal',t:'Dev server',long:true,cmd:'npm run dev',out:'Ready at http://localhost:5173',s:'up',log:'$ npm run dev\n\nReady at http://localhost:5173'},
+{id:'plan',p:'root',kind:'note',t:'Launch checklist',s:'note',text:"Everything here must be done before [Deploy](node:ship).\n\n- [ ] Card payments work end to end\n- [ ] Receipts are sent\n- [ ] Repairs prices confirmed with the workshop\n- [x] Opening hours on every page"},
+{id:'content',p:'root',t:'Content pages',s:'idle',log:'> Draft the About and Repairs pages\n\nBoth pages are drafted and linked from the menu.'},
+{id:'photo',p:'content',t:'Photo gallery',s:'blocked',log:'> Resize the shop photos\n\nError: the API connection was lost.\nSend a message to try again.'},
+{id:'words',p:'content',t:'Repairs price list',s:'asleep',sum:"## About\nTurning the paper price list into a page.\n\n## Where it stopped\nTwelve services are entered.\n\n## What’s next\n- [ ] Confirm the wheel-building price with the workshop\n\n## Decisions\n- **Prices include tax**, following [Tone of voice](node:voice)\n- Grouped by part of the bike, because customers don’t know service names\n\n## Files\n- `content/repairs.md`"},
+{id:'voice',p:'content',kind:'note',t:'Tone of voice',s:'note',text:"**Friendly and plain.**\n\n- Say “bike”, not “bicycle”\n- Prices always include tax"},
+{id:'stock',p:'root',t:'Stock sync',busy:true,s:'working',log:'> Import stock levels from the supplier every hour\n\nReading the supplier feed\nMatching 214 products by code\n\nWorking…'},
+{id:'feed',p:'stock',kind:'terminal',t:'Supplier feed log',long:true,cmd:'tail -f logs/feed.log',out:'14:00 feed received, 214 products\n14:01 3 products have no matching code',s:'up',log:'$ tail -f logs/feed.log\n\n14:00 feed received, 214 products\n14:01 3 products have no matching code'},
+{id:'codes',p:'stock',kind:'note',t:'Supplier codes',s:'note',text:"- `TY` is tyres\n- `BR` is brakes\n- `LT` is lights\n\nCodes ending in `X` are **discontinued**."},
+{id:'hours',p:'root',t:'Opening hours banner',s:'idle',log:'> Show opening hours at the top of every page\n\nThe banner is in place and shows holiday closures.'},
+{id:'ship',p:'root',kind:'terminal',t:'Deploy',cmd:'npm run deploy',out:'Sample deploy, nothing was published.',s:'off',log:''},
+{id:'keys',p:'find',kind:'note',t:'Search terms',s:'note',text:"- bike repair near me\n- bike service price\n- second-hand bikes"},
+{id:'find',p:'root',t:'Search ranking',gone:true,s:'asleep',sum:"## About\nWhy the shop is hard to find in local search.\n\n## Where it stopped\nFound missing page titles and opening hours.\n\n## What’s next\n- [ ] Add page titles\n- [ ] Add opening hours\n- [ ] Check again in two weeks\n\n## Decisions\n- **Local searches first**, because most customers live nearby\n- No paid ads until the pages are fixed\n\n## Files\n- `src/layout/head.ts`"},
+{id:'sale',p:'root',kind:'note',t:'Holiday sale',s:'note',text:"Runs from 26 December to 6 January.\n\n- [ ] Extra stock ordered\n- [ ] Holiday hours in the banner\n- [ ] Return dates in the receipts"},
+{id:'money',p:'root',kind:'note',t:'Payments',s:'note',text:"Everything that touches a customer’s money.\n\n- Test cards only until launch\n- Ask before changing the provider"}]});
+let S=seed();
+const get=i=>S.nodes.find(n=>n.id===i)||S.arch.nodes.find(n=>n.id===i),kids=i=>S.nodes.filter(n=>n.p===i),under=i=>kids(i).flatMap(k=>[k,...under(k.id)]);
+const kd=n=>n.kind||'agent';
+const ICON={agent:'<path d="M9 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="currentColor"/>',note:'<path d="M4 2h7l3 3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 8h4M7 11h4" stroke="currentColor" stroke-width="1.5"/>',terminal:'<rect x="1.5" y="3" width="15" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 7l2.5 2-2.5 2M9 11.5h4" stroke="currentColor" stroke-width="1.6" fill="none"/>'};
+const NAME={agent:'Agent',note:'Note',terminal:'Terminal'};
+const icon=k=>`<svg class="k" viewBox="0 0 18 18" role="img" aria-label="${NAME[k]}">${ICON[k]}</svg>`;
+const KIND={branch:{t:'Branches',c:'#dba0b4',d:''},group:{t:'Groups',c:'#ffb36b',d:'14 4 2 4'},needs:{t:'Depends on',c:'#cdbbff',d:'10 5'}};
+// Typing a name creates a kind of your own, and it leaves the menus with its last edge.
+const BUILT=['group','needs'],HUES=['#8fe3b0','#ff9ecb','#9fc6ff','#e6e07a'],PAT=[['Dash and dot','14 4 2 4'],['Short dashes','5 4'],['Long dashes','18 6'],['Dense dots','2 3'],['Dash and two dots','14 4 2 4 2 4'],['Dashes','10 5'],['Dots','2 5'],['Solid','']];
+const kindOf=k=>KIND[k]||S.kinds[k],own=()=>Object.keys(S.kinds).filter(k=>[...S.edges,...S.arch.edges].some(e=>e.k===k));
+const findKind=t=>{t=t.trim().toLowerCase();return [...Object.keys(KIND),...own()].find(k=>kindOf(k).t.toLowerCase()===t)};
+// A new kind gets the pattern you picked, or the first one not in use.
+const newLook=()=>{const used=[...Object.keys(KIND),...own()].map(k=>kindOf(k).d);return{c:HUES[Object.keys(S.kinds).length%HUES.length],d:S.lk.d??(PAT.find(p=>!used.includes(p[1]))||PAT[0])[1]}};
+const okKind=()=>S.lk.q.trim()&&findKind(S.lk.q)!=='branch';
+const kindNamed=t=>{t=t.trim();const hit=findKind(t);if(!t||hit==='branch')return null;if(hit)return hit;const i=Object.keys(S.kinds).length;S.kinds['own'+i]={t,...newLook()};S.lk.d=null;return 'own'+i};
+const wire=(k,a,b,w,h,o)=>{const off={branch:0,group:h*.4,needs:h/5}[k]??h*(+k.slice(3)%2?-.32:.32),y=a.y+h/2+off,v=b.y+h/2+off,K=kindOf(k);let d;
+ const D=a.x===b.x?a.dir||1:0;if(D){const x=D>0?a.x+w:a.x;d=`M${x} ${y}C${x+52*D} ${y} ${x+52*D} ${v} ${x+9*D} ${v}`}else{const R=a.x<b.x,x=R?a.x+w:a.x,z=R?b.x-9:b.x+w+9,m=(x+z)/2;d=`M${x} ${y}C${m} ${y} ${m} ${v} ${z} ${v}`}
+ const q=D?-D:a.x<b.x?1:-1,z=q>0?b.x-1:b.x+w+1;return `<g opacity="${o}"><path d="${d}" stroke="${K.c}" stroke-width="2.5" stroke-dasharray="${K.d}" fill="none"/><path d="M${z} ${v}l${-10*q} -5v10z" fill="${K.c}"/></g>`};
+const hits=n=>{const q=$('q').value.trim().toLowerCase();return !q||[n.t,n.text,n.sum].join(' ').toLowerCase().includes(q)};
+const stuck=n=>n.s==='blocked';
+const kin=(k,i)=>k==='branch'?kids(i):S.edges.filter(e=>e.k===k&&e.a===i).map(e=>get(e.b)).filter(Boolean);
+const below=(k,i,seen=new Set([i]))=>kin(k,i).flatMap(n=>seen.has(n.id)?[]:(seen.add(n.id),[n,...below(k,n.id,seen)]));
+const ties=n=>(n.arch?S.arch.edges:S.edges).flatMap((e,x)=>e.a===n.id?[{k:e.k,out:true,o:get(e.b),x}]:e.b===n.id?[{k:e.k,o:get(e.a),x}]:[]).filter(e=>e.o);
+const pattern=()=>{const k=findKind(S.lk.q);if(k&&k!=='branch')return `<span id="pat">${dash(k,kindOf(k).c)}</span>`;const L=newLook(),t='Pattern: '+PAT.find(p=>p[1]===L.d)[0];return `<button id="pat" data-menu="pat" data-tip="${t}" aria-label="${t}" aria-haspopup="menu" aria-expanded="false">${stroke(L.d,L.c)}<i>▾</i></button>`};
+const combo=(id,label,ph,v)=>`<input id="${id}" role="combobox" aria-label="${label}" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="60" placeholder="${ph}" value="${esc(v)}">`;
+// Every node in the order of the tree, with its depth, for one kind of edge.
+const levels=K=>{const out=new Map(),E=S.edges.filter(e=>e.k===K),walk=(n,d)=>{if(out.has(n.id))return;out.set(n.id,d);kin(K,n.id).forEach(c=>walk(c,d+1))};
+ if(K==='branch')walk(get('root'),0);else{S.nodes.filter(n=>E.some(e=>e.a===n.id)&&!E.some(e=>e.b===n.id)).forEach(n=>walk(n,0));S.nodes.filter(n=>E.some(e=>e.a===n.id)).forEach(n=>walk(n,0));S.nodes.forEach(n=>out.has(n.id)||out.set(n.id,-1))}return out};
+// Nodes to offer for a new edge: siblings first, then the same level, then the rest, all by the kind the tree follows.
+// A new edge goes out from the selected node, whatever its kind. The arrow flips it.
+const incoming=()=>!!S.lk.rev;
+const arrow=()=>{const i=incoming(),t=i?'From the other node':'To the other node';return `<button id="dir" data-act="flip" data-tip="${t}" aria-label="${t}, flip">${i?'←':'→'}</button>`};
+const near=n=>{const inc=incoming();const K=S.kind,D=levels(K),k=findKind(S.lk.q),up=i=>K==='branch'?[get(i).p]:S.edges.filter(e=>e.k===K&&e.b===i).map(e=>e.a),mine=up(n.id).filter(Boolean),rank=i=>inc&&S.edges.some(e=>e.k===k&&e.a===i)?-1:up(i).some(p=>mine.includes(p))?0:D.get(i)===D.get(n.id)?1:2;
+ return [...D.keys()].filter(i=>i!==n.id&&!S.edges.some(e=>e.k===k&&(inc?e.a===i&&e.b===n.id:e.a===n.id&&e.b===i))).map(i=>[rank(i),i]).sort((a,b)=>a[0]-b[0]).map(x=>get(x[1]))};
+// Edges of the selected node, docked under the map or Focus. The last row adds one.
+// The kind starts as the one the tree follows, again for each node, each opening and each change in the tree. Branches can't be added here, so then the last kind stays.
+const preset=()=>{const L=S.lk,at=S.panel&&S.sel?S.kind+'/'+S.sel:'';if(L.at===at)return;L.at=at;L.rev=null;if(at&&S.kind!=='branch'){L.q=kindOf(S.kind).t;L.d=null}};
+const composer=n=>{const L=S.lk;if(L.to&&(L.to===n.id||!S.nodes.some(o=>o.id===L.to)))L.to=L.n='';
+ return `<table class="edges" aria-label="Edges of ${esc(n.t)}"><thead><tr><th>Edge</th><th>Node</th><th></th></tr></thead><tbody>${ties(n).map(e=>{const a=e.out?n:e.o,b=e.out?e.o:n,K=kindOf(e.k);return `<tr ${n.arch?'':`data-x="${e.x}"`}><td data-tip="${esc(`${a.t} → ${b.t}\n${K.t}`)}"><span aria-label="${e.out?'to':'from'}">${e.out?'→':'←'}</span>${KIND[e.k]||n.arch?dash(e.k,K.c)+esc(K.t):`<button data-menu="pat" data-kd="${e.k}" data-k="pt-${e.x}" data-tip="Change pattern" aria-label="Change pattern of ${esc(K.t)}" aria-haspopup="menu" aria-expanded="false">${dash(e.k,K.c)}</button>${S.ren?.at==='kd-'+e.x?field():`<button class="kn" data-own="${e.k}" data-k="kd-${e.x}">${esc(K.t)}</button>`}`}</td><td style="--c:${ST[e.o.s][1]}"><button data-go="${e.o.id}" data-k="e-${e.x}" ${about(e.o)}>${icon(kd(e.o))}${esc(e.o.t)}</button></td><td>${n.arch?'':`<button data-cut="${e.x}" data-k="cut-${e.x}" data-tip="Remove edge" aria-label="Remove edge ${e.out?'to':'from'} ${esc(e.o.t)}">×</button>`}</td></tr>`}).join('')}${n.arch&&!ties(n).length?'<tr><td>No edges</td><td></td><td></td></tr>':''}</tbody>${n.arch?'':`<tfoot><tr><td>${arrow()}${pattern()}${combo('lk-k','Kind of edge','Kind',L.q)}</td><td>${combo('lk-to','Other node','Search nodes',L.n)}</td><td></td></tr></tfoot>`}</table>`};
+const kindItems=()=>[...['branch',...BUILT,...own()].map(k=>({a:'kind:'+k,svg:dash(k,'#4a1029'),t:kindOf(k).t,on:S.kind===k}))];
+let patFor=null;const patItems=()=>PAT.map(([t,d],i)=>({a:'pat:'+i,svg:stroke(d,'#4a1029'),t,on:(patFor?kindOf(patFor):newLook()).d===d}));
+const canMove=(a,b)=>b&&b.id!=='root'&&b.p!==a.id&&!under(b.id).includes(a);
+const edgeItems=n=>[...[...(canMove(n,get(S.lk.to))?['branch']:[]),...BUILT,...own()].map(k=>({a:'join:'+k,svg:dash(k,'#4a1029'),t:kindOf(k).t})),{hr:1},{a:'join:+',t:'New kind…'}];
+const newItems=()=>[['agent','Agent'],['note','Note'],['terminal','Terminal']].map(([k,t])=>({a:'new:'+k,i:k,t}));
+const childItems=n=>[{a:'add-brief',i:'agent',t:{agent:n.gone?'Agent from summary':'Agent from brief',note:'Agent from note',terminal:'Agent from output'}[kd(n)]},...(kd(n)==='agent'?[{a:'add-fork',i:'agent',t:'Agent from fork',off:n.gone&&'transcript expired'}]:[]),{a:'add-blank',i:'agent',t:'Blank agent'},{a:'add-note',i:'note',t:'Note'},{a:'add-terminal',i:'terminal',t:'Terminal'}];
+// Why an agent can't run right now, or nothing if it can.
+const no=n=>n.gone?'transcript expired':live()>=LIMIT?`${live()} of ${LIMIT} agents running`:'';
+const busyNow=n=>/working|up/.test(n.s)&&ST[n.s][0].toLowerCase();
+const plus=k=>k?` with ${k} inside`:'';
+const allItems=n=>{if(n.arch)return [{a:'restore',t:'Restore'+plus(inside(n).length-1)},{a:'del',t:'Delete'}];const g=kd(n)==='agent',on=g&&n.s!=='asleep',q=[];
+ if(g&&!on&&(n.sum||no(n)))q.push({a:'resume',t:'Resume',off:no(n)});
+ if(on)q.push({a:'sleep',t:'Sleep',off:busyNow(n)});
+ return [...q,...(n.p?[{a:'archive',t:'Archive'+plus(under(n.id).length),off:busyNow(n)||!still(n)&&'something inside is running'}]:[]),...(n.p?[{a:'del',t:'Delete',off:busyNow(n)}]:[])]};
+const tty=(n,log,ps)=>`<div class="term ${n.s}">${esc(log)}${log&&n.s==='shell'?'\n':''}<div class="tty"><span>${ps}</span><input id="m-${n.id}" data-say="${n.id}" aria-label="Type in ${esc(n.t)}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(S.msg[n.id]||'')}"></div></div>`;
+// Small markdown view: headings, lists, checkboxes, code, bold and links to nodes. Text is escaped first.
+const inl=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[([^\]]+)\]\(node:(\w+)\)/g,(x,a,i)=>get(i)?`<button class="lk" data-go="${i}">${a}</button>`:a);
+const plain=l=>(l||'').replace(/^(#+ |- (\[[ x]\] )?)/,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[*`]/g,'');
+const md=(t,own)=>{let h='',ul=false,pre=null;const end=()=>{if(ul)h+='</ul>';ul=false};
+ for(const [i,l] of t.split('\n').entries()){const L=` data-l="${i}"`;if(l.startsWith('```')){end();if(pre===null)pre=[];else{h+=`<pre data-l="${i-1}">${esc(pre.join('\n'))}</pre>`;pre=null}continue}if(pre){pre.push(l);continue}
+  const li=l.match(/^- (?:\[([ x])\] )?(.*)/);if(li){if(!ul)h+='<ul>';ul=true;h+=li[1]?`<li class="ck"${L}>${own?`<button class="tick" role="checkbox" aria-checked="${li[1]==='x'}" aria-label="${esc(plain(l))}" data-k="t-${i}" data-tick="${i}">`:`<span role="img" aria-label="${li[1]==='x'?'Done':'To do'}">`}${li[1]==='x'?'✓':''}${own?'</button>':'</span>'}<div>${inl(li[2])}</div></li>`:`<li${L}>${inl(li[2])}</li>`;continue}
+  end();if(l.startsWith('## '))h+=`<h3${L}>${inl(l.slice(3))}</h3>`;else if(l.trim())h+=`<p${L}>${inl(l)}</p>`}
+ if(pre)h+=`<pre>${esc(pre.join('\n'))}</pre>`;end();return `<div class="md" ${own?'tabindex="0" data-k="md"':''}>${h}</div>`};
+// Edit view: the markdown source, styled in place. A transparent textarea sits exactly over the styled copy.
+const src=t=>{let code=false;const mk=x=>`<i>${x}</i>`,fmt=l=>esc(l).replace(/(`)([^`]+)(`)/g,(x,a,b,c)=>`<code>${mk(a)}${b}${mk(c)}</code>`).replace(/(\*\*)([^*]+)(\*\*)/g,(x,a,b,c)=>`<b>${mk(a)}${b}${mk(c)}</b>`).replace(/(\[)([^\]]+)(\]\(node:\w+\))/g,(x,a,b,c)=>`${mk(a)}<u>${b}</u>${mk(c)}`);
+ return t.split('\n').map(l=>{if(l.startsWith('```')){code=!code;return mk(esc(l))}if(code)return `<code>${esc(l)}</code>`;
+  const h=l.match(/^(#+ )(.*)/);if(h)return `<b class="h">${mk(h[1])}${fmt(h[2])}</b>`;
+  const c=l.match(/^(- )(\[[ x]\] )?(.*)/);return c?`<em>${c[1]}</em>${c[2]?`<em class="${c[2][1]==='x'?'ok':''}">${c[2]}</em>`:''}${c[2]?.[1]==='x'?`<s>${fmt(c[3])}</s>`:fmt(c[3])}`:fmt(l)}).join('\n')+'\n '};
+const nextUp=t=>plain((t.split('## What’s next\n')[1]||'').split('\n').find(l=>l&&!l.startsWith('- [x]')));
+const body=n=>{const z=n.s==='asleep';let h='';
+ if(n.arch)return (kd(n)==='note'?md(n.text):kd(n)==='terminal'?`<div class="term">${esc(n.log)}</div>`:md(n.sum||n.brief||''));
+ if(kd(n)==='note'&&n.text.trim()&&S.edit!==n.id)return md(n.text,true);
+ if(kd(n)==='note')return `<div class="ed"><pre id="src" aria-hidden="true">${src(n.text)}</pre><textarea spellcheck="false" id="note-${n.id}" data-note="${n.id}" aria-label="${esc(n.t)}" placeholder="Write here, in markdown">${esc(n.text)}</textarea></div>`;
+ if(kd(n)==='terminal')return tty(n,n.log.replace(/\n?[^\n]*\$$/,''),n.s==='up'?'':'~/bike-shop $');
+ if(z)h+=n.sum?md(n.sum):`<p>${esc(n.brief)}</p>`;
+ else h+=tty(n,n.log,'>');
+ return h};
+
+// The tree follows one kind of edge. A node can appear more than once; a loop stops where it meets itself.
+const stroke=(d,c)=>`<svg class="ln" viewBox="0 0 34 6" aria-hidden="true"><path d="M0 3H34" stroke="${c}" stroke-width="3" stroke-dasharray="${d}"/></svg>`,dash=(k,c)=>stroke(kindOf(k).d,c);
+// Details about a node live in its hover tip: name, status, and its next step or latest output.
+const lineOf=n=>kd(n)==='note'?plain(n.text.split('\n').find(l=>l.trim()&&!/^(#|```|- \[x\])/.test(l)))||(n.text.trim()?'Nothing left to do':'Empty note'):n.s==='asleep'?(n.sum?nextUp(n.sum):n.brief):n.log.trim().split('\n').filter(l=>!/^  \d\. /.test(l)).at(-1)||'';
+const about=n=>{const st=n.arch?'Archived':kd(n)==='note'?'':ST[n.s][0],t=[st,lineOf(n)].filter(Boolean).join('\n');return `data-tip="${esc(n.t+'\n'+t)}" aria-description="${esc(t)}"`};
+// Renaming happens in place, in the tree row or the title that was double-clicked.
+const field=()=>`<input id="title" maxlength="60" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false" value="${esc(S.ren.v)}">`;
+const more='<button class="dots" data-menu="all" data-k="m-all" data-tip="Actions" aria-label="Actions" aria-haspopup="menu" aria-expanded="false">…</button>';
+const toggleEdges=()=>{return `<button class="vw" data-k="edges" aria-pressed="${S.panel&&!!S.sel}" ${S.sel?'':'aria-disabled="true"'} aria-controls="strip" aria-label="Edges" data-tip="${!S.sel?'Select a node first':S.panel?'Hide edges':'Show edges'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.800 13.200l6.400-6.400" stroke="currentColor" stroke-width="2"/><circle cx="4.800" cy="15.200" r="2.600" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="15.200" cy="4.800" r="2.600" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`};
+// One button switches between Map and Focus.
+const toggleView=()=>`<button class="vw" data-view="1" data-k="view" aria-pressed="${!S.full}" ${S.sel?'':'aria-disabled="true"'} aria-label="Map" data-tip="${!S.sel?'Select a node first':S.full?'Back to the map':'Focus on this node'}\nCtrl+Shift+Space"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 5l5-2 5 2 5-2v12l-5 2-5-2-5 2zM7.500 3v12M12.500 5v12" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linejoin="round" stroke-linecap="round"/></svg></button>`;
+// The archive is the same tree over archived nodes, for any kind. Live nodes show there only when an edge ties them to an archived one.
+const old=()=>S.arch.nodes;
+const tree=()=>{const K=S.kind,seen=new Set(),E=(S.old?S.arch:S).edges.filter(e=>e.k===K),N=S.old?[...old(),...S.nodes.filter(n=>K!=='branch'&&E.some(e=>e.a===n.id||e.b===n.id))]:S.nodes;
+ const kin=(k,i)=>k==='branch'?N.filter(n=>n.p===i):E.filter(e=>e.a===i).map(e=>get(e.b)).filter(Boolean),below=(k,i,seen=new Set([i]))=>kin(k,i).flatMap(n=>seen.has(n.id)?[]:(seen.add(n.id),[n,...below(k,n.id,seen)]));
+ let h=`<div class="kinds"><button data-menu="kind" data-k="m-kind" aria-haspopup="menu" aria-expanded="false" data-tip="${esc(`Tree follows ${kindOf(K).t}`)}" aria-label="${esc(`Tree follows ${kindOf(K).t}`)}">${dash(K,kindOf(K).c)}<span>${esc(kindOf(K).t)}</span><i>▾</i></button><button class="old" data-arch="1" data-k="arch" aria-pressed="${!!S.old}" aria-label="Archive" data-tip="${S.old?'Hide archive':`Show archive (${old().length})`}"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 3h14v3.500H2zM3.300 6.500V15h11.400V6.500M7 9.500h4" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${S.old?'':`<button class="new" aria-label="New node" data-menu="new" data-k="m-new" aria-haspopup="menu" aria-expanded="false">+ New node</button>`}</div>`;
+ const key=(n,path)=>K==='branch'?n.id:K+':'+path;
+ const row=(n,d,trail,flat)=>{const loop=trail.includes(n.id),path=[...trail,n.id].join('/'),k=loop||flat?[]:kin(K,n.id),id=key(n,path),shut=S.shut[id],u=below(K,n.id),need=shut?u.filter(stuck).length:0,lab=ST[n.s][0],sel=S.sel===n.id,P=!S.old&&!!pinOf(n.id);if(!flat)seen.add(n.id);
+  h+=`<div class="r ${n.s} ${P?'pinned':''} ${flat?'flat':''} ${born&&born.b===n.id&&trail.at(-1)===born.a?'born':''} ${sel?'sel':''} ${hits(n)?'':'dim'} ${S.old&&!n.arch?'live':''}" style="--d:${d};--c:${n.arch?'#d99fb1':ST[n.s][1]}">${k.length?`<button class="tw" data-k="w-${path}" data-shut="${id}" aria-expanded="${!shut}" data-tip="${shut?'Expand, '+u.length+' inside':'Collapse'}" aria-label="${shut?'Expand':'Collapse'} ${esc(n.t)}">${shut?'▸':'▾'}</button>`:'<span class="tw"></span>'}${S.ren?.at==='r-'+path?`<span class="go">${icon(kd(n))}${field()}</span>`:`<button class="go" data-k="r-${path}" data-go="${n.id}" data-fold="${k.length?id:''}" ${sel?'aria-current="true"':''} ${about(n)}>${icon(kd(n))}<b>${esc(n.t)}</b><em class="${need||stuck(n)?'y':''}">${S.old?'':need?need+' need'+(need>1?'':'s')+' you':stuck(n)?lab:''}</em></button>`}${S.old?'':`<button class="plus" data-menu="child" data-for="${n.id}" data-k="p-${path}" aria-haspopup="menu" aria-expanded="false" data-tip="New child of ${esc(n.t)}" aria-label="New child of ${esc(n.t)}">+</button><button class="pin" data-pin="${n.id}" data-k="q-${path}" aria-pressed="${P}" data-tip="${P?'Unpin':'Pin to top'}" aria-label="Pin ${esc(n.t)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6.200 2.500h5.600M7 2.500v4.300L4.500 10v1h9v-1L11 6.800V2.500M9 11v4.800" fill="${P?'currentColor':'none'}" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`}</div>`;
+  if(shut)u.forEach(x=>seen.add(x.id));else k.forEach(c=>row(c,d+1,[...trail,n.id]))};
+ const nested=n=>K==='branch'?n.id!=='root':E.some(e=>e.b===n.id),pins=(!S.old&&S.pins||[]).map(p=>S.nodes.find(n=>n.id===p.id)).filter(Boolean),up=n=>pins.includes(n)&&!nested(n);
+  // A pinned node at the top level moves up with its branch. One inside another keeps its place too, so the tree stays true.
+  pins.forEach(n=>row(n,0,[],nested(n)));
+  if(K==='branch'){if(S.old)N.filter(n=>!get(n.p)?.arch).forEach(n=>row(n,0,[]));else if(!up(get('root')))row(get('root'),0,[])}else{
+  N.filter(n=>!up(n)&&E.some(e=>e.a===n.id)&&!E.some(e=>e.b===n.id)).forEach(n=>row(n,0,[]));
+  N.filter(n=>E.some(e=>e.a===n.id)).forEach(n=>seen.has(n.id)||row(n,0,[]));
+  const rest=N.filter(n=>!up(n)&&!E.some(e=>e.a===n.id||e.b===n.id)),shut=S.shut[K+':rest'];
+  if(rest.length){h+=`<button class="rest" data-k="rest" data-shut="${K}:rest" aria-expanded="${!shut}">${shut?'▸':'▾'} <svg viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round"><circle cx="4" cy="14" r="2.300"/><circle cx="14" cy="4" r="2.300"/><path d="M6.500 11.500l1-1M10.500 7.500l1-1M5 5l8 8"/></g></svg> No edges (${rest.length})</button>`;if(!shut)rest.forEach(n=>row(n,0,[]))}}
+ const found=$('q').value.trim()&&!S.old?old().filter(hits).length:0;
+ if(found)h+=`<button class="rest" data-k="found" data-arch="1"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 3h14v3.500H2zM3.300 6.500V15h11.400V6.500M7 9.500h4" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"/></svg> In the archive (${found})</button>`;
+ if(S.old&&!old().length)h+='<p class="none">Nothing archived</p>';
+ $('tree').innerHTML=h;
+  // A node can have several rows. The one you clicked is selected and the others are only marked.
+  const all=[...document.querySelectorAll('#tree .r.sel')],main=all.find(r=>r.querySelector('#title'))||all.find(r=>r.querySelector('.go').dataset.k===S.at)||all[0];all.forEach(r=>{if(r!==main)r.classList.replace('sel','also')})};
+let Z=1,A={},CW=0,CH=0;const W=230,H=72;
+const size=()=>{$('canvas').style.cssText=`width:${CW*Z}px;height:${CH*Z}px`;$('world').style.transform=`scale(${Z})`;$('world').className=Z<.65?'far':''};
+const leaves=i=>{const k=kids(i);return k.length?k.reduce((t,n)=>t+leaves(n.id),0):1};
+// The root sits in the middle. A branch keeps its side, so collapsing never moves it across.
+const canvas=()=>{A={};let L='',B='';const top=kids('root'),load={1:0,'-1':0},half=leaves('root')/2;
+ for(const n of top){n.side??=load[1]+leaves(n.id)/2<=half?1:-1;load[n.side]+=leaves(n.id)}
+ const lay=dir=>{let y=0,deep=0;const put=(n,d)=>{deep=Math.max(deep,d);const k=S.shut[n.id]?[]:kids(n.id),x=dir*d*320;if(k.length){k.forEach(c=>put(c,d+1));A[n.id]={x,dir,y:(A[k[0].id].y+A[k.at(-1).id].y)/2}}else{A[n.id]={x,dir,y};y+=92}};if(!S.shut.root)top.filter(n=>n.side===dir).forEach(n=>put(n,1));return{y,deep,ids:Object.keys(A).filter(i=>A[i].dir===dir)}};
+ const R=lay(1),Q=lay(-1),tall=Math.max(R.y,Q.y,92);
+ for(const v of [R,Q])v.ids.forEach(i=>A[i].y+=30+(tall-v.y)/2);
+ A.root={x:0,dir:1,y:30+(tall-92)/2};for(const i in A)A[i].x+=70+Q.deep*320;CW=(R.deep+Q.deep)*320+W+140;CH=tall+50;
+ const all=[...S.nodes.filter(n=>n.p).map(n=>({a:n.p,b:n.id,k:'branch'})),...S.edges].sort((a,b)=>(a.k===S.kind)-(b.k===S.kind));
+ // With nothing selected, the kind the tree follows. With a node selected, all its edges, and that kind faintly behind them.
+ const near=e=>e.a===S.sel||e.b===S.sel;all.sort((a,b)=>near(a)-near(b));
+ for(const e of all)if(A[e.a]&&A[e.b]){const o=S.sel&&near(e)?1:e.k===S.kind?S.sel?.3:1:0;if(o)L+=wire(e.k,A[e.a],A[e.b],W,H,o).replace('<g ',`<g data-e="${S.edges.indexOf(e)}" `)}
+ for(const n of S.nodes){const a=A[n.id];if(!a)continue;const u=under(n.id),shut=S.shut[n.id],need=shut?u.filter(stuck).length:0;
+  B+=`<button class="c ${n.s} ${kd(n)} ${S.sel===n.id?'sel':''} ${hits(n)?'':'dim'}" data-k="h-${n.id}" data-card="${n.id}" ${about(n)} style="left:${a.x}px;top:${a.y}px;--c:${need?'#ffd84a':ST[n.s][1]}"><b>${icon(kd(n))}${esc(n.t)}</b>${need||stuck(n)?`<i>${need?need+' need'+(need>1?'':'s')+' you':ST[n.s][0]}</i>`:''}</button><button class="port" data-port="${n.id}" data-for="${n.id}" data-k="o-${n.id}" ${S.sel===n.id?'':'tabindex="-1"'} data-tip="Drag to a node to add an edge\nDrag to empty space to add a child\nClick to show its edges" aria-label="Edges of ${esc(n.t)}" style="left:${a.x+W/2-15}px;top:${a.y+H-15}px"></button>`;
+  if(u.length)B+=`<button class="fold" data-k="f-${n.id}" data-shut="${n.id}" aria-expanded="${!shut}" aria-label="${shut?'Expand':'Collapse'} ${esc(n.t)}" style="left:${a.dir<0?a.x-13:a.x+W-15}px;top:${a.y-13}px">${shut?'+'+u.length:'−'}</button>`}
+ $('world').innerHTML=`<svg width="${CW}" height="${CH}" aria-hidden="true">${L}</svg>`+B;size()};
+const strip=()=>{const n=get(S.sel);$('strip').innerHTML=S.panel&&n?composer(n):''};
+const who=()=>{const n=get(S.sel);if(!n)return;$('who').innerHTML=`<div style="--c:${n.arch?'#d99fb1':ST[n.s][1]}">${S.ren?.at==='bar'?icon(kd(n))+field():`<b role="button" tabindex="0" data-k="bar" ${about(n)}>${icon(kd(n))}${esc(n.t)}</b>`}</div>${more}`};
+const full=()=>{if(S.edit!==S.sel)S.edit=null;if(S.sel)$('full').innerHTML=body(get(S.sel))};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const centre=(id,jump)=>{const a=A[id],v=$('view');if(a&&!S.full)v.scrollTo({left:(a.x+W/2)*Z-v.clientWidth/2,top:(a.y+H/2)*Z-v.clientHeight/2,behavior:jump||calm?'auto':'smooth'})};
+const zoom=z=>{const v=$('view'),x=(v.scrollLeft+v.clientWidth/2)/Z,y=(v.scrollTop+v.clientHeight/2)/Z;Z=Math.min(1.5,Math.max(.25,z));size();v.scrollLeft=x*Z-v.clientWidth/2;v.scrollTop=y*Z-v.clientHeight/2};
+const draw=()=>{busy=true;untip();stale();if(!get(S.sel)){S.sel=null;S.full=false}else if(get(S.sel).arch)S.old=true;const was=pop;if(!KIND[S.kind]&&!own().includes(S.kind))S.kind='branch';preset();const f=document.activeElement,id=f?.id,k=f?.dataset?.k,at=f?.selectionStart;
+ $('full').innerHTML=$('strip').innerHTML=$('who').innerHTML='';
+ $('app').classList.toggle('wide',S.wide);$('side').setAttribute('aria-pressed',!S.wide);const st=S.wide?'Show tree':'Hide tree';$('side').dataset.tip=st;$('side').setAttribute('aria-label','Tree');
+ const c=S.nodes.filter(stuck).length;$('need').hidden=!c;$('need').innerHTML=c+`<span> need${c>1?'':'s'} you</span>`;$('need').setAttribute('aria-label',`${c} need${c>1?'':'s'} you, go to the next`);
+ $('mapw').hidden=S.full;$('strip').hidden=!S.panel||!S.sel;$('full').hidden=!S.full;$('vw').innerHTML=toggleEdges()+toggleView();
+ if(S.full&&!get(S.sel).arch)wake(get(S.sel));
+ tree();canvas();who();if(S.full)full();strip();$('toast').style.bottom=$('strip').offsetHeight+12+'px';
+ const e=(id&&$(id))||(k&&document.querySelector(`[data-k="${k}"]`));if(e&&e!==document.activeElement){e.focus({preventScroll:true});if(at!=null)try{e.setSelectionRange(at,at)}catch{}}if(was)$(was.id)&&document.activeElement===$(was.id)?offer(was.id,was.typed):unoffer();busy=false};
+const settle=(n,log)=>{n.s='working';n.log=log+'\n\nWorking…';setTimeout(()=>{const m=get(n.id);if(m&&m.s==='working'){m.s='idle';m.log=log+'\n\nReady for your next message.';draw()}},1800)};
+let inTree=false; // The tree's + also adds an edge of the kind the tree follows, so the new node appears where it was asked for.
+const add=o=>{const id='x'+(++S.n);S.nodes.push({id,p:S.sel,s:'asleep',...o});delete S.shut[S.sel];if(inTree&&S.kind!=='branch'){S.edges.push({a:S.sel,b:id,k:S.kind});show(S.kind,S.sel,id)}return id};
+// Undo is offered until the next change to the map, so it never takes back later work.
+let undoAt=null;const shape=()=>JSON.stringify([[...S.nodes,...old()].map(n=>[n.id,n.p,n.t,n.text,!!n.arch]),S.edges,S.kinds]),stale=()=>{if(undoAt&&undoAt!==shape()){undoAt=null;$('toast').hidden=true}};
+let tt;const toast=(t,before)=>{clearTimeout(tt);const m=$('toast');m.innerHTML=`${esc(t)} ${before?'<button>Undo</button>':''}`;m.hidden=false;undoAt=before?shape():null;const off=()=>{m.hidden=true;undoAt=null};tt=setTimeout(off,8000);if(before)m.querySelector('button').onclick=()=>{clearTimeout(tt);off();const now=new Map(S.nodes.map(n=>[n.id,n]));[S.nodes,S.edges,S.sel,S.arch,S.kinds]=JSON.parse(before);for(const n of S.nodes){const m=now.get(n.id);if(m)Object.assign(n,{s:m.s,log:m.log,sum:m.sum})}if(!get(S.sel)?.arch)S.old=false;draw();centre(S.sel);home()}};
+// Where keyboard focus goes when the thing that had it is gone.
+const home=()=>(document.querySelector('[data-menu=all]')||document.querySelector('[data-k=arch]'))?.focus({preventScroll:true});
+const LIMIT=9,live=()=>S.nodes.filter(n=>kd(n)==='agent'&&n.s!=='asleep').length;
+const wake=n=>{if(n.s==='off'){n.s='shell';n.log=(n.log?n.log.replace(/\n*[^\n]*\$$/,'')+'\n\n── earlier output ──\n\n':'')+'~/bike-shop $';S.msg[n.id]??=n.cmd||''}else if(n.s==='asleep'&&!n.sum&&live()<LIMIT){n.s='idle';n.log='Claude Code\n\n'+n.brief;S.msg[n.id]??=n.ask||''}};
+const snap=()=>JSON.stringify([S.nodes,S.edges,S.sel,S.arch,S.kinds]);
+const inside=n=>[n,...(n.arch?S.arch:S).nodes.filter(k=>k.p===n.id).flatMap(inside)],still=n=>!inside(n).some(busyNow);
+const act={
+ archive(n){const before=snap(),q=inside(n),ids=q.map(k=>k.id),touch=e=>ids.includes(e.a)||ids.includes(e.b);
+  q.forEach(k=>{if(kd(k)==='agent'&&k.s!=='asleep')act.sleep(k);if(kd(k)==='terminal')k.s='off';k.arch=true});
+  S.arch.nodes.unshift(...q);S.arch.edges.push(...S.edges.filter(touch));S.nodes=S.nodes.filter(k=>!ids.includes(k.id));S.edges=S.edges.filter(e=>!touch(e));S.sel=n.p;toast('Archived '+n.t+plus(q.length-1),before)},
+ // An edge waits in the archive until both its nodes are back.
+ restore(n){const q=inside(n);S.arch.nodes=old().filter(k=>!q.includes(k));q.forEach(k=>delete k.arch);S.nodes.push(...q);const both=e=>[e.a,e.b].every(i=>S.nodes.some(k=>k.id===i));
+  if(!S.nodes.some(k=>k.id===n.p))n.p='root';delete n.side;S.edges.push(...S.arch.edges.filter(both));S.arch.edges=S.arch.edges.filter(e=>!both(e));S.sel=n.id;S.full=S.old=false;reveal(n.id)},
+ resume(n){if(n.gone||live()>=LIMIT)return;const m=n.inbox;delete n.inbox;settle(n,(n.sum?'Conversation resumed.':'Session started.\n\n'+n.brief)+(m?`\n\nMessage from the ${m.from} agent:\n${m.text}`:''))},
+ sleep(n){n.s='asleep';n.sum=n.sum||`## About\nSample summary of **${n.t}**.\n\n## Where it stopped\nThe last request was finished.\n\n## What’s next\nNothing is waiting.\n\n## Decisions\nNone recorded in this mock-up.`},
+ tie(){S.panel=!S.panel},flip(){S.lk.rev=!incoming()},kind(n,k){S.kind=k;$('tree').scrollTop=0},pat(n,i){if(patFor)S.kinds[patFor].d=PAT[i][1];else S.lk.d=PAT[i][1]},join(n,k){if(k==='+'){S.panel=true;S.lk.at=S.kind+'/'+n.id;S.lk.q='';S.lk.rev=null;S.lk.n=get(S.lk.to)?.t||''}else if(k==='branch'){const c=get(S.lk.to),before=snap();if(!canMove(n,c))return;c.p=n.id;delete c.side;S.lk.to='';show('branch',n.id,c.id);toast(`Moved ${c.t}`,before)}else{const {q,rev}=S.lk;S.lk.q=kindOf(k).t;S.lk.rev=false;act.link(n);S.lk.q=q;S.lk.rev=rev}},
+ link(n){const L=S.lk;if(!get(L.to)||L.to===n.id)return;const k=kindNamed(L.q);if(!k)return;const [a,b]=incoming()?[L.to,n.id]:[n.id,L.to];if(S.edges.some(e=>e.k===k&&e.a===a&&e.b===b))toast('This edge already exists');else S.edges.push({a,b,k});show(k,a,b);L.to=L.n=''},
+ // Children move up to the parent, live or archived.
+ del(n){const before=snap(),p=get(n.p);for(const A of [S,S.arch]){A.nodes=A.nodes.filter(k=>k!==n);A.nodes.forEach(k=>{if(k.p===n.id)k.p=n.p});A.edges=A.edges.filter(e=>e.a!==n.id&&e.b!==n.id)}S.sel=!n.arch||p?.arch?n.p:null;if(!S.sel)S.full=false;toast('Deleted '+n.t,before)}};
+// New node goes first under the project, so its row shows up next to the button, ready to be named.
+act.new=(n,k)=>{const id='x'+(++S.n);S.nodes.splice(S.nodes.findIndex(n=>n.id==='root')+1,0,{id,p:'root',...{agent:{t:'New agent',s:'asleep',brief:'Starts with an empty conversation.'},note:{t:'New note',kind:'note',s:'note',text:''},terminal:{t:'New terminal',kind:'terminal',s:'off',log:''}}[k]});
+ S.sel=id;reveal(id);pin(id,true);S.ren={id,fresh:true,at:S.wide?'bar':'r-'+id,v:get(id).t}};
+const showName=()=>{const f=$('title'),T=$('tree');if(!f||!T.contains(f))return;const a=f.getBoundingClientRect(),v=T.getBoundingClientRect();T.scrollTop+=Math.max(0,a.bottom-v.bottom+12)+Math.min(0,a.top-v.top-98)};
+// Pinned nodes lead the tree, whatever kind it follows. A new node is pinned by teia, until its first edit; names and edges don't count. A pin you set stays.
+const pinOf=id=>S.pins?.find(p=>p.id===id);
+const pin=(id,auto)=>{S.pins=[{id,auto},...(S.pins||[]).filter(p=>p.id!==id)]},unpin=id=>{S.pins=S.pins.filter(p=>p.id!==id)};
+const edited=id=>{if(pinOf(id)?.auto){unpin(id);tree()}};
+const pathOf=i=>i?[...pathOf(get(i).p),i]:[];
+const made=id=>{S.sel=id;reveal(id);S.old=false;S.ren={id,at:S.kind==='branch'&&!S.wide?'r-'+pathOf(id).join('/'):'bar',v:get(id).t}};
+const pickText=()=>{const t=$('title');t?.focus({preventScroll:true});t?.select()};
+const rename=(id,at)=>{const n=get(id);if(!n||n.arch)return;S.ren={id,at,v:n.t};draw();pickText()};
+// Adding an edge never changes the kind the tree follows. If it's the same kind, the new row is opened and marked for a moment.
+let born=null,bornT;const show=(k,a,b)=>{if(k!==S.kind)return;if(k==='branch'){delete S.shut[a];reveal(b)}else for(const i in S.shut)if(i.startsWith(k+':')&&i!==k+':rest')delete S.shut[i];born={a,b};clearTimeout(bornT);bornT=setTimeout(()=>{born=null;document.querySelectorAll('.r.born').forEach(r=>r.classList.remove('born'))},2500)};
+const toBorn=()=>{const r=document.querySelector('#tree .r.born'),T=$('tree');if(!r)return;const R=r.getBoundingClientRect(),V=T.getBoundingClientRect();if(R.top<V.top+96||R.bottom>V.bottom-10)T.scrollTop+=R.top-V.top-V.height/2};
+const renameKind=(k,at)=>{S.ren={kind:k,at,v:kindOf(k).t};draw();pickText()};
+// A click elsewhere saves the name. Redrawing waits for that click to finish, so it still lands.
+let down=false,late=false,busy=false;
+// Two edge kinds can't share a name. Enter then stays in edit mode and says why; clicking elsewhere drops the change.
+const named=(keep,at)=>{const q=S.ren;if(!q)return;const t=q.v.trim(),n=get(q.id),hit=keep&&q.kind&&findKind(t);if(hit&&hit!==q.kind){const msg=`“${kindOf(hit).t}” already exists`;if(at){const f=$('title');f.dataset.tip=msg;f.setAttribute('aria-invalid','true');f.setAttribute('aria-description',msg);untip();tip(f,0);return}keep=false;toast(msg)}
+ S.ren=null;if(keep&&t){if(q.kind){const K=S.kinds[q.kind];if(S.lk.q===K.t)S.lk.q=t;K.t=t}else if(n)n.t=t}if(down){late=true;return}if(q.fresh&&keep&&at&&S.kind!=='branch'){S.panel=true;draw();centre(q.id);$('lk-to').focus({preventScroll:true});return}draw();if(at)(document.querySelector(`[data-k="${q.at}"]`)||document.querySelector('[data-menu=all]')).focus({preventScroll:true})};
+addEventListener('pointerdown',()=>{down=true},true);for(const k of ['pointerup','pointercancel'])addEventListener(k,()=>{down=false;if(late){late=false;setTimeout(()=>draw())}},true);
+document.addEventListener('focusout',e=>{if(busy||!document.hasFocus())return;if(e.target.id==='title')named(true);else if(pop)unoffer();else if(e.target.dataset.note){S.edit=null;if(down)late=true;else setTimeout(()=>draw())}});
+// Edit a note, with the caret at the end of the line that was double-clicked.
+const write=line=>{const n=get(S.sel);if(kd(n)!=='note'||n.arch)return;S.edit=n.id;draw();const t=$('note-'+n.id),at=line==null?t.value.length:t.value.split('\n').slice(0,+line+1).join('\n').length;t.focus({preventScroll:true});t.setSelectionRange(at,at)};
+let last={};const twice=k=>{const t=performance.now(),y=last.k===k&&t-last.t<450;last=y?{}:{k,t};return y};
+act['add-note']=()=>made(add({t:'New note',kind:'note',s:'note',text:''}));
+act['add-terminal']=()=>made(add({t:'New terminal',kind:'terminal',s:'off',log:''}));
+for(const k of ['brief','fork','blank'])act['add-'+k]=n=>made(add({t:'New agent',ask:k==='brief'?`Read “${n.t}” and start from there.`:'',brief:{brief:{agent:n.gone?`Starts from the summary of “${n.t}”.`:`Starts with a short handover from “${n.t}”.`,note:`Starts with the note “${n.t}” as its brief.`,terminal:`Starts with the recent output of “${n.t}”.`}[kd(n)],fork:`Starts with the whole conversation from “${n.t}”.`,blank:`Starts with an empty conversation. Claude can still look up “${n.t}”${kd(n)==='agent'?' and receive messages from it':''}.`}[k]}));
+const toggle=i=>{if(S.shut[i])delete S.shut[i];else{S.shut[i]=1;if(get(i)&&under(i).some(n=>n.id===S.sel)){S.sel=i}}};
+const reveal=i=>{for(let p=get(i).p;p;p=get(p)?.p)delete S.shut[p]};
+const pick=i=>{if(get(i).arch)S.full=true;else if(get(S.sel)?.arch)S.full=false;S.sel=i;reveal(i)};
+
+const run=a=>{const was=S.sel,[p,k]=a.split(':');act[p](get(S.sel),k);draw();if(p==='link'||p==='join')toBorn();if(S.sel!==was)centre(S.sel);if(a==='resume'&&S.full){type();return}if(S.ren){showName();pickText();return}
+ (p==='flip'?$('dir'):p==='tie'?document.querySelector('[data-k=edges]'):p==='kind'?document.querySelector('[data-menu=kind]'):S.panel&&/^(link|join|pat)$/.test(p)?$(a==='join:+'||!S.lk.q.trim()?'lk-k':'lk-to'):document.querySelector('[data-menu=all]')||document.querySelector('[data-k=arch]'))?.focus({preventScroll:true});if(a==='join:+')offer('lk-k')};
+let from=null,target=null;
+const shutMenu=(back,keep)=>{$('drag')?.remove();document.querySelector('.aim')?.classList.remove('aim');if($('menu').hidden)return;$('menu').hidden=true;from?.setAttribute('aria-expanded','false');if(!keep&&from?.dataset.menu==='edge')S.lk.to='';if(back)(from?.isConnected?from:document.querySelector(`[data-k="${from?.dataset.k}"]`))?.focus({preventScroll:true})};
+// Combobox for the kind and the node of a new edge. The list opens on click, typing or an arrow key.
+let pop=null;const unoffer=()=>{pop=null;$('list').hidden=true;for(const i of ['lk-k','lk-to']){$(i)?.setAttribute('aria-expanded','false');$(i)?.removeAttribute('aria-activedescendant')}};
+const offer=(id,typed)=>{const b=$(id),n=get(S.sel),q=typed?b.value.trim().toLowerCase():'';let it;
+ if(id==='lk-k'){it=[...BUILT,...own()].map(k=>({t:kindOf(k).t,h:dash(k,'#4a1029')})).filter(x=>x.t.toLowerCase().includes(q));if(q&&!findKind(q))it.push({t:b.value.trim(),h:'',make:true})}
+ else{it=near(n).filter(o=>o.t.toLowerCase().includes(q)).map(o=>({t:o.t,id:o.id,h:icon(kd(o))}));if(q&&!S.nodes.some(o=>o.t.toLowerCase()===q))it.push({t:b.value.trim(),h:icon('note'),make:true})}
+ const cur=typed?-1:it.findIndex(x=>id==='lk-k'?x.t===S.lk.q:x.id===S.lk.to);pop={id,typed,it,at:id==='lk-to'&&!typed?cur:Math.max(0,cur)};
+ const l=$('list');l.setAttribute('aria-label',b.ariaLabel);l.innerHTML=it.map((x,i)=>`<div role="option" id="op${i}" data-i="${i}">${x.h}${x.make?`Create ${id==='lk-to'?'note ':''}“${esc(x.t)}”`:esc(x.t)}</div>`).join('')||'<p>No matches</p>';l.hidden=false;
+ const R=b.getBoundingClientRect(),below=innerHeight-R.bottom-14,up=R.top-14,flip=below<260&&up>below;l.style.width=Math.max(R.width,240)+'px';l.style.maxHeight=Math.min(320,flip?up:below)+'px';l.style.left=Math.max(8,Math.min(R.left,innerWidth-l.offsetWidth-8))+'px';l.style.top=(flip?R.top-l.offsetHeight-4:R.bottom+4)+'px';b.setAttribute('aria-expanded','true');mark(pop.at)};
+const mark=i=>{const l=$('list');l.querySelector('[aria-selected]')?.removeAttribute('aria-selected');const o=$('op'+i);pop.at=i;if(o){o.setAttribute('aria-selected','true');o.scrollIntoView({block:'nearest'});$(pop.id).setAttribute('aria-activedescendant',o.id)}};
+// A name no node has creates a note under the project, together with its edge.
+const makeNote=t=>{const before=snap(),id='x'+(++S.n);S.nodes.push({id,p:'root',t,kind:'note',s:'note',text:''});S.lk.to=id;run('link');toast('Created '+t,before)};
+const choose=i=>{const {id,it}=pop,x=it[i],L=S.lk;if(!x)return;unoffer();if(id==='lk-k'){$(id).value=L.q=x.t;L.rev=null;$('pat').outerHTML=pattern();$('dir').outerHTML=arrow();if(L.to&&okKind())run('link');else{$('lk-to').focus({preventScroll:true});offer('lk-to')}}else if(x.make){L.n=x.t;if(okKind())makeNote(x.t);else ask()}else{$(id).value=L.n=x.t;L.to=x.id;if(okKind())run('link');else ask()}};
+const ask=()=>{const i=okKind()?'lk-to':'lk-k';$(i).focus({preventScroll:true});$(i).select();offer(i)};
+const comboKey=e=>{const id=e.target.id,box=/^lk-/.test(id),n=pop?.it.length;
+ if(e.key==='Escape'){e.preventDefault();pop?unoffer():run('tie');return}if(!box)return;
+ if(/^Arrow(Up|Down)$/.test(e.key)){e.preventDefault();if(!pop)offer(id);else if(n)mark(e.key==='ArrowDown'?(pop.at+1)%n:(Math.max(pop.at,0)-1+n)%n)}
+ else if(e.key==='Enter'){e.preventDefault();if(pop)choose(pop.at);else if(S.lk.to&&okKind())run('link');else ask()}};
+$('list').onpointerdown=e=>e.preventDefault();$('list').onmousedown=e=>e.preventDefault();$('list').onclick=e=>{const o=e.target.closest('[data-i]');if(o)choose(+o.dataset.i)};
+$('list').onpointermove=e=>{const o=e.target.closest('[data-i]');if(o&&+o.dataset.i!==pop?.at)mark(+o.dataset.i)};
+const hot=x=>{document.querySelectorAll('g.hot').forEach(g=>g.classList.remove('hot'));if(x!=null)document.querySelector(`g[data-e="${x}"]`)?.classList.add('hot')};
+for(const k of ['pointerover','focusin'])$('strip').addEventListener(k,e=>hot(e.target.closest('tr')?.dataset.x));$('strip').addEventListener('pointerleave',()=>hot());
+$('strip').addEventListener('click',e=>{if(e.target.role==='combobox'&&pop?.id!==e.target.id){e.target.select();offer(e.target.id)}});
+addEventListener('scroll',e=>{if(pop&&e.target.contains($(pop.id)))unoffer()},true);addEventListener('resize',()=>unoffer());
+let tipT,tipAt;const untip=()=>{clearTimeout(tipT);tipAt=null;$('tip').hidden=true};
+const tip=(b,wait)=>{if(b===tipAt||document.body.classList.contains('dragging'))return;untip();if(!b?.dataset.tip)return;tipAt=b;tipT=setTimeout(()=>{if(!b.isConnected)return;const t=$('tip');t.textContent=b.dataset.tip;t.hidden=false;const R=b.getBoundingClientRect(),h=t.offsetHeight;
+ t.style.left=Math.max(8,Math.min(R.left,innerWidth-t.offsetWidth-8))+'px';t.style.top=(R.bottom+6+h>innerHeight?Math.max(8,R.top-h-6):R.bottom+6)+'px'},wait)};
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='touch')tip(e.target.closest('[data-tip]'),400)});document.documentElement.addEventListener('pointerleave',untip);
+document.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))tip(e.target.closest('[data-tip]'),400)});
+for(const k of ['pointerdown','keydown'])addEventListener(k,untip,true);addEventListener('scroll',()=>{if(!tipAt?.ariaInvalid)untip()},true);
+const openMenu=(b,at)=>{inTree=!!b.closest('#tree');const same=!at&&from===b&&!$('menu').hidden;if(!at)shutMenu();if(same)return;from=b;patFor=b.dataset.kd||null;target=b.dataset.for||S.sel;const n=get(target),m=$('menu');
+ m.innerHTML=({all:allItems,new:newItems,child:childItems,kind:kindItems,edge:edgeItems,pat:patItems})[b.dataset.menu](n).map(x=>x.hr?'<hr>':`<button role="${x.on==null?'menuitem':'menuitemradio'}" ${x.on==null?'':`aria-checked="${x.on}"`} tabindex="-1" ${x.off?`aria-disabled="true" data-tip="${x.off}" aria-description="${x.off}"`:`data-act="${x.a}"`}>${x.i?icon(x.i):x.svg||''}${esc(x.t)}</button>`).join('');
+ m.setAttribute('aria-label',b.ariaLabel||b.textContent);m.hidden=false;b.setAttribute('aria-expanded','true');const R=(at||b).getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight,left=R.left;
+ m.style.left=Math.max(8,Math.min(left,innerWidth-w-8))+'px';m.style.top=Math.max(8,R.bottom+6+h>innerHeight&&R.top-h-6>8?R.top-h-6:Math.min(R.bottom+6,innerHeight-h-8))+'px';(b.dataset.menu!=='all'&&m.querySelector('[aria-checked=true]')||m.querySelector('button')).focus({preventScroll:true})};
+$('menu').onclick=e=>{const no=e.target.closest('[aria-disabled]');if(no){untip();tip(no,0);return}const a=e.target.closest('[data-act]')?.dataset.act;if(a){shutMenu(false,true);if(target!==S.sel&&get(target))pick(target);run(a)}};
+$('menu').onkeydown=e=>{const a=[...$('menu').querySelectorAll('button')],i=a.indexOf(document.activeElement),to={ArrowDown:(i+1)%a.length,ArrowUp:(i-1+a.length)%a.length,Home:0,End:a.length-1}[e.key];if(to!=null){e.preventDefault();a[to].focus()}else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();shutMenu(true)}};
+addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,[data-menu]:not(.port)'))shutMenu()});
+addEventListener('scroll',e=>{if(from&&e.target.contains(from))shutMenu()},true);addEventListener('resize',()=>shutMenu());
+const type=()=>document.querySelector('#full .tty input')?.focus({preventScroll:true});
+const view=f=>{if(f&&!S.sel)return;S.full=f;draw();centre(S.sel,true);if(f)type()};
+for(const i of ['strip','full'])$(i).onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.menu)openMenu(e.target.closest('button'));else if(d.own){if(twice(d.k))renameKind(d.own,d.k)}else if(d.act)run(d.act);else if(d.go){pick(d.go);draw();centre(d.go)}else if(d.tick){const n=get(S.sel);edited(n.id);n.text=n.text.split('\n').map((l,i)=>i===+d.tick?l.replace(/\[[ x]\]/,x=>x==='[x]'?'[ ]':'[x]'):l).join('\n');draw()}else if(d.cut){const before=snap();S.edges.splice(+d.cut,1);draw();toast('Removed edge',before);(document.querySelector('[data-cut]')||$('lk-to')).focus({preventScroll:true})}};
+$('tree').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.pin){pinOf(d.pin)?unpin(d.pin):pin(d.pin);draw();return}if(d.arch){S.old=!S.old;if(!S.old&&get(S.sel)?.arch){S.sel=null;S.full=false}$('tree').scrollTop=0}else if(d.shut)toggle(d.shut);else if(d.menu){openMenu(e.target.closest('button'));return}else{if(twice(d.k)&&!get(d.go).arch){rename(d.go,d.k);return}S.at=d.k;pick(d.go);draw();centre(d.go);if(S.full)type();return}draw()};
+$('tree').onkeydown=e=>{const b=e.target.closest('button.go');if(!b)return;if(e.key==='F2'){e.preventDefault();rename(b.dataset.go,b.dataset.k);return}const all=[...$('tree').querySelectorAll('button.go')],i=all.indexOf(b),f=b.dataset.fold;
+ if(e.key==='ArrowDown')all[i+1]?.focus();else if(e.key==='ArrowUp')all[i-1]?.focus();else if(f&&(e.key==='ArrowRight'&&S.shut[f]||e.key==='ArrowLeft'&&!S.shut[f])){toggle(f);draw()}else return;e.preventDefault()};
+// Clicking empty map deselects. Panning or ending a drag doesn't count.
+{let bare=null;const empty=e=>!e.target.closest('button');$('view').addEventListener('pointerdown',e=>{bare=empty(e)&&[e.clientX,e.clientY]});$('view').addEventListener('click',e=>{if(bare&&empty(e)&&S.sel&&Math.hypot(e.clientX-bare[0],e.clientY-bare[1])<6){S.sel=null;draw()}})}
+$('world').onclick=e=>{const o=e.target.closest('.port');if(o){pick(o.dataset.port);S.panel=true;draw();$('lk-to')?.focus({preventScroll:true});return}const f=e.target.closest('[data-shut]'),c=e.target.closest('.c');if(f){toggle(f.dataset.shut);draw()}else if(c){if(S.sel===c.dataset.card)view(true);else{pick(c.dataset.card);draw()}}};
+// Drag a row in the tree. Following Branches, it moves the node: onto a row puts it inside, between rows sets its place.
+// Following another kind, dropping onto a row makes that node its source for this kind. With Ctrl held, it's added and nothing moves.
+const place=(n,p,next)=>{const before=snap();if(n.p!==p){n.p=p;delete n.side}S.nodes=S.nodes.filter(k=>k!==n);const i=next?S.nodes.indexOf(next):-1;S.nodes.splice(i<0?S.nodes.length:i,0,n);S.sel=n.id;reveal(n.id);draw();toast('Moved '+n.t,before);document.querySelector(`#tree [data-go="${n.id}"]`)?.focus({preventScroll:true})};
+const after=(n,t)=>{const k=kids(t.p).filter(x=>x!==n);return k[k.indexOf(t)+1]};
+{let d=null;const T=$('tree'),clear=()=>T.querySelectorAll('.into,.before,.after').forEach(r=>r.classList.remove('into','before','after')),end=()=>{clear();d=null;document.body.classList.remove('dragging');T.querySelector('.lift')?.classList.remove('lift')};
+T.addEventListener('pointerdown',e=>{const b=e.target.closest('button.go'),n=b&&get(b.dataset.go);if(!b||S.old||e.button||e.pointerType==='touch'||n.arch||S.kind==='branch'&&!n.p)return;const path=b.dataset.k.slice(2).split('/');d={n,from:path.at(-2),k:b.dataset.k,x:e.clientX,y:e.clientY}});
+addEventListener('pointermove',e=>{if(!d||!d.on&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<6)return;d.on=true;untip();document.body.classList.add('dragging');clear();d.to=null;T.querySelector(`[data-k="${d.k}"]`)?.closest('.r').classList.add('lift');
+ const V=T.getBoundingClientRect();if(e.clientX<V.right){T.scrollTop+=e.clientY>V.bottom-30?10:e.clientY<V.top+30?-10:0}
+ const r=document.elementFromPoint(e.clientX,e.clientY)?.closest('#tree .r'),b=r?.querySelector('button.go'),t=b&&get(b.dataset.go);if(!t||t.arch||t===d.n)return;
+ if(S.kind!=='branch'){if(t.id===d.from||S.edges.some(x=>x.k===S.kind&&x.a===t.id&&x.b===d.n.id))return;d.to={t,at:'into'};r.classList.add('into');return}
+ if(under(d.n.id).includes(t))return;const R=r.getBoundingClientRect(),y=(e.clientY-R.top)/R.height,at=!t.p||r.classList.contains('flat')||y>=.28&&y<=.72?'into':y<.28?'before':'after';d.to={t,at};r.classList.add(at)});
+addEventListener('pointerup',e=>{if(!d)return;const {n,to,from,on}=d,both=e.ctrlKey||e.metaKey;end();if(!on||!to)return;const {t,at}=to,open=!S.shut[t.id]&&kids(t.id).filter(k=>k!==n);
+ if(S.kind!=='branch'){const before=snap(),into=S.edges.filter(x=>x.k===S.kind&&x.b===n.id),old=!both&&(from?into.find(x=>x.a===from):into.length===1&&into[0]);if(old)old.a=t.id;else S.edges.push({a:t.id,b:n.id,k:S.kind});S.sel=n.id;draw();toast(old?'Moved '+n.t:`Added ${n.t} to ${t.t}`,before)}
+ else if(at==='into')place(n,t.id);else if(at==='before')place(n,t.p,t);else if(open?.length)place(n,t.id,open[0]);else place(n,t.p,after(n,t))});
+addEventListener('pointercancel',end);addEventListener('keydown',e=>{if(d&&e.key==='Escape')end()});
+// Alt and an arrow key does the same from the keyboard.
+T.addEventListener('keydown',e=>{const b=e.target.closest('button.go'),n=b&&get(b.dataset.go);if(!e.altKey||!/^Arrow/.test(e.key)||!n||S.old||n.arch||!n.p||S.kind!=='branch')return;e.preventDefault();e.stopImmediatePropagation();const k=kids(n.p),i=k.indexOf(n),up=get(n.p);
+ if(e.key==='ArrowUp'&&i>0)place(n,n.p,k[i-1]);else if(e.key==='ArrowDown'&&i<k.length-1)place(n,n.p,k[i+2]);else if(e.key==='ArrowRight'&&i>0)place(n,k[i-1].id);else if(e.key==='ArrowLeft'&&up.p)place(n,up.p,after(n,up))},true)}
+// Drag from a node's handle to another node to add an edge, or to empty space to add a child.
+{let d=null;const end=()=>{d=null;$('drag')?.remove();document.querySelector('.aim')?.classList.remove('aim')};
+$('world').addEventListener('pointerdown',e=>{const p=e.target.closest('.port');if(p&&!e.button)d={id:p.dataset.port,x:e.clientX,y:e.clientY}});
+addEventListener('pointermove',e=>{if(!d||!d.on&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<6)return;d.on=true;untip();const w=$('world').getBoundingClientRect(),v=$('view'),V=v.getBoundingClientRect(),a=A[d.id],x=a.x+W/2,y=a.y+H,X=(e.clientX-w.left)/Z,Y=(e.clientY-w.top)/Z;
+ if(!$('drag'))$('world').insertAdjacentHTML('beforeend','<svg id="drag"><path/></svg>');$('drag').firstChild.setAttribute('d',`M${x} ${y}C${x} ${y+60} ${X} ${Y+(Y>y?-60:60)} ${X} ${Y}`);
+ document.querySelector('.aim')?.classList.remove('aim');const c=document.elementFromPoint(e.clientX,e.clientY)?.closest('.c');if(c&&c.dataset.card!==d.id)c.classList.add('aim');
+ v.scrollLeft+=e.clientX>V.right-30?14:e.clientX<V.left+30?-14:0;v.scrollTop+=e.clientY>V.bottom-30?14:e.clientY<V.top+30?-14:0});
+addEventListener('pointerup',e=>{const c=d?.on&&document.querySelector('.aim'),p=c&&document.querySelector(`[data-port="${d.id}"]`);if(!p){const o=d?.on&&document.elementFromPoint(e.clientX,e.clientY),q=d&&document.querySelector(`[data-port="${d.id}"]`);if(o&&q&&o.closest('#view')&&!o.closest('.c,.port,.fold')){const x=e.clientX,y=e.clientY;d=null;q.dataset.menu='child';openMenu(q,{getBoundingClientRect:()=>({left:x,right:x,top:y,bottom:y})})}else if(d)end();return}S.lk.to=c.dataset.card;d=null;p.dataset.menu='edge';openMenu(p,c)});
+addEventListener('pointercancel',end);addEventListener('keydown',e=>{if(d&&e.key==='Escape')end()})}
+$('vw').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.ariaDisabled){untip();tip(b,0)}else if(b.dataset.view)view(!S.full);else run('tie')};
+$('who').onclick=e=>{const q=e.target.closest('[data-menu]');if(q)openMenu(q);else if(e.target.closest('b')&&twice('bar'))rename(S.sel,'bar')};
+$('need').onclick=()=>{const q=S.nodes.filter(stuck),i=q.findIndex(n=>n.id===S.sel);pick(q[(i+1)%q.length].id);draw();centre(S.sel)};
+$('side').onclick=()=>{S.wide=!S.wide;draw();centre(S.sel,true)};
+const typed=e=>{const t=e.target,L=S.lk;if(t.id==='lk-k'){L.q=t.value;L.rev=null;$('pat').outerHTML=pattern();$('dir').outerHTML=arrow();offer(t.id,true)}else if(t.id==='lk-to'){L.n=t.value;L.to='';offer(t.id,true)}else if(t.id==='title'&&S.ren){S.ren.v=t.value;if(t.dataset.tip){untip();delete t.dataset.tip;t.removeAttribute('aria-invalid');t.removeAttribute('aria-description')}}else if(t.dataset.note){S.edit=t.dataset.note;get(S.edit).text=t.value;$('src').innerHTML=src(t.value);stale();edited(S.edit)}else if(t.dataset.say)S.msg[t.dataset.say]=t.value};
+const sent=e=>{if(e.target.id==='title'){if(!e.isComposing&&/^(Enter|Escape)$/.test(e.key)){e.preventDefault();named(e.key==='Enter',true)}return}
+ if(e.target.dataset.k==='bar'){if(/^(F2|Enter)$/.test(e.key)){e.preventDefault();rename(S.sel,'bar')}return}if(e.target.closest('#strip')){if(e.target.dataset.own&&e.key==='F2'){e.preventDefault();renameKind(e.target.dataset.own,e.target.dataset.k)}else if(!e.isComposing)comboKey(e);return}if(e.target.dataset.note){if(e.key==='Escape'&&!e.isComposing){busy=true;S.edit=null;draw();($('full').querySelector('.md')||document.querySelector('[data-menu=all]')).focus({preventScroll:true})}return}if(e.target.classList.contains('md')&&/^(Enter|F2)$/.test(e.key)){e.preventDefault();write();return}const i=e.target.dataset.say;if(!i||e.isComposing)return;const n=get(i),m=e.target.value.trim();
+ if(n.s==='up'&&e.ctrlKey&&e.key==='c'){n.s='shell';n.log+='\n^C\n\n~/bike-shop $';draw();return}
+ if(e.key!=='Enter'||!m)return;S.msg[i]='';edited(i);
+ if(n.s==='up'){n.log+='\n'+m;draw();return}
+ if(kd(n)==='terminal'){if(m==='exit'){n.s='off';delete S.msg[i];view(false);home();return}const own=m===n.cmd;n.log=n.log.replace(/\$$/,'$ '+m)+'\n\n'+(own?n.out:'(sample terminal, nothing runs)');if(own&&n.long)n.s='up';else n.log+='\n\n~/bike-shop $'}
+ else if(n.s==='blocked'&&n.asks){delete n.asks;if(/^(1|y|yes)$/i.test(m))settle(n,'Running npm install payment-sdk');else{n.s='idle';n.log='Command denied.\n\nWhat should I do instead?'}}
+ else settle(n,'> '+m);draw()};
+$('full').addEventListener('dblclick',e=>{if(e.target.closest('button,textarea'))return;getSelection().removeAllRanges();write(e.target.closest('[data-l]')?.dataset.l)});
+$('full').addEventListener('click',e=>{if(String(getSelection()))return;if(e.target.closest('.term'))type();});
+for(const i of ['strip','full','who','tree'])$(i).oninput=typed;for(const i of ['strip','full','who'])$(i).onkeydown=sent;$('tree').addEventListener('keydown',e=>{if(e.target.id==='title')sent(e)});
+{const v=$('view');let g=null;v.onpointerdown=e=>{if(e.pointerType!=='mouse'||e.button||e.target.closest('button'))return;g=[e.clientX+v.scrollLeft,e.clientY+v.scrollTop];v.setPointerCapture(e.pointerId);v.classList.add('drag')};
+ v.onpointermove=e=>{if(g){v.scrollLeft=g[0]-e.clientX;v.scrollTop=g[1]-e.clientY}};v.onpointerup=v.onpointercancel=()=>{g=null;v.classList.remove('drag')};
+ v.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();zoom(Z*(e.deltaY<0?1.1:.9))}},{passive:false})}
+$('zin').onclick=()=>zoom(Z+.15);$('zout').onclick=()=>zoom(Z-.15);$('zfit').onclick=()=>{const v=$('view');zoom(Math.min(v.clientWidth/CW,v.clientHeight/CH));v.scrollTo(0,0)};
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&e.code==='Space'){e.preventDefault();shutMenu();view(!S.full)}});
+$('q').oninput=()=>{if($('q').value.trim()){for(const n of [...S.nodes,...old()])if(hits(n))for(let p=n.p;p;p=get(p)?.p)delete S.shut[p];for(const i in S.shut)if(i.startsWith(S.kind+':')&&(S.old||i.endsWith(':rest')||below(S.kind,i.split(/[:/]/).at(-1)).some(hits)))delete S.shut[i]}draw();const h=S.nodes.find(hits);if(h&&$('q').value.trim()){centre(h.id);const w=document.querySelector('#tree .r:not(.dim)'),T=$('tree');if(w)T.scrollTop+=w.getBoundingClientRect().top-T.getBoundingClientRect().top-100}};
+// Enter goes to the next match, and Escape clears the search.
+$('q').onkeydown=e=>{const q=$('q');if(e.key==='Escape'&&q.value){e.preventDefault();q.value='';draw()}else if(e.key==='Enter'&&q.value.trim()){e.preventDefault();const a=(S.old?old():S.nodes).filter(hits);if(!a.length)return;pick(a[(a.findIndex(n=>n.id===S.sel)+1)%a.length].id);draw();centre(S.sel);const w=document.querySelector('#tree .r.sel'),T=$('tree');if(w)T.scrollTop+=w.getBoundingClientRect().top-T.getBoundingClientRect().top-100}};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();shutMenu();if(S.wide){S.wide=false;draw()}$('q').focus({preventScroll:true});$('q').select()}});
+const start=d=>{if(d?.S?.edges&&d.S.v===19){S=d.S;S.ren=null;S.msg??={};$('q').value=d.q||'';S.nodes.forEach(n=>{if(n.s==='working'&&!n.busy)n.s='idle'})}draw();if($('view').clientWidth>700)$('zfit').click();else centre(S.sel,true)};
+const keepState=window.claude?.hot;keepState?.snapshot?.(()=>({S,q:$('q').value}));keepState?.ready?keepState.ready(start):start(keepState?.data);
+}
+</script></body></html>

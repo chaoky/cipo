@@ -1,0 +1,168 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Status, Teia, TreeRow } from "types.slint";
+import { Icon, KindIcon, Press } from "parts.slint";
+
+component Row inherits Rectangle {
+    in property <TreeRow> item;
+    callback add(x: length, y: length);
+    private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered;
+
+    height: 40px;
+    border-radius: 8px;
+    background: root.item.selected ? Theme.pink : root.hovered ? Theme.hover : transparent;
+
+    press := Press {
+        label: root.item.node.title;
+        more: root.item.node.tip;
+        border-radius: 8px;
+        ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
+        clicked => {
+            if (root.item.selected) {
+                Teia.open(root.item.node.id);
+            } else {
+                Teia.select(root.item.node.id);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.item.depth * 16px;
+        padding-right: 8px;
+
+        twisty := Rectangle {
+            width: 26px;
+            property <bool> hovered: fold.hovered;
+
+            fold := Press {
+                visible: root.item.inside > 0;
+                enabled: root.item.inside > 0;
+                label: (root.item.collapsed ? "Expand " : "Collapse ") + root.item.node.title;
+                more: root.item.inside + " inside";
+                border-radius: 8px;
+                clicked => {
+                    Teia.toggle(root.item.node.id);
+                }
+
+                Icon {
+                    width: 11px;
+                    height: 11px;
+                    source: root.item.collapsed ? @image-url("icons/closed.svg") : @image-url("icons/open.svg");
+                    color: root.item.selected ? Theme.ink : Theme.text;
+                }
+            }
+        }
+
+        KindIcon {
+            kind: root.item.node.kind;
+            width: 18px;
+            color: root.item.selected ? Theme.ink : Teia.status-color(root.item.node.status, root.item.node.kind);
+        }
+
+        Rectangle {
+            width: 8px;
+        }
+
+        Text {
+            text: root.item.node.title;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            font-weight: root.item.selected ? 700 : 500;
+            color: root.item.selected ? Theme.ink : Theme.text;
+        }
+
+        if root.item.node.attention != "" && !plus.shown: Text {
+            text: root.item.node.attention;
+            vertical-alignment: center;
+            font-size: 13px;
+            font-weight: 700;
+            color: root.item.selected ? Theme.ink : Theme.yellow;
+        }
+
+        Rectangle {
+            width: plus.shown ? 28px : 0px;
+        }
+    }
+
+    plus := Rectangle {
+        property <bool> hovered: add-child.hovered;
+        property <bool> shown: root.hovered || root.item.selected;
+        x: parent.width - self.width - 4px;
+        width: 32px;
+        visible: self.shown;
+
+        add-child := Press {
+            label: "New child of " + root.item.node.title;
+            border-radius: 8px;
+            clicked => {
+                root.add(self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+
+            Icon {
+                width: 16px;
+                height: 16px;
+                source: @image-url("icons/plus.svg");
+                color: root.item.selected ? Theme.ink : Theme.text;
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    // Asks for the menu of node kinds, below a place in the window. An empty parent is the root.
+    callback add(parent: string, x: length, y: length);
+
+    background: Theme.side;
+
+    VerticalLayout {
+        padding: 6px;
+        padding-top: 8px;
+        spacing: 2px;
+
+        new := Press {
+            height: 36px;
+            label: "New node";
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.add("", self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 9px;
+
+                Icon {
+                    width: 16px;
+                    source: @image-url("icons/plus.svg");
+                    color: Theme.accent;
+                }
+
+                Text {
+                    text: "New node";
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                }
+            }
+        }
+
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+
+            VerticalLayout {
+                alignment: start;
+
+                for item in Teia.rows: Row {
+                    item: item;
+                    add(x, y) => {
+                        root.add(item.node.id, x, y);
+                    }
+                }
+            }
+        }
+    }
+}

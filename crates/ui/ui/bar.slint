@@ -1,0 +1,85 @@
+import { Theme } from "theme.slint";
+import { Teia } from "types.slint";
+import { IconButton, KindIcon, Press } from "parts.slint";
+
+export component Bar inherits Rectangle {
+    height: 56px;
+    background: Theme.side;
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 14px;
+        spacing: 8px;
+
+        if Teia.has-selection: KindIcon {
+            kind: Teia.selected.kind;
+            width: 18px;
+            color: Teia.status-color(Teia.selected.status, Teia.selected.kind);
+        }
+
+        title := Text {
+            text: Teia.has-selection ? Teia.selected.title : "";
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 17px;
+            font-weight: 700;
+            color: Theme.text;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+
+        if Teia.problem != "": Text {
+            text: Teia.problem;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+            max-width: 420px;
+            font-size: 14px;
+            color: Theme.yellow;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+
+        if Teia.needing > 0: Press {
+            property <string> words: Teia.needing + (Teia.needing == 1 ? " needs you" : " need you");
+            label: self.words;
+            more: "Go to the next one";
+            width: count.preferred-width + 28px;
+            border-radius: 20px;
+            border-width: 1.5px;
+            border-color: Theme.yellow;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                Teia.next-needing();
+            }
+
+            count := Text {
+                text: parent.words;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.yellow;
+            }
+        }
+
+        IconButton {
+            label: Teia.sidebar ? "Hide tree" : "Show tree";
+            icon: @image-url("icons/sidebar.svg");
+            on: Teia.sidebar;
+            clicked => {
+                Teia.sidebar = !Teia.sidebar;
+            }
+        }
+
+        IconButton {
+            label: !Teia.has-selection ? "Select a node first" : Teia.focus ? "Back to the map" : "Focus on this node";
+            more: "Ctrl+Shift+Space";
+            icon: @image-url("icons/map.svg");
+            enabled: Teia.has-selection;
+            on: !Teia.focus;
+            clicked => {
+                Teia.switch-view();
+            }
+        }
+    }
+}

@@ -1,0 +1,331 @@
+# teia
+
+A native desktop mind map of agents, notes and terminals. Agents are Claude Code sessions, and Rex keeps them and the terminals running.
+
+**Building from this:** the mock-up, `ux-overview.html`, is right about what you see: rough behaviour, labels, sizes and line patterns. This document is right about everything behind it: states, storage and Claude's tools. The mock-up runs nothing, and its content is made up.
+
+## Principles
+
+1. **Everything is a node, and a node is a markdown file.** The project is plain text and works with git.
+2. **Resting is free.** Only running nodes use a process. Opening a project or reading a summary starts nothing.
+3. **One set of rules.** The UI and Claude use the same commands, on the same state machine.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Project | One folder of nodes and settings, open in one window |
+| Root | The project's first node, in the middle of the map. An agent named after the folder. It can be renamed, but not moved, archived or deleted |
+| Parent, child, inside | Set by edges only |
+| Sidebar | Search, the menu of edge kinds, the archive toggle, `New node` and the tree |
+| Tree | The rows in the sidebar. It follows one edge kind at a time |
+| Map, Focus | The two views: all nodes, or the selected node at full size |
+| Edges table | The table docked under either view |
+
+## Nodes
+
+| Kind | What it is | File body |
+|---|---|---|
+| `agent` | A Claude Code conversation | Its brief, later replaced by its summary |
+| `note` | Markdown text | The text |
+| `terminal` | A Rex shell, such as a dev server. Never sleeps | Its start command |
+
+Any kind can be a child of any other.
+
+```md
++++
+id = "7f3a"
+kind = "agent"
+title = "Email receipts"
+parent = "21bc"
+dir = "~/bike-shop"
+order = 3
+summary = "current"
+version = 12
+edges = [
+  { to = "9d04", kind = "needs" },
+]
++++
+## Where it stopped
+The template is ready. **Nothing sends yet.**
+
+## What's next
+- [ ] Connect it once card payments work
+
+## Decisions
+- **Plain HTML, no images**, so receipts open in every mail app
+```
+
+- `dir` is copied from the parent and can be changed, so many nodes can share a repo.
+- `order` is the place among siblings.
+- `summary` is `current` or `outdated`. Without it, an agent's body is still its brief.
+- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other.
+- Edges are stored in the node they go out from, one per line, so git diffs stay small.
+- **The header is TOML**, between `+++` lines as in Hugo and Zola. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field, kind or summary state is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
+- **Why not a graph format:** JSON Canvas needs a position and size for every node, and keeps a note's text in one JSON string, which diffs badly. PG Format fits nodes and edges, but not long markdown text. Both put the whole graph in one file, so parallel edits would collide.
+
+**Why terminals don't sleep.** Measured on rex 1.0.1, an idle shell costs about 3 MB with the current fish setup, including Rex's share, and almost no CPU. A Claude Code session costs about 180 MB. Rex keeps the shell running when nobody is viewing it, so teia only has to disconnect its view.
+
+## Edges
+
+| Shown as | Stored as | Meaning |
+|---|---|---|
+| Branches | `parent` | Started from another node |
+| Groups | `group` | Puts nodes from anywhere under one node, as a tag would |
+| Depends on | `needs` | Needs another node's result, or needs it running |
+| Your own | Its name | Anything, such as "Blocks" |
+
+- **Only Branches has rules:** one parent each, and no loops. It isn't listed in the edges table, because the tree and map already show it. Every other kind is only a name and a line style, and no code may check for a particular one. Claude sees the name and direction through MCP and can use them as context.
+- An edge has a direction and a kind, and nothing else. Two nodes can have several edges, but only one of each kind in each direction.
+- **Direction:** an edge goes from the upper row in the tree to the lower one. A group points to its members, and a node points to what it depends on.
+- **Your own kinds:** typing a new name in the edges table creates one. It's deleted with its last edge, counting archived ones. You choose the line pattern and teia picks the colour. Both are stored in `teia.toml`.
+- No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason.
+- For background reading, a note or summary can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
+
+**Groups instead of tags.** A group is an ordinary node, usually a note, with `group` edges to its members. "Holiday sale" groups Stock sync, Email receipts and Opening hours banner, and its text holds the dates and tasks. A node in two groups appears under both. There is no separate tag.
+
+## State machine
+
+| Kind | States | Shown as |
+|---|---|---|
+| Agent | `asleep` → `starting` → `on` → `stopping` → `asleep` | Asleep; Working while starting and stopping; while `on`, what Rex reports |
+| Terminal | `off`, `on` | Off; Idle at the prompt; Running while a command runs |
+| Note | None | |
+
+| Rex reports | Shown as |
+|---|---|
+| `working` | Working |
+| `blocked`, `error` | Needs you. The hover tip shows the question or the error |
+| `idle`, `done` | Idle |
+
+### Starting and stopping
+
+- **Opening a node in Focus starts it.** There is no start button. The brief or start command is typed in but not sent, so the user presses Enter.
+- **An agent with a summary** shows the summary instead, and Resume is in the `…` menu. Resuming brings back the whole conversation, for as long as Claude Code keeps the transcript.
+- **An agent that can't start** shows its brief or summary, with Resume greyed out and the reason.
+- **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory, with its saved output above.
+- **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
+- **Limit:** `max_running_agents`, 9 by default. At the limit, starting an agent isn't available to the user or Claude. Lowering it never stops a running agent.
+- **Closing teia** stops nothing. Rex keeps agents and terminals running, and teia reconnects when it opens again.
+
+### Ways to start an agent
+
+- **Brief** (default): a new conversation with a short handover from the parent: a note's text, a terminal's recent output, or an agent's brief or summary. The menu names the source, as in "Agent from note".
+- **Fork**: a copy of the parent agent's conversation (`claude --resume <id> --fork-session`).
+- **Blank**: an empty conversation. It can still look up its parent.
+
+### Summaries
+
+- An agent writes its summary while `stopping`, using a fork (`claude -p --resume <id> --fork-session`) so the request stays out of the real conversation. The previous summary is part of the input, so older decisions are carried forward.
+- It's markdown with fixed headings: About, Where it stopped, What's next, Decisions, Files. Decisions records what was chosen and why, which is the hardest part to recover later from the code. The first open item in What's next is shown in the hover tip.
+- If writing fails, or the agent crashed, it stops anyway and the summary is marked `outdated`. teia tries again the next time it opens, while the transcript still exists.
+- **Transcript expired.** Claude Code deletes old transcripts, after 30 days by default (`cleanupPeriodDays`). The agent then keeps only its summary. Resume and Fork are greyed out with `transcript expired`, and it can't receive messages. A new agent can still be started from its summary.
+- teia checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. On another computer, the reason shown is `transcript not on this computer`.
+
+### Commands
+
+The rules live in one core crate, with no Rex, Claude or UI code in it:
+
+- `available(node)` lists the commands that are valid now. Menus and MCP replies are built from it.
+- `apply(command, actor)` checks again, then returns the new state and the effects to run, or a refusal with a reason. It records who did it.
+- What Rex reports comes in as events. They always win, because they have already happened.
+- **Undo** covers moving, archiving, deleting and removing an edge. It takes back the latest of these, and is offered until the next change to the project. Status changes don't count, and undo leaves them alone. Claude can only undo its own change.
+- **Deleting** removes the node and its edges, closes its process, and moves its children up to its parent. Undo brings an agent back asleep.
+
+### Saved scrollback
+
+Rex keeps scrollback only in memory, so teia saves it, in one compressed file per terminal.
+
+- It holds the screen and scrollback with colours (`terminal.format` as VT). Above 1 MiB, Rex returns it in parts, read with `blob_read`. Input isn't saved separately, because the shell already echoes it.
+- **When it's saved:** when output goes quiet, at most once a minute; when the shell exits; when teia closes; and before archiving. A new file replaces the old one only once it's complete.
+- **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. teia notices the new server `instance_id`, closes those blanks and marks the nodes `off`. Output since the last save is lost.
+- Terminals are created with `exit.on_completion: false`, so output is still there to save when a shell exits. teia then closes the block.
+- Rex keeps about 64 MiB of scrollback per terminal, so older output is already lost. A full-screen program leaves only its last screen.
+- **Agents don't need this.** Claude Code redraws the conversation when it resumes. After a Rex restart they go to `asleep`, unless Rex has already resumed Claude itself.
+
+### Archive
+
+An archived node is kept forever, uses no RAM and is read-only. Terminals keep their output, agents their summary and notes their text.
+
+- Archiving takes a node and everything inside it, saves the history, then closes the processes. If saving fails, nothing is closed.
+- **The archive isn't a separate structure.** Archived nodes keep their parent and edges, so the tree shows them the same way as live ones, for any kind. Live nodes appear there, faded, only where an edge ties them to an archived one.
+- **Restoring** a node brings back everything inside it. If its parent isn't live, it goes under the root. An edge comes back once both its nodes are live.
+- **Deleting** follows the same rule as for live nodes: only that node goes, and its children move up.
+- A restored agent can resume if its transcript hasn't expired. A restored terminal is `off`, with its old output.
+- Blocks are closed with `undoable`, which only works for blocks in a window, so Rex keeps the live shell for about a minute and an immediate undo loses nothing. After that, undo works like Restore.
+
+## Names
+
+An agent's title and its Claude session name are the same thing, whichever side changes it.
+
+- **teia to Claude:** teia's `SessionStart` and `UserPromptSubmit` hooks return the title as `sessionTitle`, which Claude Code documents as having the same effect as `/rename`. So a running agent gets the new name with its next prompt, and a sleeping one when it resumes. teia never types `/rename` into the terminal, because that could mix with unsent text.
+- **Claude to teia:** hooks receive `session_title`. If you use `/rename`, the node's title follows at the next hook.
+- teia stores the last name both sides agreed on, so it can tell which side changed. If both did, teia's title wins.
+
+## Claude's tools
+
+`teia mcp` is a subcommand of the same binary. teia passes the node's ID when it starts an agent, so the server knows who is calling.
+
+| Group | Tools |
+|---|---|
+| Read | `search_nodes`, `read_node` |
+| Change | `create_node`, `edit_node` (title, text, directory, parent, order), `delete_node`, `archive_node`, `restore_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `pin_node`, `unpin_node`, `undo` |
+| Run | `start_node`, `stop_node` (sleeps an agent, or closes a shell) |
+| Talk | `send_message`, `send_input` |
+
+- Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
+- `start_node` does what opening a node does: the brief or command is typed in, not sent. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
+- **Messages** go to agents only. They wait in the receiver's inbox, labelled with the sender, and a hook adds them to its next prompt. So a sleeping or idle agent gets them when it's next used. They appear only in the receiver's transcript, not on the map, tree or menus.
+
+## Interface
+
+### Sidebar
+
+- **Search** covers titles, notes and summaries. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
+- **The tree** follows the kind chosen in the menu. A node with several sources appears under each, a loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked.
+- **The archive toggle** swaps the tree for the archived nodes.
+- **Pinned nodes** lead the tree for every kind, newest first. The pin is at the right of the row and shows on hover, so any node can be pinned. A top-level node moves up with everything inside it. One inside another also keeps its place, so nothing looks incomplete. Pins only affect the order of rows.
+
+### New nodes
+
+- **`New node`** adds an Agent, Note or Terminal under the root. The `+` on a row adds a child of that node; if the tree follows another kind, it also adds an edge of that kind. Dragging from a node's dot to empty map adds a child.
+- The name is ready to edit straight away: in the row when it was added with `New node` or while following Branches, otherwise in the bar. If the sidebar is hidden, always in the bar.
+- A node added with `New node` starts pinned, and is unpinned by its first edit: its text, a message or a command. Renaming and new edges don't count. Pins set by the user stay until removed.
+- When the tree follows a kind other than Branches, Enter on the name of a node added with `New node` opens the edges table, ready to search for nodes.
+- Adding a node or an edge never changes the kind the tree follows.
+
+### Map and Focus
+
+- **Map:** the root in the middle, with children on both sides, placed by Branches whatever kind is followed. With nothing selected, it draws the followed kind. With a node selected, it highlights all of that node's edges, of every kind, and keeps the followed kind faint behind them.
+- Clicking a card selects it, and clicking it again opens Focus. Clicking empty map deselects; panning doesn't. With nothing selected, the edges table and Focus are greyed out.
+- **Focus holds only content.** No banners, buttons or separate input box. The user types straight into the terminal, including answers to Claude's prompts.
+- **One bar** for both views: the title, the `…` menu, a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
+
+### Edges table
+
+- It follows the selected node until closed. Each row shows direction, kind and node, with a button to remove it. Hovering over a row highlights that edge on the map. For your own kinds, clicking the pattern changes it.
+- **The last row adds an edge**, with search boxes for the kind and the node. Choosing a node adds the edge at once and leaves the cursor there for the next one. A new kind offers `Create "Blocks"`, with a pattern button beside it. A node name nobody has offers `Create note "Payments"`, which adds the note under the root together with the edge.
+- A new edge goes out from the selected node, and the arrow flips it.
+- The kind starts as the one the tree follows. For Branches, it stays on the last kind used.
+- **Node order** follows the tree: siblings first, then the same level, then the rest. For an incoming edge, nodes that already have outgoing edges of that kind come first. Nodes that already have this edge are left out.
+- If the new edge is of the followed kind, its row is opened and briefly highlighted.
+- For archived nodes, the table is read-only.
+
+### Dragging
+
+| Drag | Onto | Result |
+|---|---|---|
+| A row, following Branches | A row | Moves the node inside it |
+| | Between rows | Sets its place |
+| A row, following another kind | A row | Moves that row's edge to the new source. Without one, or with Ctrl held, adds an edge |
+| A node's dot, on the map | A node | Opens a menu of kinds. Choosing Branches moves that node under the first |
+| | Empty map | Opens the menu for a new child |
+
+A node can't go inside itself. Escape cancels. Clicking the dot opens the edges table. When following Branches, Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
+
+### Names and notes
+
+- **Renaming:** double-click a name in the tree, the bar or the edges table (for your own kinds), or press F2. Enter or clicking elsewhere saves, and Escape cancels.
+- **Notes and summaries** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
+- **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode.
+- **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, so styling never moves the text.
+
+### Rules everywhere
+
+- **Actions that aren't possible** are greyed out, with the reason in the hover tip.
+- **Hover tips instead of subtitles.** Cards, rows and the bar show the icon and name, and the icon's colour shows the status. The tip adds the status and the next step or latest output. Tips also open on keyboard focus. Only `Needs you` and the count on a collapsed parent stay visible as text; in a row, they give way to its buttons on hover or when selected.
+- **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
+- Collapsing only changes the view.
+- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus.
+
+## Storage
+
+- `nodes/<id>.md`, one per node, and `teia.toml` for settings and your own edge kinds.
+- `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
+- `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, inboxes, pins, the change log, and compressed terminal output. Output can hold secrets, so it never goes in git. These only mean something on one machine.
+- There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. The app watches the files, so Claude's changes show at once.
+- Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one.
+- On startup, the app compares nodes with the sessions Rex really has, and corrects them.
+
+## Stack
+
+Rust, Slint 1.19 and Nix, following `../gymini-slint`: its devenv setup, generated-UI crate, network worker thread, headless tests and memory caps. Its patched `i-slint-core` isn't needed here.
+
+**Rex and libghostty come first.** We only write what neither of them does.
+
+Crates are split so that an edit rebuilds as little as possible. Only `ui` and `app` depend on Slint. In Cargo, `core` and `ui` are named `teia-core` and `teia-ui`, because a crate called `core` would shadow Rust's own.
+
+| Crate | Role | Depends on |
+|---|---|---|
+| `core` | Nodes, rules, storage | |
+| `rex` | Rex client | |
+| `claude` | Starting Claude Code, hooks, summaries | `core` |
+| `mcp-client` | Claude's tools: the MCP server behind `teia mcp` | `core`, `rex`, `claude` |
+| `term` | Terminal state from `ghostty-vt`, drawn to images | |
+| `ui` | Generated Slint code | |
+| `app` | The window, and the `teia` binary with its subcommands | All of them |
+
+| Need | Library |
+|---|---|
+| Window | Slint with winit and FemtoVG |
+| Rex connection | `tokio` on one worker thread, `tokio-tungstenite` over Rex's Unix socket |
+| MCP | `rmcp`, stdio server only |
+| Node headers, `teia.toml` | `serde` and `toml`; `toml_edit` to keep comments when saving |
+| Files | `notify` to watch, `tempfile` for atomic writes, the standard library's `File::lock`, `zstd` for scrollback |
+| Search | In memory, no database |
+
+**Terminals.** `ghostty-vt` (not the similar `libghostty-vt`) decodes Rex's snapshots. On Linux it builds from source with Zig 0.17, which Nix must supply along with the release files. Only the terminal in Focus is emulated. Its objects must stay on one thread, which passes finished pixels to the UI. It needs `GHOSTTY_RELEASE_DIR` pointing at two release files, which also makes the build work offline.
+
+| Need | Who does it |
+|---|---|
+| Encoding keys, paste and mouse for the program's current modes | Rex, through `block.event` |
+| Agent status and its message, running command, title, directory, exit code | Rex events |
+| Terminal state, changed rows, selection, copy, scrolling, search, OSC 8 links | `ghostty-vt` |
+| Drawing text: one image per row with `cosmic-text`, only for changed rows | `term` |
+| Turning Slint's key events into Rex's, wheel steps, finding plain-text URLs | `app` |
+
+- **Drawing is fast enough on the CPU.** In a release build, a full redraw of a dense 200x60 screen took 8.6 ms, and a three-row change under 0.5 ms. Slint showed the images pixel for pixel without a display.
+- **Fonts:** `cosmic-text` doesn't read the system's choice for `monospace`, so `term` asks `fc-match`.
+- **Block characters** need drawing as rectangles, and wide fallback glyphs need scaling, or gaps and overlaps show.
+- **Keyboard:** Slint's key events have no physical key, numpad or input method (IME) support. Start with them. If that isn't enough, Slint's winit hook gives the raw events.
+
+Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws paragraphs, lists, links and inline code. As of 1.19 its changelog doesn't mention headings, code blocks or checkboxes, so we plan to draw those as separate elements. Slint's text input can't mix styles, so edit mode places a transparent input over a styled copy of the same text. The mock-up works the same way, but it still has to be tested in Slint.
+
+## Version 1
+
+1. **Terminal test: done.** A shell and Claude Code run in a real Slint window, with typing, resizing and reconnecting. A minimal version of every crate exists around it. It leaves out most of what follows: `Left out` below lists it.
+2. **Core, and a map of notes.** Tree, edges, undo. Needs neither Rex nor Claude.
+3. **Agents and terminals.** Open, sleep, resume, archive, status, summaries, the limit, Focus.
+4. **Claude's tools and messages.**
+
+**Later:** automatic sleep, git worktrees for parallel edits, a settings screen, free placement of nodes.
+
+Automatic sleep waits because it could lose unsent text or background tasks, and we don't yet know if those can be detected. When it comes: after 30 idle minutes, unless the node is open.
+
+### Left out of the minimal version
+
+- Editing, renaming, dragging, undo, archive, search, pins, the edges table and every edge kind but the parent.
+- Sleep and resume, summaries, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node` and `create_node`.
+
+### Still to test
+
+- Slint: a real keyboard, with dead keys and an input method. Also note editing with a transparent input over a styled copy.
+- Claude Code: that `sessionTitle` replaces a name set with `/rename`, and that forks get their own name.
+- Rex: status while Claude is working, and its `error` text. `blocked` already arrives with a kind and a message, such as "trust this folder".
+
+## Rex notes
+
+Tested against rex 1.0.1.
+
+- Control is a JSON WebSocket at `/api/control`. Terminal output is a binary WebSocket at `/api/data`. Status comes from OSC 7501.
+- The control connection uses the subprotocol `rex.control.v1`: a hello, then `session.bootstrap` with `event_scope: "all"`, which block events need. The data connection uses `rex.data.terminal.v1` and a ticket from `data.connect`.
+- A terminal stream is a binary snapshot (`GHOSTSNP`), then live output, with `rex1` markers for resizes, theme and exit. Decode it in steps: the visible screen is ready in under 1 ms, and an 8.9 MB history took 53 ms more. In 8 recordings the result matched Rex's own text exactly.
+- Rex already answers the program's queries to the terminal, so drop the replies `ghostty-vt` produces.
+- The server refuses more than 64 sessions by default, but allows 1024 blocks. So a map is one Rex session, with a window per running node, created with `session.new_window`. Blocks from `session.new_block` are in no window and can't be reopened after closing. A session holds 64 windows by default.
+- A shell's startup files can attach it to tmux. Every terminal then shows the user's own session, and the start command is typed into it. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so teia starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
+- Claude Code reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder. So teia types the brief in at the first `idle`.
+- Only the first line of a terminal's start command is typed, because a line break would run it.
+- Block methods need `session_id` as well as `block_id`. `data.connect` needs that session attached first.
+- A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
+- In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
+- With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.

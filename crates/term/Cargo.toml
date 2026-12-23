@@ -1,0 +1,13 @@
+[package]
+name = "term"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cosmic-text = { workspace = true }
+ghostty-vt = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }

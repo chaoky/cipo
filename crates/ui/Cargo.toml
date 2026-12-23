@@ -1,0 +1,20 @@
+# The Slint-generated code, and nothing else, so that editing `app` never recompiles it.
+[package]
+name = "teia-ui"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+# No tests here, and a test build would compile the generated file a second time.
+test = false
+doctest = false
+
+[dependencies]
+slint = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }
+
+# rust-analyzer sets `cfg(rust_analyzer)`, which rustc does not know of; see `src/lib.rs`.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(rust_analyzer)'] }

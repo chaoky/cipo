@@ -1,0 +1,14 @@
+/target/
+**/*.rs.bk
+
+# nix build output
+/result
+/result-*
+
+# Devenv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+
+# pre-commit
+.pre-commit-config.yaml

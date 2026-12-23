@@ -1,0 +1,14 @@
+# rust-analyzer settings for any client, including Claude Code's rust-analyzer plugin, which
+# starts the server with none of its own.
+#
+# The reason is memory. Slint generates a very large Rust file from the UI (18 MB in gymini-slint,
+# where unconfigured rust-analyzer grew to ~22 GB and froze the machine).
+
+# Don't index the whole workspace up front. Files get analysed when something asks about them.
+cachePriming.enable = false
+# Keep fewer syntax trees in memory (default 128).
+lru.capacity = 32
+# Fewer worker threads, so fewer analyses in flight at once.
+numThreads = 2
+# No `cargo check` on every save: it competes with real builds for the same target dir and RAM.
+checkOnSave = false
