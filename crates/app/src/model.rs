@@ -22,8 +22,17 @@ pub struct Problems {
     pub files: Option<String>,
     /// There is no connection to Rex.
     pub offline: Option<String>,
-    /// The last thing the user asked for didn't work.
-    pub failed: Option<String>,
+    /// The nodes whose terminal didn't open, the latest first.
+    pub unopened: Vec<Unopened>,
+    /// The last new node couldn't be made.
+    pub not_created: Option<String>,
+    /// The settings can't be used, so the last good ones still count, or the defaults.
+    pub settings: Option<String>,
+}
+
+pub struct Unopened {
+    pub node: String,
+    pub problem: String,
 }
 
 impl Model {
@@ -31,8 +40,11 @@ impl Model {
         let followed = project.edge_kinds().first().copied();
         Self {
             followed: followed.unwrap_or(DEFAULT_EDGE).into(),
+            problems: Problems {
+                settings: project.settings_problem.clone(),
+                ..Default::default()
+            },
             project,
-            problems: Problems::default(),
             programs: BTreeMap::new(),
             collapsed: Collapsed::new(),
             selected: None,
@@ -83,10 +95,16 @@ impl Model {
 }
 
 impl Problems {
-    /// The one to show, worst first.
-    pub fn worst(&self) -> Option<&str> {
-        [&self.files, &self.offline, &self.failed]
+    /// Worst first.
+    pub fn all(&self) -> Vec<&str> {
+        let unopened = self.unopened.iter().map(|unopened| &unopened.problem);
+        [&self.files, &self.offline]
             .into_iter()
-            .find_map(Option::as_deref)
+            .flatten()
+            .chain(unopened)
+            .chain(&self.not_created)
+            .chain(&self.settings)
+            .map(String::as_str)
+            .collect()
     }
 }

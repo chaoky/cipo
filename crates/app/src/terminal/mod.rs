@@ -24,6 +24,14 @@ const FONT: &str = "monospace";
 /// Logical pixels.
 const FONT_SIZE: f32 = 15.;
 
+/// A node whose terminal can't be shown, for now.
+pub struct Unreadable {
+    pub node: String,
+    pub reason: String,
+    /// Of the stream, for [`Pane::retry`].
+    pub number: u64,
+}
+
 pub struct Pane {
     window: Weak<AppWindow>,
     screen: Arc<Screen>,
@@ -151,7 +159,7 @@ impl Pane {
     }
 
     /// Something from the screen's own thread.
-    pub fn event(&self, event: Event) {
+    pub fn event(&self, event: Event) -> Option<Unreadable> {
         match event {
             Event::Cell { width, height } => {
                 self.state.borrow_mut().cell = Some((width, height));
@@ -163,8 +171,31 @@ impl Pane {
                     window.invoke_copy(text.into());
                 }
             }
+            Event::Unreadable { view, reason } => return self.unreadable(view, reason),
             // The thread is gone, and with it every terminal. That's a bug worth a loud end.
             Event::Broken(reason) => panic!("the terminal can't be drawn: {reason}"),
+        }
+        None
+    }
+
+    /// Nothing, if another terminal has taken its place.
+    fn unreadable(&self, number: u64, reason: String) -> Option<Unreadable> {
+        let state = self.state.borrow();
+        let showing = state.showing.as_ref().filter(|_| state.number == number)?;
+        Some(Unreadable {
+            node: showing.node.id.clone(),
+            reason,
+            number,
+        })
+    }
+
+    /// Asks for a new stream, unless there is one already. An ended program would start again.
+    pub fn retry(&self, number: u64) {
+        let state = self.state.borrow();
+        let wanted = state.number == number && !state.mode.ended;
+        drop(state);
+        if wanted {
+            self.restart();
         }
     }
 

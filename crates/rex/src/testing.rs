@@ -7,13 +7,24 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
-    net::{UnixListener, UnixStream},
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{
+        UnixListener, UnixStream,
+        unix::{OwnedReadHalf, OwnedWriteHalf},
+    },
     process::{Child, Command},
     sync::watch,
 };
+
+/// How a terminal's snapshot begins.
+const SNAPSHOT: &[u8] = b"GHOSTSNP";
 
 pub struct Server {
     folder: tempfile::TempDir,
@@ -96,36 +107,98 @@ impl Server {
         let path = self.folder.path().join("relay.sock");
         let listener = UnixListener::bind(&path)?;
         let (cut, cuts) = watch::channel(());
+        let faults = Arc::new(Faults::default());
+        let relay = Relay {
+            path,
+            cut: cut.clone(),
+            faults: faults.clone(),
+        };
         let server = self.socket();
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
-                tokio::spawn(join(client, server.clone(), cuts.clone()));
+                if faults.refuse.swap(false, Ordering::Relaxed) {
+                    let _ = cut.send(());
+                    // The others are gone before this one hears of it.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                }
+                tokio::spawn(join(client, server.clone(), cuts.clone(), faults.clone()));
             }
         });
-        Ok(Relay { path, cut })
+        Ok(relay)
     }
 }
 
+/// What goes wrong next, once.
+#[derive(Default)]
+struct Faults {
+    refuse: AtomicBool,
+    garble: AtomicBool,
+}
+
 /// Passes everything between a client and the server, until the next cut.
-async fn join(mut client: UnixStream, server: PathBuf, mut cuts: watch::Receiver<()>) {
+async fn join(
+    client: UnixStream,
+    server: PathBuf,
+    mut cuts: watch::Receiver<()>,
+    faults: Arc<Faults>,
+) {
     cuts.mark_unchanged();
-    if let Ok(mut server) = UnixStream::connect(server).await {
-        tokio::select! {
-            _ = tokio::io::copy_bidirectional(&mut client, &mut server) => {}
-            _ = cuts.changed() => {}
+    let Ok(server) = UnixStream::connect(server).await else {
+        return;
+    };
+    let (mut from_client, to_client) = client.into_split();
+    let (from_server, mut to_server) = server.into_split();
+    tokio::select! {
+        _ = tokio::io::copy(&mut from_client, &mut to_server) => {}
+        _ = answers(from_server, to_client, &faults) => {}
+        _ = cuts.changed() => {}
+    }
+}
+
+/// From the server to the client.
+async fn answers(
+    mut from: OwnedReadHalf,
+    mut to: OwnedWriteHalf,
+    faults: &Faults,
+) -> std::io::Result<()> {
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let count = from.read(&mut buffer).await?;
+        if count == 0 {
+            return Ok(());
         }
+        let bytes = &mut buffer[..count];
+        let mut starts = bytes.windows(SNAPSHOT.len());
+        if let Some(at) = starts.position(|start| start == SNAPSHOT)
+            && faults.garble.swap(false, Ordering::Relaxed)
+        {
+            bytes[at..at + SNAPSHOT.len()].fill(b'?');
+        }
+        to.write_all(bytes).await?;
     }
 }
 
 pub struct Relay {
     pub path: PathBuf,
     cut: watch::Sender<()>,
+    faults: Arc<Faults>,
 }
 
 impl Relay {
     /// Drops every connection. New ones are accepted.
     pub fn cut(&self) {
         let _ = self.cut.send(());
+    }
+
+    /// Drops every connection when the next one is made, and that one too.
+    pub fn cut_at_next(&self) {
+        self.faults.refuse.store(true, Ordering::Relaxed);
+    }
+
+    /// Spoils the next terminal's snapshot.
+    pub fn garble_next(&self) {
+        self.faults.garble.store(true, Ordering::Relaxed);
     }
 }
 

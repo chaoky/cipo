@@ -57,6 +57,7 @@ impl Window {
         teia.set_working(shown.working as i32);
         teia.set_max_working(shown.max_working as i32);
         teia.set_problem(shown.problem.into());
+        teia.set_problems(shown.problems.into());
         teia.set_has_selection(shown.selected.is_some());
         teia.set_selected(shown.selected.unwrap_or_default());
 

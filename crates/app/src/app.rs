@@ -2,19 +2,24 @@ use crate::{
     Config,
     model::Model,
     programs::{self, News},
-    terminal::Pane,
+    terminal::{Pane, Unreadable},
     ui::AppWindow,
     update::{Effect, Message, update},
     view::view,
     window::Window,
 };
 use anyhow::Result;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Timer};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
+    time::Duration,
 };
 use teia_core::{NewNode, Project};
+use term::Event;
+
+/// How long a terminal that can't be read is left alone.
+const RETRY: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// Other threads can only reach the app through the event loop, which passes nothing along.
@@ -47,7 +52,7 @@ impl App {
             post(|app| app.send(Message::News(news)));
         });
         let pane = Pane::new(window.ui.as_weak(), ask, |event| {
-            post(|app| app.pane.event(event));
+            post(|app| app.terminal_event(event));
         });
         let app = Rc::new(Self {
             config,
@@ -74,6 +79,19 @@ impl App {
             Some(Effect::Create(node)) => self.create(node),
             None => {}
         }
+    }
+
+    fn terminal_event(&self, event: Event) {
+        let Some(unreadable) = self.pane.event(event) else {
+            return;
+        };
+        let Unreadable {
+            node,
+            reason,
+            number,
+        } = unreadable;
+        self.send(Message::Unreadable { node, reason });
+        Timer::single_shot(RETRY, move || post(move |app| app.pane.retry(number)));
     }
 
     /// Reads the project's files again.

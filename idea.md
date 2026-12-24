@@ -62,6 +62,7 @@ The template is ready. **Nothing sends yet.**
 - `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other.
 - Edges are stored in the node they go out from, one per line, so git diffs stay small. Their order there is the order in the tree and on the map.
 - **The header is TOML**, between `+++` lines as in Hugo and Zola. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
+- **A mistake in `teia.toml`** stops nothing. teia uses the default settings, or in an open window the last good ones, and the bar says what's wrong.
 - **Why not a graph format:** JSON Canvas needs a position and size for every node, and keeps a note's text in one JSON string, which diffs badly. PG Format fits nodes and edges, but not long markdown text. Both put the whole graph in one file, so parallel edits would collide.
 
 **Why terminals don't sleep.** Measured on rex 1.0.1, an idle shell costs about 3 MB with the current fish setup, including Rex's share, and almost no CPU. A Claude Code session costs about 180 MB. Rex keeps the shell running when nobody is viewing it, so teia only has to disconnect its view.
@@ -209,6 +210,8 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - Clicking a card selects it, and clicking it again opens Focus. Clicking empty map deselects; panning doesn't. With nothing selected, the edges table and Focus are greyed out.
 - **Focus holds only content.** No banners, buttons or separate input box. The user types straight into the terminal, including answers to Claude's prompts.
 - **One bar** for both views: the title, the `…` menu, a pill that fills up as agents work (`4/9`, and yellow past the limit, as in `11/9`), a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
+- **Problems** show in the bar as one line, worst first, such as Rex not running or a node that didn't start. Clicking it, or Enter on it, opens all of them in full. A problem with a node stays until that node opens or is deleted.
+- **In a narrow window** the bar has two rows, with the title and problems in the second, and the counter shows only its number.
 
 ### Edges table
 

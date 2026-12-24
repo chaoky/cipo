@@ -159,6 +159,34 @@ fn a_shell_in_the_window() {
             shows("back-2").await;
 
             until(&app, "shown again", || teia.get_screen().row_count() > 0).await;
+
+            // The connection drops while the terminal opens.
+            app.send(Message::Deselect);
+            relay.cut_at_next();
+            app.send(Message::Open("dev".into()));
+            until(&app, "the loss is noticed", || {
+                !teia.get_problem().is_empty()
+            })
+            .await;
+            until(&app, "opened after all", || {
+                teia.get_problem().is_empty() && teia.get_screen().row_count() > 0
+            })
+            .await;
+
+            // Rex sends something that isn't a terminal, once.
+            app.send(Message::Deselect);
+            relay.garble_next();
+            app.send(Message::Open("dev".into()));
+            until(&app, "the user is told", || {
+                teia.get_problem().starts_with("Dev can't be shown")
+            })
+            .await;
+            assert_eq!(teia.get_screen().row_count(), 0);
+            until(&app, "a new stream", || {
+                teia.get_problem().is_empty() && teia.get_screen().row_count() > 0
+            })
+            .await;
+
             type_text(&app, "exit\n");
             until(&app, "Off", || status().starts_with("Off")).await;
             type_text(&app, "\n");

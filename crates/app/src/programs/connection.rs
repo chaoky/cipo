@@ -16,6 +16,9 @@ pub enum News {
     Offline(String),
     /// Every node that has a program.
     Doing(BTreeMap<String, Doing>),
+    /// A node's terminal is on the screen.
+    Opened(String),
+    /// It isn't, although there is a connection.
     Failed {
         node: String,
         reason: String,
@@ -140,8 +143,9 @@ async fn obey(
         Ask::View(new) => {
             // The old stream ends first, so that its output can't follow the new snapshot.
             *stream = None;
-            *stream = programs.show(&new).await?;
-            *view = Some(new);
+            // Kept before it's shown, so that it's shown again if the connection drops meanwhile.
+            let new = view.insert(new);
+            *stream = programs.show(new).await?;
         }
         Ask::Leave => (*stream, *view) = (None, None),
         Ask::Resize(size) => {

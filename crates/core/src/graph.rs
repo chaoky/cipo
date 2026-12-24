@@ -189,6 +189,7 @@ pub mod tests {
         Project {
             folder: PathBuf::new(),
             settings: Settings::default(),
+            settings_problem: None,
             nodes: nodes.iter().map(node).collect(),
         }
     }

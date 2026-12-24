@@ -15,6 +15,7 @@ import { Bar } from "bar.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
 import { Menu, MenuItem } from "menu.slint";
+import { Problems } from "problems.slint";
 import { Sidebar } from "sidebar.slint";
 
 export {
@@ -29,7 +30,7 @@ export {
     Theme,
     TreeRow,
 }
-enum Open { nothing, new-node, edge-kinds }
+enum Open { nothing, new-node, edge-kinds, problems }
 
 export component AppWindow inherits Window {
     in property <string> name: "teia";
@@ -60,6 +61,7 @@ export component AppWindow inherits Window {
         return clipboard.text;
     }
 
+    private property <length> sidebar-width: 264px;
     private property <Open> menu: Open.nothing;
     // The node whose edge will lead to the new one.
     private property <string> menu-from;
@@ -71,6 +73,18 @@ export component AppWindow inherits Window {
         root.menu-y = y;
         root.menu = menu;
         shortcuts.focus();
+    }
+
+    function close-menu() {
+        root.menu = Open.nothing;
+        shortcuts.focus();
+    }
+
+    private property <bool> solved: Teia.problem == "";
+    changed solved => {
+        if (root.solved && root.menu == Open.problems) {
+            root.close-menu();
+        }
     }
 
     // The shortcuts only work while something here has the keyboard. A terminal takes it when it
@@ -100,7 +114,7 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (root.menu != Open.nothing && event.text == Key.Escape) {
-                root.menu = Open.nothing;
+                root.close-menu();
                 return accept;
             }
             return reject;
@@ -108,7 +122,7 @@ export component AppWindow inherits Window {
 
         HorizontalLayout {
             if Teia.sidebar: Sidebar {
-                width: 264px;
+                width: root.sidebar-width;
                 add(from, x, y) => {
                     root.menu-from = from;
                     root.open(Open.new-node, x, y);
@@ -121,7 +135,12 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 horizontal-stretch: 1;
 
-                Bar { }
+                bar := Bar {
+                    narrow: root.width - (Teia.sidebar ? root.sidebar-width : 0px) < 480px;
+                    show-problems => {
+                        root.menu = Open.problems;
+                    }
+                }
 
                 Rectangle {
                     vertical-stretch: 1;
@@ -153,6 +172,13 @@ export component AppWindow inherits Window {
                     root.menu = Open.nothing;
                     Teia.create(item.kind, root.menu-from);
                 }
+            }
+        }
+
+        if root.menu == Open.problems: Problems {
+            top: bar.height + 4px;
+            dismissed => {
+                root.close-menu();
             }
         }
 

@@ -1,0 +1,42 @@
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Teia } from "types.slint";
+
+// Every problem in full, under the bar. The text can be scrolled and copied. A click anywhere else
+// dismisses it.
+export component Problems inherits TouchArea {
+    in property <length> top;
+    callback dismissed();
+
+    clicked => {
+        root.dismissed();
+    }
+
+    Rectangle {
+        x: root.width - self.width - 8px;
+        y: root.top;
+        width: min(560px, root.width - 16px);
+        height: min(240px, root.height - self.y - 8px);
+        background: Theme.side;
+        border-radius: 12px;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        text := TextEdit {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            text: Teia.problems;
+            read-only: true;
+            wrap: word-wrap;
+            font-size: 14px;
+            font-family: Theme.mono;
+            accessible-label: "Problems";
+            init => {
+                self.focus();
+            }
+        }
+    }
+}

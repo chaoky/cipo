@@ -76,13 +76,14 @@ impl<'a> Programs<'a> {
     /// Connects a node's terminal to a screen, starting its program if there is none.
     async fn show(&mut self, view: &View) -> Result<Option<Stream>> {
         let shown = self.try_show(view).await;
-        if let Err(error) = &shown
-            && !self.client.is_closed()
-        {
-            (self.news)(News::Failed {
-                node: view.node.id.clone(),
+        let node = view.node.id.clone();
+        match &shown {
+            Ok(_) => (self.news)(News::Opened(node)),
+            Err(_) if self.client.is_closed() => {}
+            Err(error) => (self.news)(News::Failed {
+                node,
                 reason: format!("{error:#}"),
-            });
+            }),
         }
         self.unless_lost(shown)
     }

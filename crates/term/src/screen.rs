@@ -32,7 +32,12 @@ pub enum Event {
     },
     Frame(Frame),
     Copied(String),
-    /// The stream can't be read any more. Start a new one.
+    /// This stream can't be read any more. Start a new one.
+    Unreadable {
+        view: u64,
+        reason: String,
+    },
+    /// The thread can't go on, and nothing will be shown again.
     Broken(String),
 }
 
@@ -66,12 +71,12 @@ impl Screen {
         let (commands, receiver) = channel();
         thread::Builder::new()
             .name("terminal".into())
-            .spawn(move || {
-                let result = Worker::new(&family, size, receiver, &events).and_then(Worker::run);
-                if let Err(error) = result {
-                    events(Event::Broken(format!("{error:#}")));
-                }
-            })
+            .spawn(
+                move || match Worker::new(&family, size, receiver, &events) {
+                    Ok(worker) => worker.run(),
+                    Err(error) => events(Event::Broken(format!("{error:#}"))),
+                },
+            )
             .expect("the system has no room for another thread");
         Self { commands }
     }

@@ -1,6 +1,9 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
-use crate::{model::Model, programs::News};
+use crate::{
+    model::{Model, Unopened},
+    programs::News,
+};
 use teia_core::{Collapsed, Graph, Kind, NewNode, Project, Source};
 
 pub enum Message {
@@ -27,6 +30,11 @@ pub enum Message {
     /// A node's ID, with the project it's in now.
     Created(Result<(String, Project), String>),
     News(News),
+    /// What Rex sends for a node's terminal can't be shown.
+    Unreadable {
+        node: String,
+        reason: String,
+    },
 }
 
 /// What's left to do outside the model.
@@ -68,10 +76,12 @@ pub fn update(model: &mut Model, message: Message) -> Option<Effect> {
         Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
         Message::Created(Ok((id, project))) => {
             use_project(model, project);
+            model.problems.not_created = None;
             return select(model, &id);
         }
-        Message::Created(Err(reason)) => model.problems.failed = Some(reason),
+        Message::Created(Err(reason)) => model.problems.not_created = Some(reason),
         Message::News(news) => take_in(model, news),
+        Message::Unreadable { node, reason } => unopened(model, node, "can't be shown", &reason),
     }
     None
 }
@@ -135,9 +145,18 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
     }
 }
 
-fn use_project(model: &mut Model, project: Project) {
+fn use_project(model: &mut Model, mut project: Project) {
+    let problems = &mut model.problems;
+    problems.settings = project.settings_problem.clone();
+    if problems.settings.is_some() {
+        project.settings = model.project.settings.clone();
+    }
+    if problems.files.take().is_some() {
+        // Nothing could be created because of those files.
+        problems.not_created = None;
+    }
+    problems.unopened.retain(|u| project.get(&u.node).is_some());
     model.project = project;
-    model.problems.files = None;
     if model.selected().is_none() {
         deselect(model);
     }
@@ -147,15 +166,25 @@ fn take_in(model: &mut Model, news: News) {
     match news {
         News::Online => model.problems.offline = None,
         News::Offline(reason) => model.problems.offline = Some(reason),
-        News::Doing(programs) => {
-            model.programs = programs;
-            model.problems.failed = None;
-        }
-        News::Failed { node, reason } => {
-            let title = model.project.get(&node).map_or(&node, |n| &n.title);
-            model.problems.failed = Some(format!("{title} didn't start: {reason}"));
-        }
+        News::Doing(programs) => model.programs = programs,
+        News::Opened(node) => opened(model, &node),
+        News::Failed { node, reason } => unopened(model, node, "didn't start", &reason),
     }
+}
+
+/// Stays until the node opens after all, or is gone.
+fn unopened(model: &mut Model, node: String, what: &str, reason: &str) {
+    opened(model, &node);
+    let title = model.project.get(&node).map_or(&node, |n| &n.title);
+    let problem = format!("{title} {what}: {reason}");
+    model
+        .problems
+        .unopened
+        .insert(0, Unopened { node, problem });
+}
+
+fn opened(model: &mut Model, node: &str) {
+    model.problems.unopened.retain(|u| u.node != node);
 }
 
 #[cfg(test)]
@@ -237,13 +266,58 @@ pub mod tests {
     }
 
     #[test]
+    fn a_node_that_did_not_open_is_reported_until_it_does() {
+        let mut model = sample();
+        let fail = |model: &mut Model, node: &str, reason: &str| {
+            let (node, reason) = (node.into(), reason.into());
+            update(model, Message::News(News::Failed { node, reason }));
+        };
+        fail(&mut model, "dev", "no folder");
+        fail(&mut model, "card", "no shell");
+        fail(&mut model, "dev", "no room");
+        ask(&mut model, &["mail", "card"]);
+        let [dev, card] = model.problems.all()[..] else {
+            panic!("one for each node");
+        };
+        assert!(dev.ends_with("didn't start: no room"), "{dev}");
+        assert!(card.ends_with("didn't start: no shell"), "{card}");
+
+        update(&mut model, Message::News(News::Opened("dev".into())));
+        assert_eq!(model.problems.all().len(), 1);
+        let mut project = model.project.clone();
+        project.nodes.retain(|n| n.id != "card");
+        update(&mut model, Message::Loaded(Ok(project)));
+        assert!(model.problems.all().is_empty());
+    }
+
+    #[test]
+    fn a_node_that_was_not_created_is_reported_until_that_works() {
+        let mut model = sample();
+        let project = model.project.clone();
+        let fail = || Message::Created(Err("the disk is full".into()));
+        update(&mut model, fail());
+        update(&mut model, Message::Loaded(Ok(project.clone())));
+        ask(&mut model, &["dev"]);
+        assert_eq!(model.problems.all(), ["the disk is full"]);
+        let created = ("dev".into(), project.clone());
+        update(&mut model, Message::Created(Ok(created)));
+        assert!(model.problems.all().is_empty());
+
+        // The files were the reason, so mending them is enough.
+        update(&mut model, Message::Loaded(Err("pay.md".into())));
+        update(&mut model, fail());
+        update(&mut model, Message::Loaded(Ok(project)));
+        assert!(model.problems.all().is_empty());
+    }
+
+    #[test]
     fn nobody_needs_the_user_while_rex_is_away() {
         let mut model = sample();
         ask(&mut model, &["dev"]);
         let away = News::Offline("Rex isn't running".into());
         update(&mut model, Message::News(away));
         assert!(update(&mut model, Message::NextNeeding).is_none());
-        assert_eq!(model.problems.worst(), Some("Rex isn't running"));
+        assert_eq!(model.problems.all(), ["Rex isn't running"]);
         update(&mut model, Message::News(News::Online));
         assert!(update(&mut model, Message::NextNeeding).is_some());
     }

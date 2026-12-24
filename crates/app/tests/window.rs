@@ -52,6 +52,30 @@ fn keys(window: &AppWindow, keys: &[char]) {
     mock_elapsed_time(Duration::from_millis(16));
 }
 
+/// The places in the bar, from left to right.
+fn in_the_bar(window: &AppWindow) -> Vec<(f32, f32)> {
+    let labels = [
+        "Working agents",
+        "Problem",
+        "12 need you",
+        "Hide tree",
+        "Show tree",
+        "Focus on this node",
+    ];
+    let mut places: Vec<_> = labels
+        .iter()
+        .filter_map(|label| ElementHandle::find_by_accessible_label(window, label).next())
+        .map(|e| {
+            (
+                e.absolute_position().x,
+                e.absolute_position().x + e.size().width,
+            )
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    places
+}
+
 fn titles(app: &App) -> Vec<String> {
     let rows = app.window().global::<Teia>().get_rows();
     rows.iter().map(|r| r.node.title.into()).collect()
@@ -79,6 +103,79 @@ fn the_pill_fills_up_to_the_limit_and_goes_past_it() {
     app.reload();
     assert!(teia.get_problem().contains("teia.toml"));
     assert_eq!(pill(), "0/3", "the last good limit stays");
+}
+
+#[test]
+fn a_mistake_in_the_settings_does_not_keep_the_window_closed() {
+    let (folder, app) = open();
+    let settings = folder.path().join(".teia/teia.toml");
+    fs::write(&settings, "max_working = 3").unwrap();
+    let mut config = Config::new(folder.path().into()).unwrap();
+    config.socket = folder.path().join("no-rex.sock");
+    drop(app);
+    let app = App::new(config).unwrap();
+    let teia = app.window().global::<Teia>();
+    assert_eq!((titles(&app).len(), teia.get_max_working()), (22, 9));
+    assert!(teia.get_problem().contains("teia.toml: "));
+    assert!(!teia.get_problem().contains('\n'));
+    assert!(teia.get_problems().contains("unknown field `max_working`"));
+    fs::write(&settings, "max_working_agents = 3").unwrap();
+    app.reload();
+    assert_eq!((teia.get_problem(), teia.get_max_working()), ("".into(), 3));
+}
+
+#[test]
+fn a_problem_can_be_read_in_full_with_the_keyboard() {
+    let (folder, app) = open();
+    let (window, teia) = (app.window(), app.window().global::<Teia>());
+    let shown = || {
+        mock_elapsed_time(Duration::from_millis(16));
+        let mut found = ElementHandle::find_by_accessible_label(window, "Problems");
+        found.next().and_then(|text| text.accessible_value())
+    };
+    let settings = folder.path().join(".teia/teia.toml");
+    fs::write(&settings, "max_working = 3").unwrap();
+    app.reload();
+    assert_eq!(shown(), None);
+    press(window, "Problem");
+    assert_eq!(shown(), Some(teia.get_problems()));
+    keys(window, &[Key::Escape.into()]);
+    assert_eq!(shown(), None);
+
+    // Without the tree, it's the first thing that Tab reaches.
+    teia.set_sidebar(false);
+    keys(window, &[Key::Tab.into()]);
+    keys(window, &[Key::Return.into()]);
+    assert_eq!(shown(), Some(teia.get_problems()));
+    fs::remove_file(&settings).unwrap();
+    app.reload();
+    assert_eq!(shown(), None, "there's nothing left to read");
+}
+
+#[test]
+fn everything_in_the_bar_fits_the_smallest_window() {
+    let (folder, app) = open();
+    let (window, teia) = (app.window(), app.window().global::<Teia>());
+    fs::write(folder.path().join(".teia/teia.toml"), "max_working = 3").unwrap();
+    app.reload();
+    app.send(Message::Select("card".into()));
+    teia.set_needing(12);
+    for (width, sidebar) in [(560., true), (560., false), (800., true), (1280., true)] {
+        teia.set_sidebar(sidebar);
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(width, 320.));
+        mock_elapsed_time(Duration::from_millis(16));
+        let places = in_the_bar(window);
+        assert_eq!(places.len(), 5, "{places:?}");
+        let left = if sidebar { 264. } else { 0. };
+        assert!(places[0].0 >= left, "{width}: {places:?}");
+        assert!(places.iter().all(|p| p.1 <= width), "{width}: {places:?}");
+        assert!(
+            places.iter().all(|p| p.1 - p.0 > 30.),
+            "{width}: {places:?}"
+        );
+    }
 }
 
 #[test]

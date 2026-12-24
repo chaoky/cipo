@@ -25,7 +25,9 @@ pub struct Shown {
     /// How many agents work, and how many the user wants at most.
     pub working: usize,
     pub max_working: usize,
+    /// The first line of the worst one, and all of them in full.
     pub problem: String,
+    pub problems: String,
     pub selected: Option<NodeInfo>,
     /// What's open at full size, if anything is.
     pub focus: Option<Focus>,
@@ -51,6 +53,7 @@ pub enum Focus {
 pub fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
     let graph = model.graph();
+    let problems = model.problems.all();
     Shown {
         kinds: kinds(model),
         followed: edge_kind(&model.followed),
@@ -67,12 +70,22 @@ pub fn view(model: &Model) -> Shown {
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
-        problem: model.problems.worst().unwrap_or_default().into(),
+        problem: summary(&problems),
+        problems: problems.join("\n\n"),
         selected: model.selected().map(|node| info(model, &graph, node)),
         focus: model
             .selected()
             .filter(|_| model.focus)
             .map(|node| focus(model, node)),
+    }
+}
+
+/// One line, for the bar.
+fn summary(problems: &[&str]) -> String {
+    let worst = problems.first().and_then(|worst| worst.lines().next());
+    match (worst, problems.len()) {
+        (Some(worst), 2..) => format!("{} problems: {worst}", problems.len()),
+        (worst, _) => worst.unwrap_or_default().into(),
     }
 }
 
@@ -246,6 +259,19 @@ mod tests {
         assert_eq!(closed.needing, 3);
         assert_eq!(row(&closed, "pay").attention, "2 need you");
         assert_eq!(row(&closed, "dev").attention, "Needs you");
+    }
+
+    #[test]
+    fn the_bar_has_one_line_for_every_problem() {
+        assert_eq!(summary(&[]), "");
+        assert_eq!(
+            summary(&["teia.toml: line 1\n  | max = 3"]),
+            "teia.toml: line 1"
+        );
+        assert_eq!(
+            summary(&["Rex is away", "pay.md"]),
+            "2 problems: Rex is away"
+        );
     }
 
     #[test]

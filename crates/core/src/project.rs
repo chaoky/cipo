@@ -19,6 +19,8 @@ pub const DEFAULT_EDGE: &str = "branches";
 pub struct Project {
     pub folder: PathBuf,
     pub settings: Settings,
+    /// Why the settings are the defaults, when their file can't be used.
+    pub settings_problem: Option<String>,
     /// By title.
     pub nodes: Vec<Node>,
 }
@@ -55,10 +57,14 @@ impl Project {
             .map(|path| read(path))
             .collect::<Result<Vec<_>>>()?;
         nodes.sort_by_cached_key(|node| (node.title.clone(), node.id.clone()));
-        let settings = Settings::load(&folder)?;
+        let (settings, settings_problem) = match Settings::load(&folder) {
+            Ok(settings) => (settings, None),
+            Err(error) => (Settings::default(), Some(format!("{error:#}"))),
+        };
         let project = Self {
             folder,
             settings,
+            settings_problem,
             nodes,
         };
         project.check()?;
@@ -286,6 +292,18 @@ mod tests {
             fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
         }
         folder
+    }
+
+    #[test]
+    fn a_mistake_in_the_settings_leaves_the_nodes_usable() {
+        let folder = sample(&[("a", "")]);
+        fs::write(folder.path().join(".teia/teia.toml"), "max = 3").unwrap();
+        Project::create(folder.path(), new("b", None)).unwrap();
+        let project = Project::load(folder.path()).unwrap();
+        assert_eq!(project.nodes.len(), 2);
+        assert_eq!(project.settings, Settings::default());
+        let problem = project.settings_problem.unwrap();
+        assert!(problem.contains("teia.toml: "), "{problem}");
     }
 
     fn new(title: &str, from: Option<(&str, &str)>) -> NewNode {

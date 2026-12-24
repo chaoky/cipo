@@ -7,7 +7,7 @@ use crate::{
     selection::{Selector, selected_text},
     stream::{Marker, Splitter, Step},
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use ghostty_vt::{
     Terminal, screen::Screen as ActiveScreen, snapshot::Decoder, terminal::ScrollViewport,
 };
@@ -25,7 +25,7 @@ pub struct Worker<'a> {
     queue: Rc<RefCell<Queue>>,
     events: &'a dyn Fn(Event),
     renderer: Renderer,
-    /// `None` until the first snapshot.
+    /// `None` until the first snapshot, and after a stream that can't be read.
     terminal: Option<Terminal>,
     splitter: Splitter,
     selector: Selector,
@@ -53,20 +53,23 @@ impl<'a> Worker<'a> {
     }
 
     /// Until there is nobody left to give commands.
-    pub fn run(mut self) -> Result<()> {
+    pub fn run(mut self) {
         let mut dirty = false;
         let mut last = Instant::now() - FRAME;
         loop {
             let wait = dirty.then(|| FRAME.saturating_sub(last.elapsed()));
             let next = self.queue.borrow_mut().next(wait);
             match next {
-                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
-                Ok(command) => dirty |= self.apply(command)?,
+                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(command) => match self.apply(command) {
+                    Ok(changed) => dirty |= changed,
+                    Err(error) => self.give_up(&error),
+                },
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if dirty && last.elapsed() >= FRAME {
-                if let Some(terminal) = &self.terminal {
-                    send_frame(self.view, &mut self.renderer, terminal, self.events)?;
+                if let Err(error) = self.draw() {
+                    self.give_up(&error);
                 }
                 last = Instant::now();
                 dirty = false;
@@ -74,10 +77,28 @@ impl<'a> Worker<'a> {
         }
     }
 
+    fn draw(&mut self) -> Result<()> {
+        match &self.terminal {
+            Some(terminal) => send_frame(self.view, &mut self.renderer, terminal, self.events),
+            None => Ok(()),
+        }
+    }
+
+    /// Leaves out the rest of this stream, and waits for a new one.
+    fn give_up(&mut self, error: &Error) {
+        self.terminal = None;
+        self.queue.borrow_mut().bytes.clear();
+        (self.events)(Event::Unreadable {
+            view: self.view,
+            reason: format!("{error:#}"),
+        });
+    }
+
     /// Returns whether the screen may have changed.
     fn apply(&mut self, command: Command) -> Result<bool> {
         match command {
             Command::Start { view, nonce } => return self.start(view, nonce),
+            Command::Data(_) if self.terminal.is_none() => return Ok(false),
             Command::Data(bytes) => {
                 self.queue.borrow_mut().bytes.extend(bytes);
                 self.take_output()?;

@@ -26,7 +26,7 @@ impl Settings {
         match fs::read_to_string(&path) {
             Ok(text) => Self::parse(&text).with_context(|| path.display().to_string()),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.into()),
+            Err(e) => Err(e).with_context(|| path.display().to_string()),
         }
     }
 
@@ -52,5 +52,13 @@ mod tests {
         for wrong in ["max_working_agents = 0", "max_agents = 3"] {
             assert!(Settings::parse(wrong).is_err());
         }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_named() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir_all(folder.path().join(".teia/teia.toml")).unwrap();
+        let error = Settings::load(folder.path()).unwrap_err();
+        assert!(format!("{error:#}").contains("teia.toml: "), "{error:#}");
     }
 }

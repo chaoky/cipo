@@ -95,6 +95,31 @@ fn a_new_stream_replaces_the_old_one() {
 }
 
 #[test]
+fn a_stream_that_cannot_be_read_ends_alone() {
+    let (screen, events) = screen();
+    let unreadable = || loop {
+        if let Event::Unreadable { view, .. } = next(&events) {
+            return view;
+        }
+    };
+    screen.start(1, NONCE);
+    screen.data(b"this isn't a snapshot, and never will be".repeat(9));
+    assert_eq!(unreadable(), 1);
+
+    screen.start(2, NONCE);
+    let mut bytes = snapshot("x");
+    bytes.extend(format!("\x1b_rex1;{NONCE};nonsense\x1b\\").bytes());
+    screen.data(bytes);
+    assert_eq!(unreadable(), 2);
+
+    // What still arrives of the old stream says nothing more.
+    screen.data(b"late".to_vec());
+    screen.start(3, NONCE);
+    screen.data(snapshot("new"));
+    assert_eq!(frame(&events, |_| true).view, 3);
+}
+
+#[test]
 fn markers_resize_the_screen() {
     let (screen, events) = screen();
     screen.start(1, NONCE);

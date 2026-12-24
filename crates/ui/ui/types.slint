@@ -76,9 +76,10 @@ export global Teia {
     in property <int> needing;
     // Agents at work, and how many the user wants at most. There can be more.
     in property <int> working;
-    in property <int> max-working: 9;
-    // Something the user should know, such as Rex not running.
+    in property <int> max-working;
+    // Something the user should know, such as Rex not running: one line, and everything in full.
     in property <string> problem;
+    in property <string> problems;
     in-out property <bool> sidebar: true;
 
     callback select(id: string);

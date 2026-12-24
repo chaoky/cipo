@@ -3,13 +3,20 @@ import { Teia } from "types.slint";
 import { IconButton, KindIcon, Press } from "parts.slint";
 import { Meter } from "meter.slint";
 
+// One row, or two where there's no room for that: the controls, and below them the title.
 export component Bar inherits Rectangle {
-    height: 56px;
+    in property <bool> narrow;
+    callback show-problems();
+
+    height: root.narrow ? 100px : 56px;
+    min-width: 0;
     background: Theme.side;
 
     HorizontalLayout {
-        padding: 8px;
-        padding-left: 14px;
+        x: 14px;
+        y: root.narrow ? 52px : 8px;
+        width: (root.narrow ? root.width - 8px : controls.x - 8px) - self.x;
+        height: 40px;
         spacing: 8px;
 
         if Teia.has-selection: KindIcon {
@@ -21,6 +28,7 @@ export component Bar inherits Rectangle {
         title := Text {
             text: Teia.has-selection ? Teia.selected.title : "";
             horizontal-stretch: 1;
+            min-width: 0;
             vertical-alignment: center;
             overflow: elide;
             font-size: 17px;
@@ -30,17 +38,35 @@ export component Bar inherits Rectangle {
             accessible-label: self.text;
         }
 
-        if Teia.problem != "": Text {
-            text: Teia.problem;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            overflow: elide;
-            max-width: 420px;
-            font-size: 14px;
-            color: Theme.yellow;
-            accessible-role: text;
-            accessible-label: self.text;
+        if Teia.problem != "": Press {
+            label: "Problem";
+            more: Teia.problems;
+            min-width: 0;
+            preferred-width: self.max-width;
+            max-width: min(420px, problem.preferred-width + 20px);
+            border-radius: 20px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.show-problems();
+            }
+
+            problem := Text {
+                x: 10px;
+                width: parent.width - 20px;
+                text: Teia.problem;
+                overflow: elide;
+                font-size: 14px;
+                color: Theme.yellow;
+            }
         }
+    }
+
+    controls := HorizontalLayout {
+        x: root.width - self.width - 8px;
+        y: 8px;
+        width: self.preferred-width;
+        height: 40px;
+        spacing: 8px;
 
         VerticalLayout {
             alignment: center;
@@ -62,7 +88,7 @@ export component Bar inherits Rectangle {
             }
 
             count := Text {
-                text: parent.words;
+                text: root.narrow ? Teia.needing : parent.words;
                 font-size: 15px;
                 font-weight: 700;
                 color: Theme.yellow;
