@@ -5,7 +5,7 @@ use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Input, Size, Stream, Theme};
 use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use teia_core::{Node, Refusal, Terminal};
+use teia_core::{Command, Node, Refusal, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
 
@@ -23,7 +23,12 @@ pub enum News {
         node: String,
         reason: String,
     },
-    /// A deleted node's terminal couldn't be closed, for this reason.
+    /// What the programs are doing that this command is about.
+    Looked {
+        command: Command,
+        programs: teia_core::Programs,
+    },
+    /// The terminal of a deleted or archived node couldn't be closed, for this reason.
     StillOpen(String),
     /// What the user asked for wasn't done, for this reason.
     Refused(String),
@@ -38,12 +43,18 @@ pub enum Ask {
     Resize(Size),
     /// For the terminal that's showing.
     Input(Input),
-    /// Ends the program of a node that was deleted, unless the node is back.
+    /// Ends the program of a node that was deleted or archived, unless the node is back.
     Close(Terminal),
     /// Starts the program of the node with this ID, without showing it.
     Start(String),
     /// Ends it.
     Sleep(String),
+    /// Finds out what the programs of these nodes are doing. The answer is `News::Looked`, with the command that
+    /// needs it.
+    LookFirst {
+        command: Command,
+        nodes: Vec<String>,
+    },
     /// Asks its agent to write a recap.
     Recap(String),
     /// `running.toml` has changed.
@@ -116,7 +127,7 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(Ne
                 Ask::Close(_) => {}
                 // Connecting looks at everything.
                 Ask::LookAtNew => {}
-                Ask::Start(_) | Ask::Sleep(_) | Ask::Recap(_) => {
+                Ask::Start(_) | Ask::Sleep(_) | Ask::Recap(_) | Ask::LookFirst { .. } => {
                     news(News::Refused(format!("{}.", Refusal::NoRex)));
                 }
             },
@@ -199,6 +210,7 @@ async fn obey(
         Ask::Close(terminal) => programs.close(&terminal).await?,
         Ask::Start(node) => programs.start_unseen(&node).await?,
         Ask::Sleep(node) => programs.sleep(&node).await?,
+        Ask::LookFirst { command, nodes } => programs.look_first(command, &nodes).await?,
         Ask::Recap(node) => programs.recap(&node).await?,
         Ask::LookAtNew => programs.look_at_new().await?,
     }

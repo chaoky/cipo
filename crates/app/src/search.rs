@@ -13,10 +13,12 @@ use teia_core::{Collapsed, Graph, Node, Project, Query, SearchText};
 pub struct Search {
     pub text: String,
     query: Query,
-    /// The nodes to look in, by ID. Archived ones will be looked in the same way, for a row that leads to them.
-    texts: Vec<(String, SearchText)>,
-    /// The IDs of the nodes with every word. Empty while only spaces are typed.
+    /// The nodes to look in, archived or not.
+    texts: Vec<Text>,
+    /// The IDs of the nodes with every word that belong to the open tree. Empty while only spaces are typed.
     matches: HashSet<String>,
+    /// How many others the archive has.
+    in_archive: usize,
     /// These were collapsed, and are again after the search.
     opened: Collapsed,
     /// The user has collapsed these again. What they type next can still open them.
@@ -30,6 +32,12 @@ pub struct Search {
     has_gone: bool,
     /// Whether that one has to stay in sight. Not once the user collapses what it's in.
     keeps_selected: bool,
+}
+
+struct Text {
+    node: String,
+    is_archived: bool,
+    text: SearchText,
 }
 
 pub fn typed(model: &mut Model, text: String) -> Vec<Effect> {
@@ -62,6 +70,18 @@ pub fn follow(model: &mut Model) {
     again(model);
 }
 
+/// The tree shows the archive now, or the other nodes again.
+pub fn swapped(model: &mut Model) -> Vec<Effect> {
+    let Some(search) = &mut model.search else {
+        return vec![];
+    };
+    // Where the tree was before the search is in the other one.
+    search.has_gone = true;
+    search.kept_closed.clear();
+    again(model);
+    show_first(model)
+}
+
 /// The nodes have changed.
 pub fn reload(model: &mut Model) {
     if let Some(search) = &mut model.search {
@@ -75,12 +95,12 @@ fn again(model: &mut Model) {
     let Some(mut search) = model.search.take() else {
         return;
     };
-    search.matches = search.find();
+    search.find(model.archive);
     let closed = mem::take(&mut model.collapsed).into_iter();
     let closed = closed.chain(mem::take(&mut search.opened));
-    let graph = Graph::new(&model.project, &model.followed);
+    let graph = model.tree();
     let (opened, collapsed) = closed.partition(|id| {
-        let node = model.project.get(id);
+        let node = model.project.node(id);
         node.is_some_and(|node| search.opens(model, &graph, node))
     });
     search.opened = opened;
@@ -88,16 +108,18 @@ fn again(model: &mut Model) {
     model.search = Some(search);
 }
 
-fn texts(project: &Project) -> Vec<(String, SearchText)> {
-    let nodes = project.nodes.iter();
-    nodes
-        .map(|node| (node.id.clone(), SearchText::of(node)))
-        .collect()
+fn texts(project: &Project) -> Vec<Text> {
+    let text = |node: &Node| Text {
+        node: node.id.clone(),
+        is_archived: project.archived(&node.id).is_some(),
+        text: SearchText::of(node),
+    };
+    project.all().map(text).collect()
 }
 
 /// Like Enter would, but without selecting it.
 fn show_first(model: &mut Model) -> Vec<Effect> {
-    let first = next(model, false, |node| is_match(model, node));
+    let first = next(model, &model.tree(), false, |node| is_match(model, node));
     if let Some(search) = &mut model.search {
         search.shown = first.clone();
     }
@@ -108,7 +130,7 @@ fn show_first(model: &mut Model) -> Vec<Effect> {
 pub fn next_match(model: &mut Model, back: bool) -> Vec<Effect> {
     let shown = model.search.as_ref().and_then(Search::shown);
     let shown = shown.filter(|_| !back).map(Into::into);
-    let found = shown.or_else(|| next(model, back, |node| is_match(model, node)));
+    let found = shown.or_else(|| next(model, &model.tree(), back, |node| is_match(model, node)));
     let Some(id) = found else { return vec![] };
     model.focus = false;
     let mut effects = select(model, &id);
@@ -134,8 +156,13 @@ pub fn clear(model: &mut Model) -> Vec<Effect> {
 }
 
 /// In the order of the tree, from the selected node on and round again.
-pub fn next(model: &Model, back: bool, test: impl Fn(&Node) -> bool) -> Option<String> {
-    let mut nodes = model.graph().in_order();
+pub fn next(
+    model: &Model,
+    graph: &Graph,
+    back: bool,
+    test: impl Fn(&Node) -> bool,
+) -> Option<String> {
+    let mut nodes = graph.in_order();
     if back {
         nodes.reverse();
     }
@@ -182,7 +209,7 @@ pub fn toggled(model: &mut Model, id: &str) {
 }
 
 fn hides_selected(model: &Model) -> bool {
-    let graph = model.graph();
+    let graph = model.tree();
     let selected = model.selected.as_deref();
     selected.is_some_and(|id| {
         graph.way_to(id, &model.collapsed).is_none()
@@ -198,10 +225,14 @@ impl Search {
         }
     }
 
-    fn find(&self) -> HashSet<String> {
+    fn find(&mut self, in_archive: bool) {
         let texts = self.texts.iter().filter(|_| self.is_on());
-        let found = texts.filter(|(_, text)| self.query.matches(text));
-        found.map(|(id, _)| id.clone()).collect()
+        let found = texts.filter(|text| self.query.matches(&text.text));
+        let (own, others): (Vec<_>, Vec<_>) =
+            found.partition(|text| text.is_archived == in_archive);
+        let own = own.into_iter().map(|text| text.node.clone()).collect();
+        let others = if in_archive { 0 } else { others.len() };
+        (self.matches, self.in_archive) = (own, others);
     }
 
     fn is_on(&self) -> bool {
@@ -209,7 +240,12 @@ impl Search {
     }
 
     pub fn finds_nothing(&self) -> bool {
-        self.is_on() && self.matches.is_empty()
+        self.is_on() && self.matches.is_empty() && self.in_archive == 0
+    }
+
+    /// How many matches only the archive has, while it isn't open.
+    pub fn in_archive(&self) -> usize {
+        self.in_archive
     }
 
     fn shown(&self) -> Option<&str> {

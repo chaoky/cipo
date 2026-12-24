@@ -152,7 +152,7 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 - `available(node)` lists the commands that are valid now. Menus and MCP replies are built from it.
 - `apply(command, actor)` checks again, then returns the new state and the effects to run, or a refusal with a reason. It records who did it.
 - What Rex reports comes in as events. They always win, because they have already happened.
-- **Destructive** is whatever takes something away or replaces it: deleting, removing an edge, changing a kind of edge, moving and archiving, and Claude's edits of a node. Each of them shows a toast with Undo, whoever did it. Adding something isn't destructive, nor is what the user types or ticks. Moving and archiving don't exist yet.
+- **Destructive** is whatever takes something away or replaces it: deleting, removing an edge, changing a kind of edge, moving and archiving, and Claude's edits of a node. Each of them shows a toast with Undo, whoever did it. Adding something isn't destructive, nor is what the user types or ticks. Neither is restoring, which archiving again takes back. Moving doesn't exist yet.
 - **Undo** covers all of those, and new edges too. A note that was made together with an edge goes with it. A new node isn't undone but deleted. The latest 100 can be undone one by one, also after a restart, and nothing else ends that. The user can undo anyone's change. Claude can only undo its own, and not after a later one of these to the same node, because that may have been the user's choice. There's no redo.
   - **Only what the change touched is put back**: a title, a folder, a text, or single edges. So what was changed later stays, by whomever and also in the same file. If somebody has changed that very part since, it's refused, and no longer offered. The same goes if a node would lead to one that's gone, or a kind of edge would fall in two. An edge that led nowhere before the change does so again. While a file is broken, what would change it isn't offered.
   - They're found in the change log, where each has the time it was made as its ID, and undoing one names it. A missing or damaged log offers nothing.
@@ -172,12 +172,13 @@ teia saves none. It shows what Rex keeps: about 64 MiB per terminal, in memory, 
 
 An archived node is kept forever, uses no RAM and is read-only. Agents keep their recap and notes their text. Terminals simply close.
 
-- Archiving takes a node and everything inside it, saves the history, then closes the processes. If saving fails, nothing is closed.
-- **The archive isn't a separate structure.** Archived nodes keep their edges, so the tree shows them the same way as live ones, for any kind. Live nodes appear there, faded, only where an edge ties them to an archived one.
-- **Restoring** a node brings back everything inside it. An edge comes back once both its nodes are live.
+- **Archiving** takes a node and everything inside it, by the kind that the tree follows, then closes their programs. Claude's tools name the kind, or it's `branches`. If anything inside is working, or has text that wasn't sent, nothing is archived.
+- **The archive isn't a separate structure.** Archived nodes keep their edges, so the tree shows them the same way as live ones, for any kind. Live nodes appear there, faded, only where an edge ties them to an archived one. The map and the edges table of a live node leave out archived ones.
+- **Restoring** a node brings back everything inside it, by the kind that the tree follows, and starts nothing. An edge comes back once both its nodes are live. It never replaces a file: with one in the way, nothing is restored.
 - **Deleting** follows the same rule as for live nodes: only that node goes.
 - A restored agent can resume if its transcript hasn't expired. A restored terminal is `off`, and gets a new shell when it's opened.
-- Blocks are closed with `undoable`, which only works for blocks in a window, so Rex keeps the live shell for about a minute and an immediate undo loses nothing. After that, undo works like Restore.
+- Undoing an archiving works like Restore, also right after it. It's refused if one of the nodes has changed place since.
+- Git can move files in and out of the archive too. A node with a file in both places counts as live, and the archived file is told as a mistake.
 
 ## Names
 
@@ -202,11 +203,12 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, in notes and agents. An agent without a conversation can't get one yet: a text alone means that its conversation is on another computer. That's how an agent saves its recap.
 - **`undo`** takes back the agent's own latest change, also if others have changed something since, and answers with what it was. If that can't be undone, such as a new node, it doesn't go further back. A program isn't started again.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
+- **`archive_node` and `restore_node`** take everything inside the node along, and `undo` takes an archiving back. `search_nodes` tells how many matches the archive has, and looks there when asked. The other tools that change or start something refuse an archived node.
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. `undo` brings it back.
 - **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
-- **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
+- **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving is the usual way.
 - `start_node` does what opening a node does, also for an agent with a recap, and answers like `create_node`. `stop_node` answers once the program is closed.
 - **teia never types into an agent**, and the only message of its own is the one that the user sends with Recap. Agents use Claude Code's `SendMessage`.
 
@@ -220,7 +222,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
   - All rows of a matching node stay bright, but Enter visits it once, at the row that lists what's inside it. The selected node never dims.
   - The New node menu and hiding the sidebar end the search. A note made in the edges table keeps it on, and isn't dim until the text changes.
 - **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked. Selected anywhere else, it's the row that lists what's inside it, and the tree scrolls there.
-- **The archive toggle** swaps the tree for the archived nodes.
+- **The archive toggle** swaps the tree for the archived nodes. Opening one there shows its text or recap in Focus, to read. Its menu has Restore and Delete.
 - **Pinned nodes** lead the tree for every kind, newest first. The pin is at the right of the row and shows on hover, so any node can be pinned. A top-level node moves up with everything inside it. One inside another also keeps its place, so nothing looks incomplete. Pins only affect the order of rows.
 
 ### New nodes
@@ -351,8 +353,8 @@ Automatic sleep could lose unsent text or background tasks. Both can be detected
 
 ### Left out of the minimal version
 
-- Archive and Fork in the `…` menu, dragging, archive, searching the archive, and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
-- Name syncing, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
+- Fork in the `…` menu, dragging, and pins.
+- Name syncing, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `archive_node`, `restore_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
 
 ### Still to test
 

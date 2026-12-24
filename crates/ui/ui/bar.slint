@@ -30,7 +30,7 @@ export component Bar inherits Rectangle {
 
         if Teia.has-selection || root.naming: title := Press {
             label: Teia.selected.title;
-            more: "Double-click or press F2 to rename";
+            more: Teia.read-only ? "" : "Double-click or press F2 to rename";
             tip-more: "";
             part: Keyboard.title;
             horizontal-stretch: root.naming ? 1 : 0;

@@ -48,9 +48,9 @@ fn main() -> Result<()> {
                 },
                 ask: {
                     let config = config.clone();
-                    Box::new(move |id| {
+                    Box::new(move |ids| {
                         let config = config.clone();
-                        Box::pin(async move { app::ask_program(&config, &id).await })
+                        Box::pin(async move { app::ask_programs(&config, &ids).await })
                     })
                 },
                 close: Box::new(move |terminal| {

@@ -5,7 +5,7 @@
 
 use crate::{
     Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb,
-    entry::{Entry, FileChange, Place},
+    entry::{Entry, FileChange, Place, Shelf},
     is_same_kind,
     kinds::{Restyle, find_look, settled},
     label, log,
@@ -78,7 +78,7 @@ pub fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, 
         if entry.id == offer.id {
             return Some(entry);
         }
-        later.extend(entry.files.into_iter().map(|file| file.path));
+        later.extend(entry.nodes().map(str::to_owned));
         None
     });
     let entry = entry.ok_or(Refusal::Late)?;
@@ -88,8 +88,10 @@ pub fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, 
     if entry.by != *actor {
         return Err(Refusal::NotYours);
     }
-    let mut own = entry.files.iter().map(|file| &file.path);
-    if own.any(|path| matches!(path, Place::Node(_)) && later.contains(path)) {
+    if entry
+        .nodes()
+        .any(|id| later.iter().any(|later| later == id))
+    {
         let title = entry.title;
         return Err(Refusal::Moved { title });
     }
@@ -140,6 +142,8 @@ fn read(line: &str) -> Option<Entry> {
 /// The project while one change after the other is taken back, without its files.
 pub struct Draft<'a> {
     nodes: BTreeMap<String, Node>,
+    /// Those of them that are in the archive.
+    archived: BTreeSet<String>,
     looks: BTreeMap<String, StoredLook>,
     project: &'a Project,
 }
@@ -148,14 +152,18 @@ pub struct Draft<'a> {
 pub struct Earlier {
     /// By ID, and `None` if it isn't there. A node comes before the edges to it.
     nodes: Vec<(String, Option<Node>)>,
+    /// Where nodes go that were somewhere else, or not there.
+    shelves: Vec<(String, Shelf)>,
     looks: BTreeMap<String, StoredLook>,
 }
 
 impl<'a> Draft<'a> {
     pub fn new(project: &'a Project) -> Self {
-        let nodes = project.nodes.iter();
+        let nodes = project.all();
+        let archived = project.archived.iter();
         Self {
             nodes: nodes.map(|node| (node.id.clone(), node.clone())).collect(),
+            archived: archived.map(|node| node.id.clone()).collect(),
             looks: project.settings.edges.clone(),
             project,
         }
@@ -168,29 +176,62 @@ impl<'a> Draft<'a> {
                 None => drop(self.nodes.remove(&id)),
             }
         }
+        for (id, shelf) in earlier.shelves {
+            match shelf {
+                Shelf::Nodes => drop(self.archived.remove(&id)),
+                Shelf::Archive => drop(self.archived.insert(id)),
+            }
+        }
         self.looks = earlier.looks;
+    }
+
+    fn shelf_of(&self, id: &str) -> Option<Shelf> {
+        let is_archived = self.archived.contains(id);
+        let shelf = || match is_archived {
+            true => Shelf::Archive,
+            false => Shelf::Nodes,
+        };
+        self.nodes.contains_key(id).then(shelf)
     }
 
     /// How it would be without this change, or why that can't be.
     pub fn without(&self, entry: &Entry) -> Result<Earlier, Refusal> {
         let files = entry.files.iter().rev();
-        let nodes = files.filter_map(|file| match &file.path {
-            Place::Node(id) => Some((id, file)),
-            Place::Trash(_) | Place::Settings => None,
-        });
+        let nodes = files.filter_map(|file| Some((file.path.node()?.1, file)));
         let nodes = nodes.map(|(id, file)| {
             self.check_file(id)?;
             let now = self.nodes.get(id);
             let title = || now.map_or(&entry.title, |node| &node.title).clone();
             let node = node_before(id, file, now);
             let node = node.ok_or_else(|| Refusal::Moved { title: title() })?;
-            Ok((id.clone(), node))
+            Ok((id.to_owned(), node))
         });
         let nodes = nodes.collect::<Result<Vec<_>, _>>()?;
         self.check_edges(&nodes, &entry.loose)?;
         check_kinds(entry, &self.kinds_with(&[]), &self.kinds_with(&nodes))?;
-        let looks = self.looks_before(entry)?;
-        Ok(Earlier { nodes, looks })
+        Ok(Earlier {
+            nodes,
+            shelves: self.shelves_before(entry)?,
+            looks: self.looks_before(entry)?,
+        })
+    }
+
+    /// A node that was deleted goes back where it was. One that was archived does too, if it's still there.
+    fn shelves_before(&self, entry: &Entry) -> Result<Vec<(String, Shelf)>, Refusal> {
+        let removed = entry.files.iter().filter(|file| file.removes_node());
+        let removed = removed.filter_map(|file| file.path.node());
+        let removed = removed.map(|(shelf, id)| Ok((id.to_owned(), shelf)));
+        let moved = entry.moves.iter().map(|one| {
+            let id = &one.node;
+            self.check_file(id)?;
+            if self.shelf_of(id) == Some(one.to) {
+                return Ok((id.clone(), one.to.other()));
+            }
+            let title = self.nodes.get(id).map_or(&entry.title, |node| &node.title);
+            let title = title.clone();
+            Err(Refusal::Moved { title })
+        });
+        removed.chain(moved).collect()
     }
 
     /// A file with a mistake in it stays as it is.
@@ -405,9 +446,12 @@ pub fn files(
         .iter()
         .rev()
         .filter_map(|file| match &file.path {
-            Place::Node(id) => {
+            Place::Node(id) | Place::Archive(id) => {
                 let node = nodes.remove(id).flatten();
-                Some(node_file(file, node, texts.nodes.get(id)))
+                // It can have been archived or restored since.
+                let place = project.shelf_of(id).map(|shelf| shelf.place(id));
+                let place = place.unwrap_or_else(|| file.path.clone());
+                Some(node_file(file, place, node, texts.nodes.get(id)))
             }
             // Whatever is in the trash by now, the node is no longer deleted.
             Place::Trash(id) => {
@@ -419,13 +463,18 @@ pub fn files(
     files.chain(settings.map(Ok)).collect()
 }
 
-fn node_file(file: &FileChange, node: Option<Node>, now: Option<&String>) -> Result<FileChange> {
+fn node_file(
+    file: &FileChange,
+    path: Place,
+    node: Option<Node>,
+    now: Option<&String>,
+) -> Result<FileChange> {
     let text = node.map(|node| match text_below(file, now) {
         Some(old) => node.to_text_over(old),
         None => node.to_text(),
     });
     Ok(FileChange {
-        path: file.path.clone(),
+        path,
         before: now.cloned(),
         after: text.transpose()?,
     })
@@ -463,7 +512,10 @@ fn settings(
         project.settings.edges = earlier.looks.clone();
         project
     };
-    let nodes = Draft::new(project).with(&earlier.nodes).cloned().collect();
+    // Only their kinds of edge count here, wherever they are.
+    let draft = Draft::new(project);
+    let nodes = draft.with(&earlier.nodes).cloned();
+    let nodes = nodes.map(|node| (Shelf::Nodes, node)).collect();
     let after = with_looks(project.with_nodes(nodes));
     let restyle = restyle(entry).map(|new| Restyle {
         line: find_look(&earlier.looks, &new.kind).and_then(|look| look.line),

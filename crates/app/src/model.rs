@@ -35,6 +35,8 @@ pub struct Model {
     /// The kind of edge that the tree and the map follow.
     pub followed: String,
     pub collapsed: Collapsed,
+    /// The tree shows the archive. The map never does.
+    pub archive: bool,
     /// Only while something is typed there.
     pub search: Option<Search>,
     pub selected: Option<String>,
@@ -140,6 +142,7 @@ impl Model {
             programs: BTreeMap::new(),
             transcripts: BTreeSet::new(),
             collapsed: Collapsed::new(),
+            archive: false,
             search: None,
             selected: None,
             selected_row: None,
@@ -150,9 +153,18 @@ impl Model {
         }
     }
 
-    /// The nodes as the followed kind connects them.
+    /// The nodes on the map, as the followed kind connects them.
     pub fn graph(&self) -> Graph<'_> {
         Graph::new(&self.project, &self.followed)
+    }
+
+    /// The nodes in the tree.
+    pub fn tree(&self) -> Graph<'_> {
+        if self.archive {
+            Graph::archive(&self.project, &self.followed)
+        } else {
+            self.graph()
+        }
     }
 
     /// Every kind to choose from. The followed one is there too when its last edge is gone.
@@ -162,17 +174,23 @@ impl Model {
         used.into_iter().chain(gone).collect()
     }
 
+    /// It can be archived.
     pub fn selected(&self) -> Option<&Node> {
-        self.project.get(self.selected.as_deref()?)
+        self.project.node(self.selected.as_deref()?)
+    }
+
+    pub fn is_archived(&self, node: &Node) -> bool {
+        self.project.archived(&node.id).is_some()
     }
 
     pub fn is_selected(&self, node: &Node) -> bool {
         self.selected.as_ref() == Some(&node.id)
     }
 
-    /// What a node's program is doing. Without Rex, nobody knows.
+    /// What a node's program is doing. Without Rex, nobody knows. An archived one's is about to close.
     pub fn doing(&self, node: &Node) -> Option<&Doing> {
-        self.seen(node).map(|seen| &seen.doing)
+        let seen = self.seen(node).filter(|_| !self.is_archived(node));
+        seen.map(|seen| &seen.doing)
     }
 
     fn seen(&self, node: &Node) -> Option<&Seen> {
@@ -183,7 +201,7 @@ impl Model {
 
     /// What the rules need to know about programs.
     pub fn known_programs(&self) -> Programs {
-        let nodes = self.project.nodes.iter();
+        let nodes = self.project.all();
         nodes
             .filter_map(|node| self.seen(node))
             .map(|seen| (seen.terminal.clone(), (&seen.doing).into()))
@@ -199,11 +217,11 @@ impl Model {
             talks: &self.talks(),
             has_rex: self.problems.offline.is_none(),
         };
-        available(&now, node, &Actor::User)
+        available(&now, node, &self.followed, &Actor::User)
     }
 
     pub fn action(&self, verb: Verb, node: &str) -> Option<Action> {
-        let node = self.project.get(node)?;
+        let node = self.project.node(node)?;
         let mut actions = self.actions(node).into_iter();
         actions.find(|action| action.verb == verb)
     }
@@ -248,6 +266,7 @@ impl Model {
     /// A sleeping agent with a recap shows that instead.
     pub fn has_terminal(&self, node: &Node) -> bool {
         match node.kind {
+            _ if self.is_archived(node) => false,
             Kind::Note => false,
             Kind::Terminal => true,
             Kind::Agent => self.programs.contains_key(&node.id) || self.starts_when_open(node),

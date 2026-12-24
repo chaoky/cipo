@@ -253,7 +253,7 @@ const plus=k=>k?` with ${k} inside`:'';
 const allItems=n=>{if(n.arch)return [{a:'restore',t:'Restore'+plus(inside(n).length-1)},{a:'del',t:'Delete'}];const g=kd(n)==='agent',on=g&&n.s!=='asleep',q=[];
  if(g&&!on&&(n.sum||no(n)))q.push({a:'resume',t:'Resume',off:no(n)});
  if(on)q.push({a:'sleep',t:'Sleep',off:busyNow(n)},{a:'recap',t:'Recap'});
- return [...q,...(n.p?[{a:'archive',t:'Archive'+plus(under(n.id).length),off:busyNow(n)||!still(n)&&'something inside is running'}]:[]),...(n.p?[{a:'del',t:'Delete',off:busyNow(n)}]:[])]};
+ return [...q,...(n.p?[{a:'archive',t:'Archive'+plus(inside(n).length-1),off:still(n)}]:[]),...(n.p?[{a:'del',t:'Delete',off:busyNow(n)}]:[])]};
 const tty=(n,log,ps)=>`<div class="term ${n.s}">${esc(log)}${log&&n.s==='shell'?'\n':''}<div class="tty"><span>${ps}</span><input id="m-${n.id}" data-say="${n.id}" aria-label="Type in ${esc(n.t)}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(S.msg[n.id]||'')}"></div></div>`;
 // Small markdown view: headings, lists, checkboxes, code, bold and links to nodes. Text is escaped first.
 const inl=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[([^\]]+)\]\(node:(\w+)\)/g,(x,a,i)=>get(i)?`<button class="lk" data-go="${i}">${a}</button>`:a);
@@ -270,7 +270,7 @@ const src=t=>{let code=false;const mk=x=>`<i>${x}</i>`,fmt=l=>esc(l).replace(/(`
   const c=l.match(/^(- )(\[[ x]\] )?(.*)/);return c?`<em>${c[1]}</em>${c[2]?`<em class="${c[2][1]==='x'?'ok':''}">${c[2]}</em>`:''}${c[2]?.[1]==='x'?`<s>${fmt(c[3])}</s>`:fmt(c[3])}`:fmt(l)}).join('\n')+'\n '};
 const nextUp=t=>plain((t.split('## What’s next\n')[1]||'').split('\n').find(l=>l&&!l.startsWith('- [x]')));
 const body=n=>{const z=n.s==='asleep';let h='';
- if(n.arch)return (kd(n)==='note'?md(n.text):kd(n)==='terminal'?`<div class="term">${esc(n.log)}</div>`:md(n.sum||n.brief||''));
+ if(n.arch)return (kd(n)==='note'?md(n.text):kd(n)==='terminal'?'<p class="none">Empty</p>':md(n.sum||n.brief||''));
  if(kd(n)==='note'&&n.text.trim()&&S.edit!==n.id)return md(n.text,true);
  if(kd(n)==='note')return `<div class="ed"><pre id="src" aria-hidden="true">${src(n.text)}</pre><textarea spellcheck="false" id="note-${n.id}" data-note="${n.id}" aria-label="${esc(n.t)}" placeholder="Write here, in markdown">${esc(n.text)}</textarea></div>`;
  if(kd(n)==='terminal')return tty(n,n.log.replace(/\n?[^\n]*\$$/,''),n.s==='up'?'':'~/bike-shop $');
@@ -355,14 +355,15 @@ const home=()=>(document.querySelector('[data-menu=all]')||document.querySelecto
 const LIMIT=9,live=()=>S.nodes.filter(n=>kd(n)==='agent'&&n.s!=='asleep').length;
 const wake=n=>{if(n.s==='off'){n.s='shell';n.log=(n.log?n.log.replace(/\n*[^\n]*\$$/,'')+'\n\n── earlier output ──\n\n':'')+'~/bike-shop $';S.msg[n.id]??=n.cmd||''}else if(n.s==='asleep'&&!n.sum&&live()<LIMIT){n.s='idle';n.log='Claude Code\n\n'+n.brief;S.msg[n.id]??=n.ask||''}};
 const snap=()=>JSON.stringify([S.nodes,S.edges,S.sel,S.arch,S.kinds]);
-const inside=n=>[n,...(n.arch?S.arch:S).nodes.filter(k=>k.p===n.id).flatMap(inside)],still=n=>!inside(n).some(busyNow);
+// By the kind that the tree follows, and only on the same side of the archive.
+const inside=(n,q=[])=>{if(q.includes(n))return q;q.push(n);const all=(n.arch?S.arch:S).nodes;(S.kind==='branch'?all.filter(k=>k.p===n.id):[...S.edges,...S.arch.edges].filter(e=>e.k===S.kind&&e.a===n.id).map(e=>all.find(k=>k.id===e.b)).filter(k=>k&&k.p)).forEach(k=>inside(k,q));return q},still=n=>{const b=inside(n).find(busyNow);return b&&(b===n?busyNow(n):`“${b.t}” is ${busyNow(b)}`)};
 const act={
  archive(n){const before=snap(),q=inside(n),ids=q.map(k=>k.id),touch=e=>ids.includes(e.a)||ids.includes(e.b);
-  q.forEach(k=>{if(kd(k)==='agent'&&k.s!=='asleep')act.sleep(k);if(kd(k)==='terminal')k.s='off';k.arch=true});
-  S.arch.nodes.unshift(...q);S.arch.edges.push(...S.edges.filter(touch));S.nodes=S.nodes.filter(k=>!ids.includes(k.id));S.edges=S.edges.filter(e=>!touch(e));S.sel=n.p;toast('Archived '+n.t+plus(q.length-1),before)},
+  q.forEach(k=>{if(kd(k)==='agent'&&k.s!=='asleep')act.sleep(k);if(kd(k)==='terminal'){k.s='off';k.log=''}k.arch=true});
+  S.arch.nodes.unshift(...q);S.arch.edges.push(...S.edges.filter(touch));S.nodes=S.nodes.filter(k=>!ids.includes(k.id));S.edges=S.edges.filter(e=>!touch(e));S.nodes.forEach(k=>{if(ids.includes(k.p)){k.was=k.p;k.p='root'}});S.sel=get(n.p)?.arch?'root':n.p;toast('Archived '+n.t+plus(q.length-1),before)},
  // An edge waits in the archive until both its nodes are back.
  restore(n){const q=inside(n);S.arch.nodes=old().filter(k=>!q.includes(k));q.forEach(k=>delete k.arch);S.nodes.push(...q);const both=e=>[e.a,e.b].every(i=>S.nodes.some(k=>k.id===i));
-  if(!S.nodes.some(k=>k.id===n.p))n.p='root';delete n.side;S.edges.push(...S.arch.edges.filter(both));S.arch.edges=S.arch.edges.filter(e=>!both(e));S.sel=n.id;S.full=S.old=false;reveal(n.id)},
+  const on=i=>S.nodes.some(k=>k.id===i);q.forEach(k=>{if(k.p&&!on(k.p)){k.was=k.p;k.p='root'}});S.nodes.forEach(k=>{if(k.was&&on(k.was)){k.p=k.was;delete k.was}});delete n.side;S.edges.push(...S.arch.edges.filter(both));S.arch.edges=S.arch.edges.filter(e=>!both(e));S.sel=n.id;S.full=S.old=false;reveal(n.id)},
  resume(n){if(n.gone||live()>=LIMIT)return;const m=n.inbox;delete n.inbox;settle(n,(n.sum?'Conversation resumed.':'Session started.\n\n'+n.brief)+(m?`\n\nMessage from the ${m.from} agent:\n${m.text}`:''))},
  sleep(n){n.s='asleep';if(!n.sum)S.full=false},
  recap(n){n.sum=n.sum||`## About\nSample recap of **${n.t}**.\n\n## Where it stopped\nThe last request was finished.\n\n## What’s next\nNothing is waiting.\n\n## Decisions\nNone recorded in this mock-up.`},

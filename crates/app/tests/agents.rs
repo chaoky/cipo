@@ -1,7 +1,7 @@
 //! Agents that `teia mcp` starts while the window is open.
 
 use app::{
-    App, Config, Message, ask_program, check_message, close_terminal, start_agent, ui::Teia,
+    App, Config, Message, ask_programs, check_message, close_terminal, start_agent, ui::Teia,
 };
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use mcp_client::Readiness;
@@ -96,7 +96,11 @@ fn the_window_follows_an_agent_it_did_not_start() {
         "the last place was just given away"
     );
 
-    let program = |id: &str| runtime.block_on(ask_program(&config, id)).unwrap();
+    let program = |id: &str| {
+        runtime
+            .block_on(ask_programs(&config, &[id.into()]))
+            .unwrap()
+    };
     let terminal = |id: &str| {
         let local = Local::load(folder.path()).unwrap();
         local.nodes[id].terminal.clone().unwrap()

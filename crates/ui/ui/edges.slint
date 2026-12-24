@@ -102,6 +102,7 @@ component EdgeRowView inherits Rectangle {
             width: 46px;
             label: "Change pattern of " + root.item.kind.label;
             tip: "Change pattern";
+            enabled: !Teia.read-only;
             part: Keyboard.edge;
             part-key: root.item.key + "\nline";
             unread: root.unread;
@@ -128,6 +129,7 @@ component EdgeRowView inherits Rectangle {
             label: root.item.kind.label;
             more: "Double-click or press F2 to rename";
             tip-more: "";
+            enabled: !Teia.read-only;
             part: Keyboard.edge;
             part-key: root.item.key + "\nkind";
             unread: root.unread;
@@ -146,7 +148,7 @@ component EdgeRowView inherits Rectangle {
                 Teia.rename-kind(root.item.key);
             }
             key-pressed(event) => {
-                if (event.text == Key.F2) {
+                if (event.text == Key.F2 && self.enabled) {
                     Teia.rename-kind(root.item.key);
                     return accept;
                 }
@@ -210,7 +212,9 @@ component EdgeRowView inherits Rectangle {
         }
 
         remove := Cell {
-            width: 36px;
+            width: Teia.read-only ? 0px : 36px;
+            visible: !Teia.read-only;
+            enabled: self.visible;
             label: "Remove edge " + (root.item.out ? "to " : "from ") + root.item.other.title;
             tip: "Remove";
             part: Keyboard.edge;
@@ -373,7 +377,7 @@ component NewEdge inherits Rectangle {
     private property <length> start: 28px + 4px + 46px + 4px;
     private property <length> rest: root.width - root.start;
 
-    height: root.narrow ? 80px : 40px;
+    height: !self.visible ? 0px : root.narrow ? 80px : 40px;
 
     function key(event: KeyEvent) -> EventResult {
         if (event.text == Key.Escape) {
@@ -533,7 +537,7 @@ export component EdgeTable inherits Rectangle {
         if (at >= 0 && at < Teia.edges.length) {
             Teia.keyboard-key = Teia.edges[at].key + "\n" + control;
             Teia.give-keyboard(Keyboard.edge);
-        } else if (at >= Teia.edges.length) {
+        } else if (at >= Teia.edges.length && !Teia.read-only) {
             Teia.keyboard-key = control == "kind" ? "kind" : "node";
             Teia.give-keyboard(Keyboard.link);
         }
@@ -581,6 +585,7 @@ export component EdgeTable inherits Rectangle {
     }
 
     new := NewEdge {
+        visible: !Teia.read-only;
         x: 14px;
         y: root.height - self.height - 6px;
         width: root.width - 28px;

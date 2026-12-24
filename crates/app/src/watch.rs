@@ -1,7 +1,7 @@
 use anyhow::Result;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -12,10 +12,11 @@ const SETTLE: Duration = Duration::from_millis(50);
 /// A longer one isn't waited for.
 const LONGEST: Duration = Duration::from_secs(1);
 
-/// Calls `changed` when a file that `matters` in one of the folders changes, for as long as the watcher is kept. Editors
+/// Calls `changed` when a file in the folder changes that `matters`, for as long as the watcher is kept. Editors
 /// and Claude's tools change the nodes too.
 pub fn watch(
-    folders: &[PathBuf],
+    folder: &Path,
+    mode: RecursiveMode,
     matters: impl Fn(&Path) -> bool + Send + 'static,
     changed: impl Fn() + Send + 'static,
 ) -> Result<RecommendedWatcher> {
@@ -30,9 +31,7 @@ pub fn watch(
             let _ = sender.send(());
         }
     })?;
-    for folder in folders {
-        watcher.watch(folder, RecursiveMode::NonRecursive)?;
-    }
+    watcher.watch(folder, mode)?;
     thread::spawn(move || {
         while changes.recv().is_ok() {
             let start = Instant::now();

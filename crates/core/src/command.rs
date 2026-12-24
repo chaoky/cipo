@@ -3,6 +3,7 @@
 
 use crate::{
     Edge, Kind, Local, Node, Pattern, Project, Running, Talk, Talks, Terminal, Version, edges,
+    entry::{Move, Shelf},
     kinds::Restyle,
 };
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,16 @@ pub enum Command {
     /// Ends a node's program.
     Sleep {
         node: String,
+    },
+    /// Takes the node and everything inside it, by this kind of edge.
+    Archive {
+        node: String,
+        kind: String,
+    },
+    /// The same the other way. Nothing starts.
+    Restore {
+        node: String,
+        kind: String,
     },
 }
 
@@ -122,6 +133,8 @@ pub enum Verb {
     /// Asks an agent to write a recap into its node. No [`Command`] either.
     Recap,
     Sleep,
+    Archive,
+    Restore,
 }
 
 /// What else there is to tell about a change.
@@ -134,16 +147,20 @@ pub enum Detail {
     NewNote { title: String },
     /// A kind has got another name, or a node another title and nothing else.
     Renamed { from: String, to: String },
+    /// This many nodes inside went along.
+    Inside(usize),
 }
 
 impl Verb {
     /// What can be done to a node, but for its edges. In the order of its menu.
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Create,
         Self::Edit,
         Self::Resume,
         Self::Sleep,
         Self::Recap,
+        Self::Archive,
+        Self::Restore,
         Self::Delete,
     ];
 
@@ -151,10 +168,10 @@ impl Verb {
     /// something isn't, nor is the user's own typing.
     pub fn is_destructive(self, by: &Actor) -> bool {
         match self {
-            Self::Delete | Self::RemoveEdge | Self::EditKind => true,
+            Self::Delete | Self::Archive | Self::RemoveEdge | Self::EditKind => true,
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
-            Self::Resume | Self::Recap | Self::Sleep => false,
+            Self::Resume | Self::Recap | Self::Sleep | Self::Restore => false,
         }
     }
 
@@ -225,6 +242,13 @@ pub enum Refusal {
     Expired {
         title: String,
     },
+    /// It's in the archive, where nodes only can be read, restored or deleted.
+    Archived {
+        title: String,
+    },
+    NotArchived {
+        title: String,
+    },
     /// Its conversation is on another computer.
     Elsewhere {
         title: String,
@@ -273,6 +297,10 @@ impl fmt::Display for Refusal {
                 f,
                 "This is your own node, and you're working. The user can put it to sleep."
             ),
+            Self::Own(Verb::Archive) => write!(
+                f,
+                "This is your own node or has it inside, and you're working. The user can archive it."
+            ),
             Self::Own(_) => write!(
                 f,
                 "This is your own node, and you're working. The user can delete it."
@@ -292,6 +320,8 @@ impl fmt::Display for Refusal {
             Self::Unsent { title } => {
                 write!(f, "\"{title}\" has unsent text.")
             }
+            Self::Archived { title } => write!(f, "\"{title}\" is archived."),
+            Self::NotArchived { title } => write!(f, "\"{title}\" isn't archived."),
             Self::Expired { .. } => f.write_str("transcript expired"),
             Self::Elsewhere { .. } => f.write_str("transcript not on this computer"),
             Self::NothingToStart => f.write_str("A note has nothing to start."),
@@ -336,6 +366,8 @@ pub struct Change {
     /// The kind of edge it's about.
     pub kind: Option<String>,
     pub writes: Vec<Write>,
+    /// The nodes that go into the archive or out of it.
+    pub moves: Vec<Move>,
     /// What it wants of a kind's look. The settings follow from this and the edges.
     pub restyle: Option<Restyle>,
     pub detail: Option<Detail>,
@@ -349,6 +381,7 @@ impl Change {
             node: String::new(),
             kind: None,
             writes: vec![],
+            moves: vec![],
             restyle: None,
             detail: None,
             effects: vec![],
@@ -369,11 +402,15 @@ pub enum Effect {
     Close(Terminal),
 }
 
-/// Everything there is to do with a node. What's impossible is there too, with the reason.
-pub fn available(now: &Now, node: &Node, actor: &Actor) -> Vec<Action> {
+/// Everything there is to do with a node. What's impossible is there too, with the reason. Archive and Restore
+/// take along what's inside it, by this kind of edge.
+pub fn available(now: &Now, node: &Node, kind: &str, actor: &Actor) -> Vec<Action> {
     let action = |verb| Action {
         verb,
-        refused: refusal(now, verb, node, actor),
+        refused: match verb {
+            Verb::Archive | Verb::Restore => all_along(now, verb, node, kind, actor).err(),
+            _ => refusal(now, verb, node, actor),
+        },
     };
     let verbs = Verb::ALL.into_iter();
     let verbs = verbs.filter(|verb| fits(now, *verb, node));
@@ -384,7 +421,11 @@ pub fn available(now: &Now, node: &Node, actor: &Actor) -> Vec<Action> {
 fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
     let is_agent = node.kind == Kind::Agent;
     let is_on = terminal(now, node).is_some();
+    if is_archived(now, node) {
+        return matches!(verb, Verb::Restore | Verb::Delete);
+    }
     match verb {
+        Verb::Restore => false,
         Verb::Sleep => is_agent && is_on,
         Verb::Recap => {
             let program = terminal(now, node).and_then(|terminal| now.programs.get(terminal));
@@ -398,6 +439,10 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
         }
         _ => true,
     }
+}
+
+fn is_archived(now: &Now, node: &Node) -> bool {
+    now.project.archived(&node.id).is_some()
 }
 
 fn talk(now: &Now, node: &Node) -> Talk {
@@ -416,6 +461,8 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
             edges::edit_kind(now, &kind, name.as_deref(), line)
         }
         Command::Sleep { node } => sleep(now, &node, actor),
+        Command::Archive { node, kind } => put_away(now, Verb::Archive, &node, &kind, actor),
+        Command::Restore { node, kind } => put_away(now, Verb::Restore, &node, &kind, actor),
     }
 }
 
@@ -423,6 +470,12 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
 fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
     if let Some(flaw) = now.project.flaw(&node.id) {
         return Some(Refusal::Broken(flaw.reason.clone()));
+    }
+    let title = || node.title.clone();
+    match (verb, is_archived(now, node)) {
+        (Verb::Restore, false) => return Some(Refusal::NotArchived { title: title() }),
+        (Verb::Restore | Verb::Delete, _) | (_, false) => {}
+        (_, true) => return Some(Refusal::Archived { title: title() }),
     }
     match verb {
         // Also while its program works, and an agent may edit its own node.
@@ -432,6 +485,11 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         | Verb::RemoveEdge
         | Verb::EditKind
         | Verb::Undo => None,
+        Verb::Restore => file_in_the_way(now, verb, node),
+        Verb::Archive => own(verb, node, actor)
+            .or_else(|| file_in_the_way(now, verb, node))
+            .or_else(|| busy(now, node))
+            .or_else(|| unsent(now, node)),
         Verb::Delete => own(verb, node, actor).or_else(|| busy(now, node)),
         Verb::Sleep => own(verb, node, actor)
             .or_else(|| busy(now, node))
@@ -439,6 +497,19 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         Verb::Resume => cannot_resume(now, node),
         // Claude Code takes a message at any time, and the user has asked for it, whatever the limit.
         Verb::Recap => (!now.has_rex).then_some(Refusal::NoRex),
+    }
+}
+
+/// One that can't be used, or teia would know the node by it.
+fn file_in_the_way(now: &Now, verb: Verb, node: &Node) -> Option<Refusal> {
+    let flaw = now.project.flaw_at(&shelf_after(verb).place(&node.id))?;
+    Some(Refusal::Broken(flaw.reason.clone()))
+}
+
+fn shelf_after(verb: Verb) -> Shelf {
+    match verb {
+        Verb::Archive => Shelf::Archive,
+        _ => Shelf::Nodes,
     }
 }
 
@@ -495,6 +566,20 @@ pub fn allowed<'a>(
     refusal(now, verb, node, actor).map_or(Ok(node), Err)
 }
 
+/// The node and everything inside it, if this may be done to all of them.
+fn all_along<'a>(
+    now: &Now<'a>,
+    verb: Verb,
+    node: &'a Node,
+    kind: &str,
+    actor: &Actor,
+) -> Result<Vec<&'a Node>, Refusal> {
+    // First the node itself: if it's in the wrong place, what's inside doesn't matter.
+    let nodes = now.project.with_inside(node, kind);
+    let mut refusals = nodes.iter().map(|node| refusal(now, verb, node, actor));
+    refusals.find_map(|refusal| refusal).map_or(Ok(nodes), Err)
+}
+
 fn unchanged(node: &Node, seen: Option<Version>) -> Result<(), Refusal> {
     match seen {
         Some(seen) if !seen.same_content(node.version()) => Err(Refusal::Changed {
@@ -508,8 +593,7 @@ fn unchanged(node: &Node, seen: Option<Version>) -> Result<(), Refusal> {
 fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Delete, id, actor)?;
     unchanged(node, seen)?;
-    let nodes = now.project.nodes.iter();
-    let sources = nodes.filter(|other| other.id != id);
+    let sources = now.project.all().filter(|other| other.id != id);
     let sources = sources.filter(|other| other.edges.iter().any(|edge| edge.to == id));
     Ok(Change {
         node: id.into(),
@@ -522,6 +606,27 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
             .into_iter()
             .collect(),
         ..Change::new(Verb::Delete)
+    })
+}
+
+/// Edges stay as they are, also those between an archived node and one that isn't.
+fn put_away(now: &Now, verb: Verb, id: &str, kind: &str, actor: &Actor) -> Result<Change, Refusal> {
+    let node = now.project.find(id)?;
+    let kind = edge_kind(now.project, kind)?;
+    let nodes = all_along(now, verb, node, &kind, actor)?;
+    let to = shelf_after(verb);
+    let moves = nodes.iter().map(|node| Move {
+        node: node.id.clone(),
+        to,
+    });
+    let programs = nodes.iter().filter(|_| verb == Verb::Archive);
+    let programs = programs.filter_map(|node| terminal(now, node).cloned());
+    Ok(Change {
+        node: id.into(),
+        moves: moves.collect(),
+        detail: (nodes.len() > 1).then(|| Detail::Inside(nodes.len() - 1)),
+        effects: programs.map(Effect::Close).collect(),
+        ..Change::new(verb)
     })
 }
 
@@ -646,8 +751,9 @@ fn free_id(now: &Now, title: &str) -> String {
 }
 
 fn is_taken(now: &Now, id: &str) -> bool {
-    let mut edges = now.project.nodes.iter().flat_map(|node| &node.edges);
-    now.project.has(id) || now.local.nodes.contains_key(id) || edges.any(|edge| edge.to == id)
+    let mut edges = now.project.all().flat_map(|node| &node.edges);
+    let is_there = now.project.node(id).is_some() || now.project.flaw(id).is_some();
+    is_there || now.local.nodes.contains_key(id) || edges.any(|edge| edge.to == id)
 }
 
 fn first_free(taken: impl Fn(&str) -> bool, id: impl Fn(u32) -> String) -> String {
@@ -721,6 +827,13 @@ pub mod tests {
         }
     }
 
+    fn archive(id: &str) -> Command {
+        Command::Archive {
+            node: id.into(),
+            kind: "Leads to".into(),
+        }
+    }
+
     fn nothing_new(node: &Node) -> Edit {
         Edit {
             node: node.id.clone(),
@@ -763,7 +876,7 @@ pub mod tests {
             has_rex: true,
         };
         let node = &project.nodes[0];
-        for Action { verb, refused } in available(&now, node, actor) {
+        for Action { verb, refused } in available(&now, node, "leads to", actor) {
             let command = match verb {
                 Verb::Create => Command::Create(new("X", Some(("a", "leads to")))),
                 Verb::Edit => Command::Edit(Edit {
@@ -772,6 +885,7 @@ pub mod tests {
                 }),
                 Verb::Delete => delete("a"),
                 Verb::Sleep => Command::Sleep { node: "a".into() },
+                Verb::Archive => archive("a"),
                 // It's no command, and never refused while Rex is there.
                 Verb::Recap => continue,
                 _ => unreachable!("menus don't have it"),
@@ -1063,7 +1177,7 @@ pub mod tests {
         let id = free_id(&now, "New");
         assert!(id < "0040".into(), "{id}");
 
-        // Nor is one whose file is broken, or that an edge still leads to.
+        // Nor is one that's archived, or whose file is broken, or that an edge still leads to.
         let mut damaged = project.clone();
         damaged.nodes[0].edges = (0..30)
             .map(|n| Edge {
@@ -1077,6 +1191,7 @@ pub mod tests {
                 reason: "?".into(),
             })
             .collect();
+        damaged.archived = damaged.nodes.split_off(0);
         let id = free_id(
             &Now {
                 project: &damaged,
@@ -1097,7 +1212,7 @@ pub mod tests {
 
     /// What the menu says about these two, or nothing if it doesn't have them.
     fn offered(project: &Project, now: &Now) -> Vec<(Verb, Option<Refusal>)> {
-        let actions = available(now, &project.nodes[0], &Actor::User).into_iter();
+        let actions = available(now, &project.nodes[0], "leads to", &Actor::User).into_iter();
         let ours = [Verb::Resume, Verb::Sleep, Verb::Recap];
         let actions = actions.filter(|action| ours.contains(&action.verb));
         actions

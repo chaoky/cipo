@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Keyboard, SearchStep, Status, Teia, TreeRow } from "types.slint";
-import { Icon, KindIcon, NameField, Press, Tip } from "parts.slint";
+import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
@@ -146,7 +146,7 @@ component Row inherits Rectangle {
 
     plus := Rectangle {
         property <bool> hovered: add-child.hovered;
-        property <bool> shown: root.hovered || root.item.selected;
+        property <bool> shown: !Teia.archive && (root.hovered || root.item.selected);
         x: parent.width - self.width - 4px;
         width: 32px;
         visible: self.shown;
@@ -339,45 +339,64 @@ export component Sidebar inherits Rectangle {
             color: Theme.resting;
         }
 
-        kind := Press {
+        HorizontalLayout {
             height: 40px;
-            part: Keyboard.sidebar;
-            part-key: "kind";
-            label: "Edges: " + Teia.followed.label;
-            more: "The kind that the tree and the map follow";
-            tip: "Kind of edge";
-            tip-more: "";
-            border-radius: 20px;
-            border-width: 1.5px;
-            border-color: Theme.outline;
-            background: self.hovered ? Theme.hover : transparent;
-            clicked => {
-                root.choose-kind(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
-            }
+            spacing: 6px;
 
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-
-                Text {
-                    text: Teia.followed.label;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    font-size: 15px;
-                    font-weight: 700;
-                    color: Theme.text;
+            kind := Press {
+                horizontal-stretch: 1;
+                part: Keyboard.sidebar;
+                part-key: "kind";
+                label: "Edges: " + Teia.followed.label;
+                more: "The kind that the tree and the map follow";
+                tip: "Kind of edge";
+                tip-more: "";
+                border-radius: 20px;
+                border-width: 1.5px;
+                border-color: Theme.outline;
+                background: self.hovered ? Theme.hover : transparent;
+                clicked => {
+                    root.choose-kind(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
                 }
 
-                Icon {
-                    width: 11px;
-                    source: @image-url("icons/open.svg");
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+
+                    Text {
+                        text: Teia.followed.label;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+
+                    Icon {
+                        width: 11px;
+                        source: @image-url("icons/open.svg");
+                    }
+                }
+            }
+
+            IconButton {
+                part: Keyboard.sidebar;
+                part-key: "archive";
+                label: Teia.archive ? "Hide archive" : "Show archive";
+                icon: @image-url("icons/archive.svg");
+                on: Teia.archive;
+                clicked => {
+                    Teia.toggle-archive();
                 }
             }
         }
 
+        // Always there, or the tree would be shown before it knows how high it is.
         new := Press {
-            height: 36px;
+            visible: !Teia.archive;
+            enabled: self.visible;
+            height: self.visible ? 36px : 0px;
             part: Keyboard.sidebar;
             part-key: "new";
             label: "New node";
@@ -406,6 +425,17 @@ export component Sidebar inherits Rectangle {
                     color: Theme.accent;
                 }
             }
+        }
+
+        if Teia.archive && Teia.rows.length + Teia.loose.length == 0: Text {
+            height: 36px;
+            text: "Nothing archived";
+            accessible-role: text;
+            accessible-label: self.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 13px;
+            color: Theme.resting;
         }
 
         scroll := ScrollView {
@@ -489,6 +519,40 @@ export component Sidebar inherits Rectangle {
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }
+                }
+            }
+        }
+
+        // The keyboard stays with the search, so Enter goes on to the matches there.
+        if Teia.in-archive > 0: found := Press {
+            height: 36px;
+            part: Keyboard.sidebar;
+            part-key: "in-archive";
+            label: "In the archive (" + Teia.in-archive + ")";
+            tip: "";
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                Teia.toggle-archive();
+                Teia.enter-search();
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 9px;
+
+                Icon {
+                    width: 16px;
+                    source: @image-url("icons/archive.svg");
+                }
+
+                Text {
+                    text: found.label;
+                    accessible-role: none;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: Theme.text;
                 }
             }
         }

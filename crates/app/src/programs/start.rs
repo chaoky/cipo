@@ -143,6 +143,10 @@ fn who_is_busy(project: Option<&Project>, id: &str) -> String {
 fn find(config: &Config, wanted: &Wanted) -> Result<(Node, PathBuf, Local)> {
     match store::settle(&config.project) {
         Ok(Loaded { project, local, .. }) => match (project.find(wanted.id), wanted.known) {
+            (Ok(node), _) if project.archived(&node.id).is_some() => {
+                let title = node.title.clone();
+                bail!(Refusal::Archived { title })
+            }
             (Ok(node), _) => Ok((node.clone(), project.dir_of(node), local)),
             (Err(Refusal::Broken(_)), Some((node, dir))) => Ok((node.clone(), dir.into(), local)),
             (Err(Refusal::NoNode(_)), _) => bail!("it was deleted"),

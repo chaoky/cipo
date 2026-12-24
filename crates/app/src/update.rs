@@ -12,7 +12,7 @@ use crate::{
 use std::{collections::BTreeSet, fmt, mem};
 use teia_core::{
     Collapsed, Command, Done, Edit, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode,
-    Node, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Node, Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
 
 pub enum Message {
@@ -28,6 +28,8 @@ pub enum Message {
     /// Hides or shows what's inside a node.
     Toggle(String),
     SwitchView,
+    /// Swaps the tree for the archive, or back.
+    ToggleArchive,
     /// Goes to the next node that needs the user.
     NextNeeding,
     /// Looks for this text in every node.
@@ -130,6 +132,13 @@ pub enum Failed {
 #[derive(Debug)]
 pub enum Effect {
     Apply(Command),
+    /// The same, for what depends on these programs.
+    ApplyKnowing(Command, Programs),
+    /// Ask what the programs of these nodes are doing, and then do this.
+    LookFirst {
+        command: Command,
+        nodes: Vec<String>,
+    },
     /// Take back this change.
     Undo(Undoable),
     /// Hide the toast in a moment, counted from now.
@@ -140,7 +149,7 @@ pub enum Effect {
     SaveSoon,
     /// Try again later, unless something is saved sooner.
     SaveLater,
-    /// End the program of a node that was deleted.
+    /// End the program of a node that was deleted or archived.
     Close(Terminal),
     /// Start the program of the node with this ID, without opening it.
     Start(String),
@@ -166,6 +175,8 @@ pub enum Effect {
     FocusField(Field),
     /// Give it to the kind in the row with this key.
     FocusKind(String),
+    /// Give it to the other node in the row with this key.
+    FocusOther(String),
     /// Bring the row with this key into view.
     ShowEdge(String),
     /// The row with the first key is gone. If it had the keyboard, the next one gets it, or the field for a new
@@ -217,8 +228,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             model.focus = !model.focus && model.selected.is_some();
             open(model);
         }
+        Message::ToggleArchive => return toggle_archive(model),
         Message::NextNeeding => {
-            if let Some(id) = search::next(model, false, |node| model.needs_you(node)) {
+            let next = search::next(model, &model.graph(), false, |node| model.needs_you(node));
+            if let Some(id) = next {
                 return select(model, &id);
             }
         }
@@ -307,6 +320,9 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             Failed::Broken(reason) => model.problems.broken = Some(reason),
         },
         Message::Saved(save, result) => return saved(model, save, result),
+        Message::News(News::Looked { command, programs }) => {
+            return vec![Effect::ApplyKnowing(command, programs)];
+        }
         Message::News(news) => take_in(model, news),
         Message::Unreadable { node, reason } => unopened(model, node, false, &reason),
     }
@@ -324,6 +340,7 @@ impl Message {
             | Self::Open(_)
             | Self::Toggle(_)
             | Self::SwitchView
+            | Self::ToggleArchive
             | Self::NextNeeding
             | Self::NextMatch { .. }
             | Self::Create { .. }
@@ -377,6 +394,7 @@ impl Message {
                 | Self::NextNeeding
                 | Self::NextMatch { .. }
                 | Self::SwitchView
+                | Self::ToggleArchive
                 | Self::Do { .. }
         )
     }
@@ -410,6 +428,14 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
         | Verb::RemoveEdge
         | Verb::EditKind
         | Verb::Undo => vec![],
+        Verb::Archive => {
+            let effect = archive(model, node.clone());
+            if_possible(model, verb, node, |_| effect)
+        }
+        Verb::Restore => {
+            let kind = model.followed.clone();
+            vec![Effect::Apply(Command::Restore { node, kind })]
+        }
         Verb::Resume => if_possible(model, verb, node, Effect::Start),
         Verb::Recap => if_possible(model, verb, node, Effect::Recap),
         Verb::Sleep => {
@@ -419,12 +445,32 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     }
 }
 
+/// Whether somebody has typed in an agent and not sent it is only looked up now. Without a program, Rex isn't
+/// needed.
+fn archive(model: &Model, node: String) -> Effect {
+    let inside = model.project.get(&node);
+    let inside = inside.map(|node| model.project.with_inside(node, &model.followed));
+    let ids = inside.into_iter().flatten().map(|node| node.id.clone());
+    let nodes: Vec<_> = ids.collect();
+    let has_program = |id: &String| {
+        let running = model.local.nodes.get(id);
+        running.is_some_and(|running| running.terminal.is_some())
+    };
+    let kind = model.followed.clone();
+    let command = Command::Archive { node, kind };
+    if nodes.iter().any(has_program) {
+        Effect::LookFirst { command, nodes }
+    } else {
+        Effect::Apply(command)
+    }
+}
+
 /// The menu can have been open for a while.
 fn if_possible(
     model: &mut Model,
     verb: Verb,
     node: String,
-    effect: fn(String) -> Effect,
+    effect: impl FnOnce(String) -> Effect,
 ) -> Vec<Effect> {
     match model.action(verb, &node) {
         Some(action) if action.refused.is_none() => return vec![effect(node)],
@@ -444,7 +490,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
     let mut effects: Vec<_> = outside
         .map(|Outside::Close(terminal)| Effect::Close(terminal))
         .collect();
-    if verb == Verb::Delete {
+    if matches!(verb, Verb::Delete | Verb::Archive) {
         // A name that couldn't be saved goes with its node.
         model.typing.drop_name_of(&node);
     }
@@ -462,7 +508,8 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
                 naming.alone = model.project.incoming(&node).next().is_none();
             }
         }
-        Verb::Delete => effects.extend(show_on_map(model, source.as_deref())),
+        Verb::Delete | Verb::Archive => effects.extend(show_on_map(model, source.as_deref())),
+        Verb::Restore => effects.extend(show_back(model, &node)),
         Verb::AddEdge => {
             search::added(model, &before);
             effects.extend(table::added(model, &before));
@@ -477,9 +524,9 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
 fn undone(model: &mut Model, change: Undoable, done: Done) -> Vec<Effect> {
     let node = done.node.clone();
     let mut effects = use_done(model, done);
-    if change.did == Verb::Delete {
+    if matches!(change.did, Verb::Delete | Verb::Archive) {
         effects.extend(stop_typing(model));
-        effects.extend(show_on_map(model, Some(&node)));
+        effects.extend(show_back(model, &node));
         effects.push(Effect::HandToRestored);
     } else if model.selected.is_none() && model.project.get(&node).is_some() {
         effects.extend(select(model, &node));
@@ -491,7 +538,10 @@ fn undone(model: &mut Model, change: Undoable, done: Done) -> Vec<Effect> {
 
 /// The node that the tree has this one under.
 fn source_of(model: &Model, project: &Project, id: &str) -> Option<String> {
-    let graph = Graph::new(project, &model.followed);
+    let graph = match project.archived(id) {
+        Some(_) => Graph::archive(project, &model.followed),
+        None => Graph::new(project, &model.followed),
+    };
     let way = graph.way_to(id, &model.collapsed);
     let way = way.or_else(|| graph.way_to(id, &Collapsed::new()))?;
     let source = way.iter().rev().nth(1)?;
@@ -504,6 +554,19 @@ fn show_on_map(model: &mut Model, id: Option<&str>) -> Vec<Effect> {
     id.map_or(vec![], |id| select(model, id))
 }
 
+/// A node that has just come back, in the tree it's in now.
+fn show_back(model: &mut Model, id: &str) -> Vec<Effect> {
+    model.archive = false;
+    show_on_map(model, Some(id))
+}
+
+/// Keeps the search, so that its matches there show. What's selected may have no place there.
+fn toggle_archive(model: &mut Model) -> Vec<Effect> {
+    model.archive = !model.archive;
+    close_missing(model);
+    search::swapped(model)
+}
+
 fn go_to_main(model: &mut Model, id: &str) -> Vec<Effect> {
     let mut effects = select(model, id);
     model.selected_row = None;
@@ -513,7 +576,7 @@ fn go_to_main(model: &mut Model, id: &str) -> Vec<Effect> {
 
 /// A node can have several rows. This one has what's inside it.
 fn main_row(model: &Model, id: &str) -> Option<String> {
-    let graph = model.graph();
+    let graph = model.tree();
     let rows = layout::rows(&graph, &model.collapsed).into_iter();
     let mut rows = rows.chain(layout::loose_rows(&graph));
     let row = rows.find(|row| row.node.id == id && !row.repeated);
@@ -634,7 +697,7 @@ fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
         }
         return save(model, None);
     }
-    let node = model.selected().filter(|node| node.kind == Kind::Note);
+    let node = model.project.get(id).filter(|node| node.kind == Kind::Note);
     let edit = node.and_then(|node| {
         Some(Effect::Apply(Command::Edit(Edit {
             node: node.id.clone(),
@@ -773,11 +836,19 @@ pub fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     if let Some(search) = &mut model.search {
         search.go();
     }
-    let Some(node) = model.project.get(id) else {
+    let Some(node) = model.project.node(id) else {
         deselect(model);
         return vec![];
     };
+    let was_archived = model.selected().is_some_and(|node| model.is_archived(node));
+    let is_archived = model.is_archived(node);
     let id = Some(node.id.clone());
+    if !has_row(model, node) {
+        model.archive = is_archived;
+        search::reload(model);
+    }
+    // An archived node has no card, and there's nothing to start in it. The next one may have a program.
+    model.focus = is_archived || model.focus && !was_archived;
     if model.selected != id {
         model.selected = id;
         model.selected_row = None;
@@ -787,6 +858,11 @@ pub fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     show_selected(model);
     open_empty(model);
     vec![Effect::Reveal, Effect::RevealRow]
+}
+
+fn has_row(model: &Model, node: &Node) -> bool {
+    let nodes = model.tree().in_order();
+    nodes.into_iter().any(|other| other.id == node.id)
 }
 
 /// Slint itself brings a row into view when it gets the keyboard. Together they'd scroll too far, and the second
@@ -801,12 +877,15 @@ fn select_row(model: &mut Model, id: &str, row: String) -> Vec<Effect> {
 /// Opens what hides the selected node, if nothing else leads to it.
 pub fn show_selected(model: &mut Model) {
     let Some(id) = &model.selected else { return };
-    let graph = Graph::new(&model.project, &model.followed);
+    let graph = model.tree();
+    let mut hiding = vec![];
     if graph.way_to(id, &model.collapsed).is_none() {
         let way = graph.way_to(id, &Collapsed::new());
-        for node in way.into_iter().flatten().filter(|node| node.id != *id) {
-            model.collapsed.remove(&node.id);
-        }
+        let way = way.into_iter().flatten().filter(|node| node.id != *id);
+        hiding.extend(way.map(|node| node.id.clone()));
+    }
+    for id in hiding {
+        model.collapsed.remove(&id);
     }
 }
 
@@ -854,17 +933,19 @@ fn use_project(model: &mut Model, project: Project) -> Option<Effect> {
     }
     problems.unopened.retain(|u| project.get(&u.node).is_some());
     let before = mem::replace(&mut model.project, project);
-    if let Some(title) = model.typing.follow(&before, &model.project) {
-        problems.refused = Some(format!("\"{title}\" was deleted."));
+    if let Some(gone) = model.typing.follow(&before, &model.project) {
+        let what = what_became_of(&model.project, gone.node().unwrap_or_default());
+        problems.refused = Some(format!("\"{}\" {what}.", gone.was));
     }
     if let Some(name) = renamed(&before, &model.project, &model.followed) {
         model.followed = name;
     }
     table::follow(model, &before);
+    leave_restored(model, &before);
     close_missing(model);
     search::reload(model);
     if let Some(kind) = table::keep_name(model) {
-        let reason = format!("\"{kind}\" isn't renamed: its edge was removed.");
+        let reason = format!("\"{kind}\" isn't renamed: its edge is gone.");
         model.problems.refused = Some(reason);
     }
     again
@@ -880,9 +961,27 @@ fn follow_mistakes(model: &mut Model, project: &Project) -> Option<Effect> {
     (!new.is_empty()).then_some(Effect::FilesSettleSoon)
 }
 
-/// The text of a deleted note stays open while the user still has to choose what becomes of it.
+/// For a node that's no longer on the map.
+pub fn what_became_of(project: &Project, id: &str) -> &'static str {
+    match project.archived(id) {
+        Some(_) => "was archived",
+        None => "was deleted",
+    }
+}
+
+/// Somebody else has restored the node that the user reads. Opening it there would start its program.
+fn leave_restored(model: &mut Model, before: &Project) {
+    let id = model.selected.as_deref().unwrap_or_default();
+    if before.archived(id).is_some() && model.project.archived(id).is_none() {
+        model.focus = false;
+    }
+}
+
+/// An archived node is only there in the archive. The text of a deleted note stays open while the user still has to
+/// choose what becomes of it.
 fn close_missing(model: &mut Model) {
-    if model.selected().is_none() && !model.typing.is_orphan() {
+    let is_shown = |node: &Node| model.archive || !model.is_archived(node);
+    if !model.selected().is_some_and(is_shown) && !model.typing.is_orphan() {
         deselect(model);
     }
 }
@@ -892,6 +991,8 @@ fn take_in(model: &mut Model, news: News) {
         News::Online => model.problems.offline = None,
         News::Offline(reason) => model.problems.offline = Some(reason),
         News::Doing(programs) => model.programs = programs,
+        // It has an effect, so `take` does it.
+        News::Looked { .. } => {}
         News::Refused(reason) => model.problems.refused = Some(reason),
         News::Unreached(node) => {
             let title = title_of(model, &node);
@@ -901,7 +1002,7 @@ fn take_in(model: &mut Model, news: News) {
         News::Opened(node) => opened(model, &node),
         News::Failed { node, reason } => unopened(model, node, true, &reason),
         News::StillOpen(reason) => {
-            let problem = format!("Deleted, but its terminal is still open: {reason}");
+            let problem = format!("A terminal is still open: {reason}");
             model.problems.refused = Some(problem);
         }
     }
@@ -928,7 +1029,7 @@ fn unopened(model: &mut Model, node: String, is_off: bool, reason: &str) {
 }
 
 fn title_of<'a>(model: &'a Model, node: &'a str) -> &'a str {
-    model.project.get(node).map_or(node, |node| &node.title)
+    model.project.node(node).map_or(node, |node| &node.title)
 }
 
 fn opened(model: &mut Model, node: &str) {
@@ -1192,7 +1293,7 @@ pub mod tests {
         create(&mut model);
         assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
         update(&mut model, Message::News(News::StillOpen("no".into())));
-        let still_open = "Deleted, but its terminal is still open: no";
+        let still_open = "A terminal is still open: no";
         assert_eq!(model.problems.all(&[])[0], still_open);
     }
 
@@ -1216,6 +1317,40 @@ pub mod tests {
         );
         assert!(model.selected.as_deref() != Some("dev") && !model.focus);
         assert_eq!(model.problems.all(&[]), ["no log"]);
+    }
+
+    #[test]
+    fn programs_are_asked_before_archiving_and_nobody_without_one() {
+        let mut model = sample();
+        let archive = |node: &str| {
+            let node = node.into();
+            let verb = Verb::Archive;
+            Message::Do { verb, node }
+        };
+        let effects = update(&mut model, archive("dev"));
+        assert!(matches!(
+            &effects[..],
+            [Effect::Apply(Command::Archive { .. })]
+        ));
+
+        let mut local = model.local.clone();
+        local.nodes.entry("mail".into()).or_default().terminal = Some(terminal_of("mail"));
+        update(&mut model, Message::Local(local));
+        assert!(update(&mut model, archive("mail")).is_empty());
+        assert!(
+            model.problems.refused.is_some(),
+            "nobody knows what it does"
+        );
+        update(&mut model, says([("mail", Doing::Idle)]));
+        let effects = update(&mut model, archive("mail"));
+        let [Effect::LookFirst { command, nodes }] = &effects[..] else {
+            panic!("it isn't asked");
+        };
+        assert!(nodes.contains(&"mail".into()));
+        let (command, programs) = (command.clone(), Programs::new());
+        let looked = Message::News(News::Looked { command, programs });
+        let effects = update(&mut model, looked);
+        assert!(matches!(&effects[..], [Effect::ApplyKnowing(..)]));
     }
 
     /// What the window hears once a node is gone.
@@ -1515,7 +1650,7 @@ pub mod tests {
         let [problem] = model.problems.all(&[])[..] else {
             panic!("the terminal is still open");
         };
-        assert!(problem.starts_with("Deleted, but"));
+        assert!(problem.starts_with("A terminal is"));
     }
 
     /// The project with this node's title or text changed, as if by somebody else.

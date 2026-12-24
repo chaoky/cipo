@@ -31,8 +31,8 @@ pub struct Tools {
     pub start_terminal: With<String, ()>,
     /// Ends a node's program. The error can be a [`Refusal`].
     pub stop: With<String, ()>,
-    /// Asks what a node's program is doing.
-    pub ask: With<String, Programs>,
+    /// Asks what the programs of these nodes are doing.
+    pub ask: With<Vec<String>, Programs>,
     /// Ends the program in a terminal, whatever it's doing.
     pub close: With<Terminal, ()>,
 }
@@ -68,6 +68,9 @@ struct Search {
     /// Words to find in titles and text, in any case. Empty lists every node.
     #[serde(default)]
     query: String,
+    /// Look in the archive instead.
+    #[serde(default)]
+    archived: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -135,6 +138,14 @@ struct Delete {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct WithInside {
+    /// The node's ID.
+    id: String,
+    /// The kind of edge that says what's inside it. `branches` if you leave it out.
+    edge: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct EdgeEnds {
     /// The ID of the node that the edge leads from. Leave it out for your own.
     from: Option<String>,
@@ -184,18 +195,27 @@ struct ChangeKind {
 
 #[tool_router]
 impl Tools {
-    /// Find nodes on the user's map. Every word has to match.
+    /// Find nodes on the user's map. Every word has to match. `in_archive` counts the matches there.
     #[tool(annotations(read_only_hint = true))]
     fn search_nodes(&self, Parameters(search): Parameters<Search>) -> Result<String, String> {
         let project = self.load()?;
         let query = Query::new(&search.query);
-        let found: Vec<_> = project
-            .nodes
-            .iter()
-            .filter(|node| query.matches(&SearchText::of(node)))
-            .map(brief)
-            .collect();
-        let mut answer = json!({ "nodes": found });
+        let find = |nodes: &[Node]| -> Vec<Value> {
+            let found = nodes
+                .iter()
+                .filter(|node| query.matches(&SearchText::of(node)));
+            found.map(brief).collect()
+        };
+        let archived = find(&project.archived);
+        let mut answer = if search.archived {
+            json!({ "archived_nodes": archived })
+        } else {
+            let mut answer = json!({ "nodes": find(&project.nodes) });
+            if !archived.is_empty() {
+                answer["in_archive"] = archived.len().into();
+            }
+            answer
+        };
         let mistakes = project.mistakes();
         if !mistakes.is_empty() {
             let reasons = mistakes.into_iter().map(|flaw| flaw.reason);
@@ -204,13 +224,17 @@ impl Tools {
         Ok(answer.to_string())
     }
 
-    /// Read a node: its text, which is the recap of an agent, and the edges that lead from it and to it.
+    /// Read a node, archived or not: its text, which is the recap of an agent, and the edges that lead from it
+    /// and to it.
     #[tool(annotations(read_only_hint = true))]
     fn read_node(&self, Parameters(read): Parameters<Read>) -> Result<String, String> {
         let project = self.load()?;
         let id = read.id.as_deref().unwrap_or(&self.node);
         let node = project.find(id).map_err(explain_refusal)?;
         let mut answer = whole(&project, node);
+        if project.archived(id).is_some() {
+            answer["archived"] = true.into();
+        }
         answer["yours"] = (node.id == self.node).into();
         Ok(answer.to_string())
     }
@@ -272,7 +296,8 @@ impl Tools {
         Ok(answer.to_string())
     }
 
-    /// Delete a node and the edges that lead to it. Nodes it leads to stay.
+    /// Delete a node and the edges that lead to it. Nodes it leads to stay. For work that's finished, use
+    /// archive_node instead.
     ///
     /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
     /// closed, and a working one is refused. You can't delete your own node. undo brings it back.
@@ -283,22 +308,51 @@ impl Tools {
     ) -> Result<String, String> {
         let seen = version.as_deref().map(read_version).transpose()?;
         // Without an answer, the rules refuse what has a program.
-        let programs = (self.ask)(id.clone()).await.unwrap_or_default();
+        let programs = (self.ask)(vec![id.clone()]).await.unwrap_or_default();
         let node = id.clone();
         let done = self.change(Command::Delete { node, seen }, &programs)?;
         let mut answer = json!({
-            "deleted": done.before.get(&id).map(|node| whole(&done.before, node)),
+            "deleted": done.before.node(&id).map(|node| whole(&done.before, node)),
             "kept_at": store::trash_file(&self.project, &id),
         });
-        if let Some(warning) = done.warning {
-            answer["warning"] = warning.into();
-        }
-        if let Err(error) = self.run(done.effects).await {
-            // The node is gone either way, so this is a part of the answer.
-            let reason = format!("{error:#}. teia closes it the next time it connects");
-            answer["still_open"] = reason.into();
-        }
-        Ok(answer.to_string())
+        self.close_programs(&mut answer, done.effects).await;
+        Ok(with_warning(answer, done.warning))
+    }
+
+    /// Take a node and everything inside it off the map, when its work is finished. The user can still find and
+    /// read it.
+    ///
+    /// Idle agents and terminals among them are closed. If one is working, is your own, or has text that the user
+    /// hasn't sent, nothing is archived. restore_node or undo brings them back.
+    #[tool(annotations(destructive_hint = false))]
+    async fn archive_node(
+        &self,
+        Parameters(WithInside { id, edge }): Parameters<WithInside>,
+    ) -> Result<String, String> {
+        let kind = edge.unwrap_or_else(|| DEFAULT_EDGE.into());
+        let project = self.load()?;
+        let node = project.find(&id).map_err(explain_refusal)?;
+        let known = project.find_kind(&kind).unwrap_or(&kind);
+        let nodes = project.with_inside(node, known).into_iter();
+        // Without an answer, the rules refuse those that have a program.
+        let programs = (self.ask)(nodes.map(|node| node.id.clone()).collect()).await;
+        let command = Command::Archive { node: id, kind };
+        let done = self.change(command, &programs.unwrap_or_default())?;
+        let mut answer = json!({ "archived": moved(&done) });
+        self.close_programs(&mut answer, done.effects).await;
+        Ok(with_warning(answer, done.warning))
+    }
+
+    /// Bring a node and everything inside it back from the archive, with their edges. Nothing starts.
+    #[tool(annotations(destructive_hint = false))]
+    fn restore_node(
+        &self,
+        Parameters(WithInside { id, edge }): Parameters<WithInside>,
+    ) -> Result<String, String> {
+        let kind = edge.unwrap_or_else(|| DEFAULT_EDGE.into());
+        let done = self.change(Command::Restore { node: id, kind }, &Programs::new())?;
+        let answer = json!({ "restored": moved(&done) });
+        Ok(with_warning(answer, done.warning))
     }
 
     /// Add an edge between two nodes that are there already.
@@ -354,10 +408,9 @@ impl Tools {
         let kind = after
             .find_kind(new.as_deref().unwrap_or(&old))
             .unwrap_or(&old);
-        let edges_before = |node: &Node| done.before.get(&node.id).map(|node| node.edges.clone());
+        let edges_before = |node: &Node| done.before.node(&node.id).map(|node| node.edges.clone());
         let changed = after
-            .nodes
-            .iter()
+            .all()
             .filter(|node| edges_before(node).as_ref() != Some(&node.edges));
         let answer = json!({
             "kind": kind,
@@ -376,7 +429,7 @@ impl Tools {
         &self,
         Parameters(Program { id }): Parameters<Program>,
     ) -> Result<String, String> {
-        let node = self.node(&id)?;
+        let node = self.node_on_the_map(&id)?;
         let started = match node.kind {
             Kind::Note => Err(Refusal::NothingToStart.into()),
             Kind::Terminal => (self.start_terminal)(id.clone())
@@ -400,15 +453,15 @@ impl Tools {
         &self,
         Parameters(Program { id }): Parameters<Program>,
     ) -> Result<String, String> {
-        if self.node(&id)?.kind == Kind::Note {
+        if self.node_on_the_map(&id)?.kind == Kind::Note {
             return Err("A note has nothing to stop.".into());
         }
         (self.stop)(id.clone()).await.map_err(explain)?;
         Ok(json!({ "stopped": id }).to_string())
     }
 
-    /// Take back your last change to the map. Deleting and editing a node, and every change to edges and their
-    /// kinds, can be undone. What others changed since stays, and if that was about the same, this is refused.
+    /// Take back your last change to the map. Deleting, archiving and editing a node, and every change to edges and
+    /// their kinds, can be undone. What others changed since stays, and if that was about the same, this is refused.
     ///
     /// A deleted node comes back with its edges. Its program isn't started again, but an agent keeps its
     /// conversation. You can't undo what the user or another agent did.
@@ -433,9 +486,14 @@ impl Tools {
         Ok(answer.to_string())
     }
 
-    fn node(&self, id: &str) -> Result<Node, String> {
+    fn node_on_the_map(&self, id: &str) -> Result<Node, String> {
         let project = self.load()?;
-        project.find(id).cloned().map_err(explain_refusal)
+        let node = project.find(id).map_err(explain_refusal)?;
+        let title = node.title.clone();
+        match project.archived(id) {
+            Some(_) => Err(explain_refusal(Refusal::Archived { title })),
+            None => Ok(node.clone()),
+        }
     }
 
     fn load(&self) -> Result<Project, String> {
@@ -489,20 +547,32 @@ impl Tools {
             })
     }
 
-    async fn run(&self, effects: Vec<Effect>) -> Result<()> {
+    /// The change is made either way, so what goes wrong is a part of the answer.
+    async fn close_programs(&self, answer: &mut Value, effects: Vec<Effect>) {
         for Effect::Close(terminal) in effects {
-            (self.close)(terminal).await?;
+            if let Err(error) = (self.close)(terminal).await {
+                let reason = format!("{error:#}. teia closes it the next time it connects");
+                answer["still_open"] = reason.into();
+            }
         }
-        Ok(())
     }
 }
 
-const UNDOABLE: &str =
-    "Only deleting, editing and changes to edges can be undone, and only your last change.";
+const UNDOABLE: &str = "Only deleting, archiving, editing and changes to edges can be undone, and only your last change.";
+
+/// The nodes that a change has put into the archive, or taken out.
+fn moved(done: &Done) -> Vec<Value> {
+    let (before, after) = (&done.before, &done.loaded.project);
+    let is_moved = |node: &&Node| before.get(&node.id).is_some() != after.get(&node.id).is_some();
+    let nodes = after.all().filter(is_moved);
+    nodes
+        .map(|node| json!({ "id": node.id, "title": node.title }))
+        .collect()
+}
 
 fn has_edge(project: &Project, link: &Link) -> bool {
     let edges = project
-        .get(&link.from)
+        .node(&link.from)
         .into_iter()
         .flat_map(|node| &node.edges);
     edges
@@ -512,12 +582,12 @@ fn has_edge(project: &Project, link: &Link) -> bool {
 
 /// Both ways, for a reason. Empty if one of the nodes isn't there, because the reason says so already.
 fn edges_between(project: &Project, link: &Link) -> String {
-    if project.get(&link.from).is_none() || project.get(&link.to).is_none() {
+    if project.node(&link.from).is_none() || project.node(&link.to).is_none() {
         return String::new();
     }
     let ways = [(&link.from, &link.to), (&link.to, &link.from)];
     let edges = ways.into_iter().flat_map(|(from, to)| {
-        let edges = project.get(from).into_iter().flat_map(|node| &node.edges);
+        let edges = project.node(from).into_iter().flat_map(|node| &node.edges);
         let edges = edges.filter(move |edge| edge.to == *to);
         edges.map(move |edge| format!("\"{}\" from {from} to {to}", edge.kind))
     });
@@ -550,8 +620,9 @@ fn explain_refusal(refusal: Refusal) -> String {
     match &refusal {
         Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
         Refusal::Broken(_) => {
-            format!("Its file in .teia/nodes has a mistake. Nothing was changed. {refusal}")
+            format!("Its file in .teia has a mistake. Nothing was changed. {refusal}")
         }
+        Refusal::Archived { .. } => format!("{refusal} restore_node brings it back."),
         Refusal::Working { .. } => {
             format!("{refusal} Wait for it, or ask the user to interrupt it.")
         }
@@ -567,6 +638,7 @@ fn explain_refusal(refusal: Refusal) -> String {
         ),
         Refusal::Late => format!("{refusal} {UNDOABLE}"),
         Refusal::Own(_)
+        | Refusal::NotArchived { .. }
         | Refusal::NothingToStart
         | Refusal::NoRex
         | Refusal::Unknown
@@ -648,18 +720,22 @@ fn whole(project: &Project, node: &Node) -> Value {
     answer["dir"] = json!(node.dir);
     answer["edges"] = project
         .edges_of(node)
-        .filter_map(|edge| Some(end(edge, project.get(&edge.to)?)))
+        .filter_map(|edge| Some(end(project, edge, project.node(&edge.to)?)))
         .collect();
     answer["incoming"] = project
         .incoming(&node.id)
-        .map(|(source, edge)| end(edge, source))
+        .map(|(source, edge)| end(project, edge, source))
         .collect();
     answer
 }
 
 /// The other end of an edge.
-fn end(edge: &Edge, node: &Node) -> Value {
-    json!({ "kind": edge.kind, "node": node.id, "title": node.title })
+fn end(project: &Project, edge: &Edge, node: &Node) -> Value {
+    let mut end = json!({ "kind": edge.kind, "node": node.id, "title": node.title });
+    if project.archived(&node.id).is_some() {
+        end["archived"] = true.into();
+    }
+    end
 }
 
 #[tool_handler]
@@ -673,8 +749,8 @@ impl ServerHandler for Tools {
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. edit_node needs \
                  the version you read, and is refused if the user has changed the node since: read \
-                 it again, and keep what they wrote. undo takes back your last change, if you deleted or \
-                 edited a node, or changed edges. \
+                 it again, and keep what they wrote. undo takes back your last change, if you deleted, \
+                 archived or edited a node, or changed edges. \
                  SendMessage only reaches an agent that's on, so call start_node first if it's asleep. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \
@@ -743,8 +819,8 @@ mod tests {
     fn searches_titles_and_text() {
         let (_folder, tools) = tools();
         let search = |query: &str| {
-            let query = query.into();
-            let found = json(tools.search_nodes(Parameters(Search { query })));
+            let (query, archived) = (query.into(), false);
+            let found = json(tools.search_nodes(Parameters(Search { query, archived })));
             found["nodes"].as_array().unwrap().len()
         };
         assert_eq!(search(""), 2);
@@ -765,7 +841,7 @@ mod tests {
         .unwrap();
     }
 
-    fn says(program: teia_core::Program) -> With<String, Programs> {
+    fn says(program: teia_core::Program) -> With<Vec<String>, Programs> {
         Box::new(move |_| {
             let terminal = ("s".to_owned(), "b".to_owned()).into();
             let programs = [(terminal, program.clone())].into();
@@ -799,6 +875,64 @@ mod tests {
         assert!(still_open.starts_with("Rex isn't running. teia closes it"));
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
         assert_eq!(Local::load(folder.path()).unwrap().closing.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn archives_with_everything_inside_and_restores() {
+        let (folder, mut tools) = tools();
+        let inside = |id: &str| {
+            let (id, edge) = (id.into(), Some("Branches".into()));
+            Parameters(WithInside { id, edge })
+        };
+        let own = tools.archive_node(inside("root")).await.unwrap_err();
+        assert!(own.contains("has it inside"), "{own}");
+        tools.node = "x".into();
+        give_terminal(&folder, "pay");
+        let unknown = tools.archive_node(inside("root")).await.unwrap_err();
+        assert_eq!(unknown, "Rex isn't answering.");
+        tools.ask = says(teia_core::Program::Unsent);
+        let unsent = tools.archive_node(inside("root")).await.unwrap_err();
+        assert!(unsent.contains("unsent text in \"Checkout\""), "{unsent}");
+        assert_eq!(tools.load().unwrap().archived, []);
+
+        let resting = says(teia_core::Program::Resting);
+        tools.ask = Box::new(move |ids| {
+            assert_eq!(ids, ["root", "pay"]);
+            resting(ids)
+        });
+        let done = json(tools.archive_node(inside("root")).await);
+        let both = json!([
+            { "id": "pay", "title": "Checkout" },
+            { "id": "root", "title": "Shop" },
+        ]);
+        assert_eq!(done["archived"], both);
+        assert!(done["still_open"].is_string());
+
+        let search = |archived| {
+            let query = "shop".into();
+            json(tools.search_nodes(Parameters(Search { query, archived })))
+        };
+        assert_eq!(search(false), json!({ "nodes": [], "in_archive": 1 }));
+        assert_eq!(search(true)["archived_nodes"][0]["id"], "root");
+        let read = |id: &str| {
+            json(tools.read_node(Parameters(Read {
+                id: Some(id.into()),
+            })))
+        };
+        assert_eq!(read("root")["archived"], true);
+        assert_eq!(read("root")["edges"][0]["archived"], true);
+        let id = "pay".into();
+        let refused = tools.start_node(Parameters(Program { id })).await;
+        let refused = refused.unwrap_err();
+        assert_eq!(
+            refused,
+            "\"Checkout\" is archived. restore_node brings it back."
+        );
+
+        assert_eq!(json(tools.restore_node(inside("root")))["restored"], both);
+        assert_eq!(read("root")["archived"], Value::Null);
+        let again = tools.restore_node(inside("root")).unwrap_err();
+        assert_eq!(again, "\"Shop\" isn't archived.");
     }
 
     #[tokio::test]
@@ -891,8 +1025,8 @@ mod tests {
         is_told(tools.create_node(Parameters(create)).await);
 
         let search = || {
-            let query = String::new();
-            json(tools.search_nodes(Parameters(Search { query })))
+            let (query, archived) = (String::new(), false);
+            json(tools.search_nodes(Parameters(Search { query, archived })))
         };
         let found = search();
         assert_eq!(found["nodes"].as_array().unwrap().len(), 1);

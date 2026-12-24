@@ -11,8 +11,8 @@ mod sleep;
 mod start;
 
 pub use agent::{follow_session, note_turn, start_agent};
-use close::close_noted;
-pub use close::{ask_program, close_terminal};
+pub use close::{ask_programs, close_terminal};
+use close::{close_noted, look_at};
 pub use connection::{Ask, News, View, start};
 pub use doing::{Doing, Seen};
 pub use limit::check_message;
@@ -24,7 +24,7 @@ use crate::Config;
 use anyhow::{Result, ensure};
 use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Actor, Kind, Local, Running, Terminal, store};
+use teia_core::{Actor, Command, Kind, Local, Running, Terminal, store};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
@@ -82,7 +82,7 @@ impl<'a> Programs<'a> {
         Ok(programs)
     }
 
-    /// Ends the program of a node that was deleted, unless the node is back.
+    /// Ends the program of a node that was deleted or archived, unless the node is back.
     async fn close(&mut self, terminal: &Terminal) -> Result<()> {
         let closed = close_noted(self.config, &self.client, &self.session, terminal).await;
         self.reload()?;
@@ -125,6 +125,21 @@ impl<'a> Programs<'a> {
             (self.news)(News::Refused(format!("{error:#}")));
         }
         self.unless_lost(slept).map(drop)
+    }
+
+    /// Finds out what the programs of these nodes are doing, before this is done to them.
+    async fn look_first(&mut self, command: Command, nodes: &[String]) -> Result<()> {
+        let (client, session) = (&self.client, &self.session);
+        let programs = look_at(self.config, client, session, nodes).await;
+        if let Err(error) = &programs
+            && !self.client.is_closed()
+        {
+            (self.news)(News::Refused(format!("{error:#}")));
+        }
+        if let Some(programs) = self.unless_lost(programs)? {
+            (self.news)(News::Looked { command, programs });
+        }
+        Ok(())
     }
 
     /// Asks an agent for a recap. Whether it writes one shows in its terminal.
@@ -221,7 +236,7 @@ impl<'a> Programs<'a> {
         let Ok(loaded) = store::settle(&self.config.project) else {
             return self.reload();
         };
-        ensure!(loaded.project.has(node), "it was deleted");
+        ensure!(loaded.project.has(node), "it was deleted or archived");
         self.local = loaded.local;
         Ok(())
     }

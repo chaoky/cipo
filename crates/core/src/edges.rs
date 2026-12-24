@@ -151,7 +151,7 @@ pub fn edit_kind(
         from: was.clone(),
         to: name.clone(),
     });
-    let sources = now.project.nodes.iter().filter(|_| renamed.is_some());
+    let sources = now.project.all().filter(|_| renamed.is_some());
     let sources = sources.filter(|node| node.edges.iter().any(|edge| edge.kind == was));
     Ok(Change {
         kind: Some(was.into()),

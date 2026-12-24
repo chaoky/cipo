@@ -1,8 +1,8 @@
 //! A change as it's written down: before it's made, so that it can be finished, and in the log.
 
 use crate::{
-    Actor, Detail, Terminal, Verb,
-    files::{inside, read_bytes, remove, write},
+    Actor, Detail, Node, Terminal, Verb,
+    files::{inside, move_file, read_bytes, remove, write},
     settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
@@ -35,6 +35,9 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loose: Vec<String>,
     pub files: Vec<FileChange>,
+    /// The nodes that are archived or restored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Move>,
     /// The terminals that go with it.
     pub close: Vec<Terminal>,
 }
@@ -42,18 +45,67 @@ pub struct Entry {
 impl Entry {
     /// Whether it changes nothing.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.close.is_empty()
+        self.changes_nothing_in_files() && self.close.is_empty()
+    }
+
+    pub fn changes_nothing_in_files(&self) -> bool {
+        self.files.is_empty() && self.moves.is_empty()
+    }
+
+    /// The IDs of the nodes whose files it changes or moves.
+    pub fn nodes(&self) -> impl Iterator<Item = &str> {
+        let files = self.files.iter().filter_map(|file| file.path.node());
+        let files = files.map(|(_, id)| id);
+        files.chain(self.moves.iter().map(|one| &one.node[..]))
     }
 
     /// Whether it only changes nodes that are there before and after it. Then either all of them can have it
     /// or none, whatever else has happened to the project.
     pub fn is_in_place(&self) -> bool {
         self.files.iter().all(|file| match file.path {
-            Place::Node(_) => file.before.is_some() && file.after.is_some(),
+            Place::Node(_) | Place::Archive(_) => file.before.is_some() && file.after.is_some(),
             Place::Trash(_) => false,
             Place::Settings => true,
         })
     }
+}
+
+/// Which folder a node's file is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shelf {
+    Nodes,
+    Archive,
+}
+
+impl Shelf {
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Nodes => NODES,
+            Self::Archive => ARCHIVE,
+        }
+    }
+
+    pub fn place(self, id: &str) -> Place {
+        match self {
+            Self::Nodes => Place::Node(id.into()),
+            Self::Archive => Place::Archive(id.into()),
+        }
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Nodes => Self::Archive,
+            Self::Archive => Self::Nodes,
+        }
+    }
+}
+
+/// A node's file goes to this folder from the other one, whatever is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Move {
+    pub node: String,
+    pub to: Shelf,
 }
 
 /// A file's exact text. `None` when there is no file.
@@ -71,6 +123,7 @@ pub struct FileChange {
 pub enum Place {
     /// With the node's ID.
     Node(String),
+    Archive(String),
     Trash(String),
     Settings,
 }
@@ -137,11 +190,66 @@ impl FileChange {
 
     /// Whether it takes a node out of the project.
     pub fn removes_node(&self) -> bool {
-        matches!(self.path, Place::Node(_)) && self.after.is_none()
+        self.path.node().is_some() && self.after.is_none()
     }
 }
 
-const NODES: &str = "nodes/";
+impl Move {
+    pub fn back(&self) -> Self {
+        Self {
+            node: self.node.clone(),
+            to: self.to.other(),
+        }
+    }
+
+    fn from(&self) -> Place {
+        self.to.other().place(&self.node)
+    }
+
+    pub fn place(&self) -> Place {
+        self.to.place(&self.node)
+    }
+
+    /// One that can't be used counts as edited while it's still to be moved, and so does one that's gone, or in
+    /// both folders.
+    pub fn state(&self, project: &Path) -> Result<State> {
+        let (from, to) = (self.from().find(project)?, self.place().find(project)?);
+        let is_there = |path: &Path| path.symlink_metadata().is_ok();
+        Ok(match (is_there(&from), is_there(&to)) {
+            (true, false) if self.can_be_used(&from) => State::Before,
+            (false, true) => State::After,
+            _ => State::Edited,
+        })
+    }
+
+    fn can_be_used(&self, path: &Path) -> bool {
+        fs::read_to_string(path).is_ok_and(|text| Node::parse(&self.node, &text).is_ok())
+    }
+
+    /// Says how the file was. Nothing is ever overwritten.
+    pub fn make(&self, project: &Path) -> Result<State> {
+        let state = self.state(project)?;
+        if state != State::Before {
+            return Ok(state);
+        }
+        let (from, to) = (self.from().find(project)?, self.place().find(project)?);
+        fs::create_dir_all(to.parent().context("no folder")?)?;
+        // Somebody can have been quicker than the look above.
+        let is_moved = move_file(&from, &to)?;
+        Ok(if is_moved { state } else { State::Edited })
+    }
+
+    /// The opposite of `make`.
+    pub fn take_back(&self, project: &Path) -> Result<()> {
+        if self.state(project)? == State::After {
+            self.back().make(project)?;
+        }
+        Ok(())
+    }
+}
+
+pub const NODES: &str = "nodes/";
+pub const ARCHIVE: &str = "archive/";
 const TRASH: &str = ".local/trash/";
 
 impl Place {
@@ -156,8 +264,17 @@ impl Place {
     /// Of the node it's about.
     pub fn id(&self) -> Option<&str> {
         match self {
-            Self::Node(id) | Self::Trash(id) => Some(id),
+            Self::Node(id) | Self::Archive(id) | Self::Trash(id) => Some(id),
             Self::Settings => None,
+        }
+    }
+
+    /// The node whose file it is, unless that's only a deleted one.
+    pub fn node(&self) -> Option<(Shelf, &str)> {
+        match self {
+            Self::Node(id) => Some((Shelf::Nodes, id)),
+            Self::Archive(id) => Some((Shelf::Archive, id)),
+            Self::Trash(_) | Self::Settings => None,
         }
     }
 }
@@ -166,6 +283,7 @@ impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Node(id) => write!(f, "{NODES}{id}.md"),
+            Self::Archive(id) => write!(f, "{ARCHIVE}{id}.md"),
             Self::Trash(id) => write!(f, "{TRASH}{id}.md"),
             Self::Settings => f.write_str(SETTINGS),
         }
@@ -181,7 +299,8 @@ impl FromStr for Place {
         }
         let id = |folder| path.strip_prefix(folder)?.strip_suffix(".md");
         let node = id(NODES).map(|id| (id, Self::Node(id.into())));
-        node.or_else(|| id(TRASH).map(|id| (id, Self::Trash(id.into()))))
+        node.or_else(|| id(ARCHIVE).map(|id| (id, Self::Archive(id.into()))))
+            .or_else(|| id(TRASH).map(|id| (id, Self::Trash(id.into()))))
             .filter(|(id, _)| is_plain(id))
             .map(|(_, place)| place)
             .ok_or_else(|| format!("{path:?} isn't a file that a change can touch"))
@@ -216,6 +335,7 @@ mod tests {
         for path in [
             "teia.toml",
             "nodes/7f3a.md",
+            "archive/7f3a.md",
             ".local/trash/7f3a.md",
             "nodes/a b.md",
             "nodes/a\\b.md",
@@ -242,6 +362,8 @@ mod tests {
             ".local/trash/../running.md",
             ".local/teia.toml",
             "nodes/teia.toml",
+            "archive/../a.md",
+            "archive/.md",
             "./teia.toml",
         ] {
             assert!(path.parse::<Place>().is_err(), "{path}");
@@ -268,6 +390,7 @@ mod tests {
                 before: Some("+++\n".into()),
                 after: None,
             }],
+            moves: vec![],
             close: vec![("s".to_owned(), "b".to_owned()).into()],
         };
         let line = serde_json::to_string(&entry).unwrap();

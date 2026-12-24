@@ -802,16 +802,16 @@ fn set_terminal(shop: &Shop, terminal: Option<Terminal>) {
 }
 
 #[test]
-fn a_click_on_sleep_does_not_delete_when_the_menu_has_just_changed() {
+fn a_click_on_sleep_does_not_archive_when_the_menu_has_just_changed() {
     let shop = with_an_agent_that_is_on();
     shop.click_on("Actions");
     let position = centre(&shop.find("Sleep").unwrap());
     shop.send(WindowEvent::PointerMoved { position });
-    // Somebody else puts it to sleep, and Delete takes that place.
+    // Somebody else puts it to sleep, and Archive takes that place.
     set_terminal(&shop, None);
     assert!(shop.find("Sleep").is_none());
-    let delete = shop.find("Delete").unwrap();
-    assert_eq!(centre(&delete), position);
+    let archive = shop.find("Archive").unwrap();
+    assert_eq!(centre(&archive), position);
     shop.click(position);
     assert!(shop.has("g"), "the user can't have read it");
     mock_elapsed_time(PAUSE);

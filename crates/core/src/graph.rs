@@ -21,17 +21,34 @@ pub struct Tree<'a> {
 }
 
 impl<'a> Graph<'a> {
+    /// Of the nodes that aren't archived.
     pub fn new(project: &'a Project, kind: &str) -> Self {
-        let targets: HashMap<_, _> = project
-            .nodes
-            .iter()
-            .map(|node| (&node.id[..], targets(project, node, kind)))
-            .filter(|(_, targets)| !targets.is_empty())
-            .collect();
+        let targets = |node| targets(project, node, kind, |to| project.get(to));
+        Self::of(project.nodes.iter().collect(), targets)
+    }
+
+    /// Of the archived nodes, and of the others that an edge ties to one of them.
+    pub fn archive(project: &'a Project, kind: &str) -> Self {
+        let archived: HashSet<_> = project.archived.iter().map(|node| &node.id[..]).collect();
+        let targets = |node: &'a Node| {
+            let from_archive = archived.contains(&node.id[..]);
+            let is_shown = |to: &str| from_archive || archived.contains(to);
+            targets(project, node, kind, |to| {
+                project.node(to).filter(|_| is_shown(to))
+            })
+        };
+        let graph = Self::of(project.all().collect(), targets);
+        let is_archived = |node: &&Node| archived.contains(&node.id[..]);
+        let loose = graph.loose.iter().copied().filter(is_archived).collect();
+        Self { loose, ..graph }
+    }
+
+    fn of(nodes: Vec<&'a Node>, targets: impl Fn(&'a Node) -> Vec<&'a Node>) -> Self {
+        let own = nodes.iter().map(|node| (&node.id[..], targets(node)));
+        let targets: HashMap<_, _> = own.filter(|(_, targets)| !targets.is_empty()).collect();
         let entered: HashSet<_> = targets.values().flatten().map(|n| &n.id[..]).collect();
-        let (tied, loose) = project
-            .nodes
-            .iter()
+        let (tied, loose) = nodes
+            .into_iter()
             .partition(|n| targets.contains_key(&n.id[..]) || entered.contains(&n.id[..]));
         let mut graph = Self {
             targets,
@@ -151,11 +168,16 @@ impl<'a> Tree<'a> {
     }
 }
 
-fn targets<'a>(project: &'a Project, node: &'a Node, kind: &str) -> Vec<&'a Node> {
+fn targets<'a>(
+    project: &'a Project,
+    node: &'a Node,
+    kind: &str,
+    find: impl Fn(&'a str) -> Option<&'a Node>,
+) -> Vec<&'a Node> {
     project
         .edges_of(node)
         .filter(|edge| edge.kind == kind)
-        .filter_map(|edge| project.get(&edge.to))
+        .filter_map(|edge| find(&edge.to))
         .collect()
 }
 
@@ -191,6 +213,7 @@ pub mod tests {
             settings: Settings::default(),
             settings_problem: None,
             broken: vec![],
+            archived: vec![],
             nodes: nodes.iter().map(node).collect(),
         }
     }
@@ -214,6 +237,28 @@ pub mod tests {
         );
         let nothing = Graph::new(&project, "blocks");
         assert_eq!(ids(&nothing.loose), "abcd");
+    }
+
+    #[test]
+    fn the_archive_shows_other_nodes_only_next_to_an_archived_one() {
+        let mut project = project(&[
+            ("a", "b c"),
+            ("b", "x"),
+            ("c", ""),
+            ("x", "y d"),
+            ("y", ""),
+            ("z", ""),
+            ("d", "c"),
+        ]);
+        let is_archived = |node: &mut Node| ["x", "y", "z"].contains(&&node.id[..]);
+        project.archived = project.nodes.extract_if(.., is_archived).collect();
+        let archive = Graph::archive(&project, "leads to");
+        assert_eq!(ids(&archive.in_order()), "bxydz");
+        assert_eq!(ids(&archive.loose), "z");
+        assert_eq!(ids(&Graph::new(&project, "leads to").in_order()), "abcd");
+        // Archiving and restoring stay on their side.
+        let along = |id: &str| ids(&project.with_inside(project.node(id).unwrap(), "leads to"));
+        assert_eq!((along("a"), along("x")), ("abc".into(), "xy".into()));
     }
 
     #[test]

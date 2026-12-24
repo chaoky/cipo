@@ -12,6 +12,7 @@ use crate::{
         self, Card, Conflict, EdgeKind, EdgeRow, MapLine, NodeAction, NodeInfo, Offer, Status,
         TextBlock, Toast, TreeRow,
     },
+    update::what_became_of,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -30,6 +31,12 @@ pub struct Shown {
     /// What's typed in the search field.
     pub search: String,
     pub no_matches: bool,
+    /// How many matches are in the archive, while it isn't open.
+    pub in_archive: usize,
+    /// The tree shows the archive.
+    pub archive: bool,
+    /// The selected node is archived.
+    pub read_only: bool,
     pub rows: Vec<TreeRow>,
     /// Nodes without an edge of that kind.
     pub loose: Vec<TreeRow>,
@@ -130,13 +137,15 @@ pub enum Focus {
 
 pub fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
-    let graph = model.graph();
+    let (graph, tree) = (model.graph(), model.tree());
     let search = model.search.as_ref();
     let unsaved = model.typing.problems(&model.project);
     let problems = model.problems.all(&unsaved);
-    let inside = Inside::new(model, &graph);
-    let rows = layout::rows(&graph, &model.collapsed);
-    let loose = layout::loose_rows(&graph);
+    let inside = Inside::new(model, &tree);
+    let on_map = model.archive.then(|| Inside::new(model, &graph));
+    let on_map = on_map.as_ref().unwrap_or(&inside);
+    let rows = layout::rows(&tree, &model.collapsed);
+    let loose = layout::loose_rows(&tree);
     let selected = selected_row(model, rows.iter().chain(&loose));
     let map = layout::map(&graph, &model.collapsed);
     let kinds = kinds(model);
@@ -149,6 +158,9 @@ pub fn view(model: &Model) -> Shown {
         followed: followed.unwrap_or_default(),
         search: search.map(|search| search.text.clone()).unwrap_or_default(),
         no_matches: search.is_some_and(Search::finds_nothing),
+        in_archive: search.map_or(0, Search::in_archive),
+        archive: model.archive,
+        read_only: table::is_read_only(model),
         naming: name(model, &rows, &loose),
         rows: rows
             .iter()
@@ -158,9 +170,9 @@ pub fn view(model: &Model) -> Shown {
             .iter()
             .map(|row| tree_row(model, &inside, &[], row, selected))
             .collect(),
-        table: table(model, &inside, &map),
+        table: table(model, on_map, &map),
         renamed: model.renamed.clone(),
-        map: self::map(model, &inside, map),
+        map: self::map(model, on_map, map),
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
@@ -168,7 +180,7 @@ pub fn view(model: &Model) -> Shown {
         problems: problems.join("\n\n"),
         conflict: conflict(model),
         toast: model.notice.as_ref().map(|notice| toast(model, notice)),
-        selected: model.selected().map(|node| info(model, &inside, node)),
+        selected: model.selected().map(|node| info(model, on_map, node)),
         actions: model
             .selected()
             .map(|node| actions(model, node))
@@ -201,7 +213,7 @@ fn conflict(model: &Model) -> Option<Conflict> {
     let (id, draft) = model.typing.conflict(model.selected.as_deref())?;
     let as_new = ("Keep as new", "Drop");
     let (what, (keep, drop)) = match draft.state {
-        DraftState::Deleted => ("was deleted", as_new),
+        DraftState::Deleted => (what_became_of(&model.project, id), as_new),
         DraftState::NotANote => ("is no longer a note", as_new),
         _ => ("was changed", ("Keep mine", "Use theirs")),
     };
@@ -232,7 +244,7 @@ fn what_happened(model: &Model, loss: &Loss) -> String {
             format!("\"{}\" changed itself", change.title)
         }
         Actor::User => label(&what),
-        Actor::Agent(id) => match model.project.get(id) {
+        Actor::Agent(id) => match model.project.node(id) {
             Some(agent) => format!("\"{}\" {what}", agent.title),
             None => format!("An agent {what}"),
         },
@@ -260,6 +272,8 @@ fn what_changed(change: &Undoable) -> String {
             let (from, to) = (name_of(did, from), name_of(did, to));
             format!("renamed \"{from}\" to \"{to}\"")
         }
+        (Some(Detail::Inside(count)), _) => format!("archived \"{title}\" with {count} inside"),
+        (_, Verb::Archive) => format!("archived \"{title}\""),
         (_, Verb::Delete) => format!("deleted \"{title}\""),
         (_, Verb::EditKind) => format!("changed the line of \"{title}\""),
         _ => format!("changed \"{title}\""),
@@ -278,8 +292,15 @@ fn name_of(did: Verb, name: &str) -> String {
 /// Creating has a button of its own, and editing happens in place.
 fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
     let actions = model.actions(node).into_iter();
+    let count = model.project.with_inside(node, &model.followed).len() - 1;
+    let with_inside = |label: &str| match count {
+        0 => label.to_owned(),
+        _ => format!("{label} with {count} inside"),
+    };
     let named = actions.filter_map(|action| {
         let (verb, label) = match action.verb {
+            Verb::Archive => (ui::Verb::Archive, &with_inside("Archive")[..]),
+            Verb::Restore => (ui::Verb::Restore, &with_inside("Restore")[..]),
             Verb::Resume => (ui::Verb::Resume, "Resume"),
             Verb::Sleep => (ui::Verb::Sleep, "Sleep"),
             Verb::Recap => (ui::Verb::Recap, "Recap"),
@@ -380,8 +401,8 @@ fn edge_row(
     link: &Link,
     kind: EdgeKind,
 ) -> Option<EdgeRow> {
-    let from = model.project.get(&link.from)?;
-    let to = model.project.get(&link.to);
+    let from = model.project.node(&link.from)?;
+    let to = model.project.node(&link.to);
     let out = from.id == node.id;
     let end = if out { to } else { Some(from) };
     // A card that a collapsed node hides has no line.
@@ -524,7 +545,7 @@ struct Inside<'a>(HashMap<&'a str, HashSet<&'a str>>);
 
 impl<'a> Inside<'a> {
     fn new(model: &'a Model, graph: &Graph<'a>) -> Self {
-        let nodes = model.project.nodes.iter();
+        let nodes = model.project.all();
         Self(
             nodes
                 .map(|node| (&node.id[..], graph.inside(node)))
@@ -570,6 +591,8 @@ fn tree_row(
     };
     let born = model.born.as_ref();
     let born = born.is_some_and(|born| is_row_of(born, &row.key));
+    // In the archive, a node that isn't archived is only there for its edge.
+    let is_guest = model.archive && !model.is_archived(row.node) && !model.is_selected(row.node);
     TreeRow {
         key: row.key.as_str().into(),
         node,
@@ -589,14 +612,14 @@ fn tree_row(
         selected: is_clicked,
         also: !is_clicked && model.is_selected(row.node),
         born,
-        dim: !born && search::is_dim(model, row.node),
+        dim: !born && (is_guest || search::is_dim(model, row.node)),
     }
 }
 
 fn main_place(model: &Model, rows: &[Row], node: &Node) -> String {
     let mut rows = rows.iter();
     let main = rows.find(|row| row.node.id == node.id && !row.repeated);
-    let above = main.and_then(|main| model.project.get(main.key.rsplit('/').nth(1)?));
+    let above = main.and_then(|main| model.project.node(main.key.rsplit('/').nth(1)?));
     match above {
         Some(above) => format!("under \"{}\"", above.title),
         None => "at the top level".into(),
@@ -674,7 +697,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
         let text = draft.map_or(&node.body, |draft| &draft.text);
         Focus::Text {
             blocks: text::blocks(text),
-            editable: node.kind == Kind::Note,
+            editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),
         }
     }
@@ -683,6 +706,10 @@ fn focus(model: &Model, node: &Node) -> Focus {
 /// What a text doesn't say by itself, because Focus has no buttons.
 fn about(model: &Model, node: &Node) -> String {
     match node.kind {
+        Kind::Agent if model.is_archived(node) => match node.body.is_empty() {
+            true => "Empty".into(),
+            false => String::new(),
+        },
         Kind::Agent => about_agent(model, node),
         Kind::Note | Kind::Terminal if node.body.is_empty() => "Empty".into(),
         Kind::Note | Kind::Terminal => String::new(),
@@ -717,7 +744,7 @@ fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
         kind: kind(node.kind),
         title: node.title.as_str().into(),
         status: status(node.kind, doing),
-        tip: tip(node, doing).into(),
+        tip: tip(node, doing, model.is_archived(node)).into(),
         attention: attention(model, inside, node).into(),
     }
 }
@@ -753,8 +780,11 @@ fn status_name(kind: Kind, status: Status) -> &'static str {
 }
 
 /// The status, and below it the question, what it's at, or what the node says.
-fn tip(node: &Node, doing: Option<&Doing>) -> String {
-    let status = status_name(node.kind, status(node.kind, doing));
+fn tip(node: &Node, doing: Option<&Doing>, is_archived: bool) -> String {
+    let status = match is_archived {
+        true => "Archived",
+        false => status_name(node.kind, status(node.kind, doing)),
+    };
     let more = match doing {
         Some(Doing::NeedsYou(on) | Doing::Working(on)) if !on.is_empty() => on.clone(),
         _ => node.gist(),
@@ -965,16 +995,17 @@ mod tests {
         let mut model = sample();
         update(&mut model, Message::Select("mail".into()));
         let pair = |label: &str, refused: &str| (label.to_owned(), refused.to_owned());
+        let archive = || pair("Archive", "");
         let delete = || pair("Delete", "");
         let elsewhere = pair("Resume", "transcript not on this computer");
-        assert_eq!(menu(&model), [elsewhere, delete()]);
+        assert_eq!(menu(&model), [elsewhere, archive(), delete()]);
         change_running(&mut model, "mail", |mail| {
             mail.claude_session = Some("talk".into());
         });
         let expired = pair("Resume", "transcript expired");
-        assert_eq!(menu(&model), [expired, delete()]);
+        assert_eq!(menu(&model), [expired, archive(), delete()]);
         update(&mut model, Message::Transcripts(["talk".into()].into()));
-        assert_eq!(menu(&model), [pair("Resume", ""), delete()]);
+        assert_eq!(menu(&model), [pair("Resume", ""), archive(), delete()]);
         update(&mut model, Message::News(News::Offline("gone".into())));
         assert_eq!(menu(&model)[0], pair("Resume", "Rex isn't running"));
         update(&mut model, Message::News(News::Online));
@@ -985,7 +1016,10 @@ mod tests {
         });
         update(&mut model, says([("mail", Doing::Idle)]));
         let recap = || pair("Recap", "");
-        assert_eq!(menu(&model), [pair("Sleep", ""), recap(), delete()]);
+        assert_eq!(
+            menu(&model),
+            [pair("Sleep", ""), recap(), archive(), delete()]
+        );
         let on = "1 shell still running".to_owned();
         update(&mut model, says([("mail", Doing::Working(on))]));
         let why = "\"Email receipts\" is working: 1 shell still running.";
@@ -996,9 +1030,13 @@ mod tests {
         );
         assert_eq!(menu(&model)[1], recap());
         update(&mut model, says([("mail", Doing::Ended)]));
-        assert_eq!(menu(&model), [pair("Sleep", ""), delete()]);
+        assert_eq!(menu(&model), [pair("Sleep", ""), archive(), delete()]);
         update(&mut model, Message::Select("dev".into()));
-        assert_eq!(menu(&model), [delete()], "a terminal doesn't sleep");
+        assert_eq!(
+            menu(&model),
+            [archive(), delete()],
+            "a terminal doesn't sleep"
+        );
     }
 
     #[test]

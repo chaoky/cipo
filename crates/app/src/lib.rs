@@ -28,7 +28,7 @@ use std::path::PathBuf;
 pub use app::App;
 pub use config::Config;
 pub use programs::{
-    ask_program, check_message, close_terminal, follow_session, note_turn, start_agent,
+    ask_programs, check_message, close_terminal, follow_session, note_turn, start_agent,
     start_terminal, stop,
 };
 pub use table::TableMessage;

@@ -11,6 +11,7 @@ use crate::{
     window::Window,
 };
 use anyhow::Result;
+use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
     cell::RefCell,
@@ -18,7 +19,7 @@ use std::{
     rc::{Rc, Weak},
     time::Duration,
 };
-use teia_core::{Actor, Command, Done, Local, Project, Refusal, store};
+use teia_core::{Actor, Command, Done, Local, Programs, Refusal, store};
 use term::Event;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -109,12 +110,18 @@ impl App {
 
     /// Follows what other programs do to the project's files, for as long as the answer is kept.
     pub fn watch(&self) -> Result<impl Sized + use<>> {
-        let nodes = Project::folders(&self.config.project);
         let local = Local::folder(&self.config.project)?;
+        // With what's in it: git can add the folder of the archive, or make one anew.
+        let shared = local.parent().unwrap_or(&local).to_owned();
+        let is_shared = {
+            let local = local.clone();
+            move |file: &Path| !file.starts_with(&local)
+        };
         let is_running = |file: &Path| file.ends_with(Local::FILE);
+        let (all, only) = (RecursiveMode::Recursive, RecursiveMode::NonRecursive);
         Ok((
-            watch(&nodes, |_| true, || post(Self::reload))?,
-            watch(&[local], is_running, || post(Self::follow_local))?,
+            watch(&shared, all, is_shared, || post(Self::reload))?,
+            watch(&local, only, is_running, || post(Self::follow_local))?,
         ))
     }
 
@@ -163,6 +170,13 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::ApplyKnowing(command, programs) => {
+                let applied = self.apply_knowing(command, &programs);
+                self.send(Message::Applied(applied));
+            }
+            Effect::LookFirst { command, nodes } => {
+                drop(self.ask.send(Ask::LookFirst { command, nodes }));
+            }
             Effect::Undo(change) => {
                 let undone = self.finish(store::undo(&self.config.project, &change, &Actor::User));
                 self.send(Message::Undone(change, undone));
@@ -188,6 +202,7 @@ impl App {
             Effect::StayAt(node) => self.window.stay_at(node.as_deref()),
             Effect::FocusField(field) => self.window.focus_field(field),
             Effect::FocusKind(row) => self.window.focus_kind(&row),
+            Effect::FocusOther(row) => self.window.focus_other(&row),
             Effect::ShowRow(row) => self.window.show_row(&row),
             Effect::ShowEdge(row) => self.window.show_edge(&row),
             Effect::GoOn { gone, next } => self.window.go_on(&gone, next.as_deref()),
@@ -268,8 +283,12 @@ impl App {
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {
         let programs = self.model.borrow().known_programs();
+        self.apply_knowing(command, &programs)
+    }
+
+    fn apply_knowing(&self, command: Command, programs: &Programs) -> Result<Done, Failed> {
         let project = &self.config.project;
-        self.finish(store::change(project, command, &Actor::User, &programs))
+        self.finish(store::change(project, command, &Actor::User, programs))
     }
 
     fn finish(&self, done: Result<Result<Done, Refusal>>) -> Result<Done, Failed> {

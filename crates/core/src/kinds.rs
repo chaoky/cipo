@@ -226,8 +226,9 @@ pub fn renamed(before: &Project, after: &Project, kind: &str) -> Option<String> 
 
 /// Where the edges of a kind come from, and where they go.
 fn ends<'a>(project: &'a Project, kind: &str) -> BTreeSet<(&'a str, &'a str)> {
-    let nodes = project.nodes.iter();
-    let edges = nodes.flat_map(|node| node.edges.iter().map(move |edge| (node, edge)));
+    let edges = project
+        .all()
+        .flat_map(|node| node.edges.iter().map(move |edge| (node, edge)));
     edges
         .filter(|(_, edge)| edge.kind == kind)
         .map(|(node, edge)| (&node.id[..], &edge.to[..]))

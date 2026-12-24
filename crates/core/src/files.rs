@@ -1,6 +1,10 @@
 //! Changing the project's files safely while other programs use them.
 
 use anyhow::{Context, Error, Result, anyhow, ensure};
+use rustix::{
+    fs::{CWD, RenameFlags, renameat_with},
+    io::Errno,
+};
 use std::{
     fs::{self, File, OpenOptions, Permissions},
     io::{ErrorKind, Write},
@@ -71,6 +75,22 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
 /// Without the name of the temporary file, which means nothing to the user.
 fn plain(error: std::io::Error) -> Error {
     anyhow!(error.kind())
+}
+
+/// `false` if there's something in its new place already. That stays as it is.
+pub fn move_file(from: &Path, to: &Path) -> Result<bool> {
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Err(Errno::EXIST) => Ok(false),
+        // Not every file system can look and move in one step.
+        Err(Errno::INVAL | Errno::NOSYS) if !to.exists() => {
+            fs::rename(from, to)?;
+            Ok(true)
+        }
+        moved => {
+            moved.with_context(|| from.display().to_string())?;
+            Ok(true)
+        }
+    }
 }
 
 /// What a file holds. `None` when there is no file.

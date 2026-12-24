@@ -1,30 +1,61 @@
-//! What a program is doing, and how to end it once its node is deleted or asleep.
+//! What a program is doing, and how to end it once its node is deleted, archived or asleep.
 
 use super::{Doing, SESSION, from_saved, settle};
 use crate::Config;
 use anyhow::{Result, anyhow, bail};
 use rex::{Client, Session};
 use teia_core::{
-    Local, Program, Programs, Terminal,
+    Kind, Local, Program, Programs, Project, Terminal,
     store::{self, Started},
 };
 
-/// What a node's program is doing. Rex needn't be there for a node that has none.
-pub async fn ask_program(config: &Config, id: &str) -> Result<Programs> {
+/// What the programs of these nodes are doing. Rex needn't be there if none of them has one.
+pub async fn ask_programs(config: &Config, ids: &[String]) -> Result<Programs> {
     let saved = Local::load(&config.project)?;
-    let running = saved.nodes.get(id);
-    if running.is_none_or(|running| running.terminal.is_none()) {
+    let running = |id: &String| saved.nodes.get(id)?.terminal.as_ref();
+    if !ids.iter().any(|id| running(id).is_some()) {
         return Ok(Programs::new());
     }
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    let seen = look(&client, &session, &saved, id).await?;
-    let program = |(terminal, doing)| (terminal, Program::from(&doing));
-    Ok(seen.map(program).into_iter().collect())
+    look_at(config, &client, &session, ids).await
+}
+
+/// What the rules need to know about the programs of these nodes.
+pub async fn look_at(
+    config: &Config,
+    client: &Client,
+    session: &Session,
+    ids: &[String],
+) -> Result<Programs> {
+    let project = Project::load(&config.project)?;
+    let saved = Local::load(&config.project)?;
+    let mut programs = Programs::new();
+    for id in ids {
+        let Some((terminal, doing)) = look(client, session, &saved, id).await? else {
+            continue;
+        };
+        let is_agent = project
+            .node(id)
+            .is_some_and(|node| node.kind == Kind::Agent);
+        let program = match Program::from(&doing) {
+            Program::Resting if is_agent && has_unsent_text(client, &terminal).await? => {
+                Program::Unsent
+            }
+            program => program,
+        };
+        programs.insert(terminal, program);
+    }
+    Ok(programs)
+}
+
+async fn has_unsent_text(client: &Client, terminal: &Terminal) -> Result<bool> {
+    let screen = client.screen(&from_saved(terminal)).await?;
+    Ok(claude::has_unsent_text(&screen))
 }
 
 /// What the program in a node's terminal is doing. One that's gone counts as ended.
-pub async fn look(
+async fn look(
     client: &Client,
     session: &Session,
     saved: &Local,
@@ -45,14 +76,14 @@ pub async fn look(
     Ok(Some((terminal.clone(), doing)))
 }
 
-/// For `teia mcp`, after it has deleted a node.
+/// For `teia mcp`, after it has deleted or archived a node.
 pub async fn close_terminal(config: &Config, terminal: &Terminal) -> Result<()> {
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
     close_noted(config, &client, &session, terminal).await
 }
 
-/// Ends a program that's noted to be closed, whatever it's doing. Not one of a deleted node that's back.
+/// Ends a program that's noted to be closed, whatever it's doing. Not one of a node that's back.
 pub async fn close_noted(
     config: &Config,
     client: &Client,
@@ -68,8 +99,8 @@ pub async fn close_noted(
     noted.map_err(|error| anyhow!("it's closed, but that can't be noted: {error:#}"))
 }
 
-/// Saves which terminal a node has now. Starting it took a moment, and if the node was deleted meanwhile,
-/// or this can't be saved, it's closed again, because nobody else would.
+/// Saves which terminal a node has now. Starting it took a moment, and if the node was deleted or
+/// archived meanwhile, or this can't be saved, it's closed again, because nobody else would.
 pub async fn note_started(
     config: &Config,
     client: &Client,
@@ -83,7 +114,7 @@ pub async fn note_started(
         Ok(true) => Ok(()),
         Ok(false) => {
             close_noted(config, client, session, &terminal).await?;
-            bail!("it was deleted")
+            bail!("it was deleted or archived")
         }
         Err(error) => {
             let _ = close(client, session, &terminal).await;

@@ -96,6 +96,7 @@ pub enum DraftState {
     Fine,
     /// The file has a text that the user hasn't seen. Nothing is saved until they choose.
     Changed,
+    /// Or archived.
     Deleted,
     /// Somebody gave its node another kind.
     NotANote,
@@ -112,7 +113,7 @@ impl DraftState {
 #[derive(Clone, Debug)]
 pub enum Save {
     Edit(Edit),
-    /// The note with the ID in `lost` was deleted, so its text goes into a new one.
+    /// The note with the ID in `lost` was deleted or archived, so its text goes into a new one.
     New {
         lost: String,
         note: NewNode,
@@ -164,9 +165,8 @@ impl Typing {
         draft.can_be_saved()
     }
 
-    /// Takes in how the project is now. Gives the title of a node that was deleted while its name was
-    /// typed.
-    pub fn follow(&mut self, before: &Project, project: &Project) -> Option<String> {
+    /// Takes in how the project is now. Gives the name that was typed for a node that's gone from the map.
+    pub fn follow(&mut self, before: &Project, project: &Project) -> Option<Naming> {
         for (id, draft) in &mut self.drafts {
             draft.rebase(project.get(id));
         }
@@ -174,11 +174,10 @@ impl Typing {
         if let Some(naming) = &mut self.naming {
             naming.follow_kind(before, project);
         }
-        let gone = self.naming.take_if(|name| match &name.what {
+        self.naming.take_if(|name| match &name.what {
             Named::Node { id, .. } => project.get(id).is_none(),
             Named::Kind(_) => false,
-        });
-        gone.map(|name| name.was)
+        })
     }
 
     /// The edge whose kind is being renamed.

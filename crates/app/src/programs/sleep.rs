@@ -1,10 +1,10 @@
 //! Puts an agent to sleep, or closes a terminal, for the window and for Claude alike.
 
-use super::{Doing, SESSION, close::close_noted, close::look, from_saved, start::hold_program};
+use super::{SESSION, close::close_noted, close::look_at, start::hold_program};
 use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Session};
-use teia_core::{Actor, Command, Effect, Kind, Local, Program, Programs, Project, Terminal, store};
+use teia_core::{Actor, Command, Effect, Local, Programs, store};
 
 /// Only closes the program. A refusal is an error.
 pub async fn sleep(
@@ -15,14 +15,7 @@ pub async fn sleep(
     actor: &Actor,
 ) -> Result<()> {
     let _held = hold_program(config, id).await?;
-    let saved = Local::load(&config.project)?;
-    let programs = match look(client, session, &saved, id).await? {
-        Some((terminal, doing)) => {
-            let program = program(config, client, id, &terminal, &doing).await?;
-            [(terminal, program)].into()
-        }
-        None => Programs::new(),
-    };
+    let programs = look_at(config, client, session, &[id.into()]).await?;
     let command = Command::Sleep { node: id.into() };
     let done = store::change(&config.project, command, actor, &programs)??;
     let mut closed = Ok(());
@@ -44,25 +37,4 @@ pub async fn stop(config: &Config, id: &str, actor: &Actor) -> Result<()> {
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
     sleep(config, &client, &session, id, actor).await
-}
-
-async fn program(
-    config: &Config,
-    client: &Client,
-    id: &str,
-    terminal: &Terminal,
-    doing: &Doing,
-) -> Result<Program> {
-    let program = Program::from(doing);
-    let project = Project::load(&config.project)?;
-    let is_agent = project.get(id).is_some_and(|node| node.kind == Kind::Agent);
-    if !is_agent || program != Program::Resting {
-        return Ok(program);
-    }
-    let screen = client.screen(&from_saved(terminal)).await?;
-    Ok(if claude::has_unsent_text(&screen) {
-        Program::Unsent
-    } else {
-        program
-    })
 }

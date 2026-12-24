@@ -8,7 +8,7 @@ use crate::{
     Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
     Verb, clock,
     command::{Change, NO_TALKS, Write, apply},
-    entry::{Entry, FileChange, Place, State},
+    entry::{Entry, FileChange, Move, Place, Shelf, State},
     files::{self, local_folder, read_bytes, sync_folder, teia_folder},
     kinds::settled,
     label, log,
@@ -115,7 +115,8 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
         Err(refusal) => return Ok(Err(refusal)),
     };
     let files = undo::files(folder, &undone, earlier, &before, &texts)?;
-    let after = with_changes(&before, &files, &undone.loose)?;
+    let moves: Vec<_> = undone.moves.iter().rev().map(Move::back).collect();
+    let after = with_changes(&before, &files, &moves, &undone.loose)?;
     let entry = Entry {
         id: clock::nanoseconds(),
         at: clock::seconds(),
@@ -124,6 +125,7 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
         loose: vec![],
         undoes: Some(undone.id),
         files,
+        moves,
         close: vec![],
         ..undone
     };
@@ -162,8 +164,8 @@ pub struct Started {
     pub is_new: bool,
 }
 
-/// Notes a program that was just started for a node. `false` if the node was deleted meanwhile: then its
-/// terminal is to be closed, as if the deletion had come after this.
+/// Notes a program that was just started for a node. `false` if the node was deleted or archived meanwhile: then
+/// its terminal is to be closed, as if that had come after this.
 pub fn note_started(
     folder: &Path,
     id: &str,
@@ -187,7 +189,7 @@ pub fn note_started(
     Ok(is_there)
 }
 
-/// A deleted node's terminal that's being closed, taken from the node.
+/// The terminal of a node that's gone or archived, taken from the node to be closed.
 #[derive(Debug)]
 pub struct Closing {
     pub terminal: Terminal,
@@ -225,7 +227,7 @@ impl Closing {
 /// What the user calls a file. `gone` is for a node that isn't there, which only undo can be about.
 fn title_of(place: &Place, project: &Project, gone: String) -> String {
     match place.id() {
-        Some(id) => project.get(id).map_or(gone, |node| node.title.clone()),
+        Some(id) => project.node(id).map_or(gone, |node| node.title.clone()),
         None => place.to_string(),
     }
 }
@@ -257,8 +259,8 @@ fn plan(
         Ok(change) => change,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let mut files = file_changes(folder, &change.writes, &texts)?;
-    let after = with_changes(&before, &files, &[])?;
+    let mut files = file_changes(folder, &change.writes, &before, &texts)?;
+    let after = with_changes(&before, &files, &change.moves, &[])?;
     files.extend(settings_change(
         folder,
         &change,
@@ -266,7 +268,7 @@ fn plan(
         &after,
         texts.settings,
     )?);
-    let after = with_changes(&before, &files, &[])?;
+    let after = with_changes(&before, &files, &change.moves, &[])?;
     Ok(Ok(Plan {
         entry: entry(actor, &change, &before, &after, files),
         before,
@@ -280,7 +282,7 @@ impl Plan {
         let entry = &self.entry;
         ensure!(
             !pending_file(folder).exists(),
-            "the terminal of a deleted node can't be noted in running.toml"
+            "a terminal to close can't be noted in running.toml"
         );
         write_down(folder, entry)?;
         let ending = finish(folder, entry, OnEdit::TakeBack).context(
@@ -335,8 +337,11 @@ fn lock(folder: &Path) -> Result<File> {
 /// Without its edge, a new node is of use still. But half a deletion could leave an edge to a missing
 /// node, or close the program of one that's there. So unless the node is gone already, and nothing can miss
 /// it, all of it is taken back. The same goes for a kind of edge with a new name, which would otherwise fall
-/// in two, unless the edit was made on top of that.
+/// in two, unless the edit was made on top of that. And nodes are archived together or not at all.
 fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
+    if !entry.moves.is_empty() {
+        return Ok(OnEdit::TakeBack);
+    }
     if entry.is_in_place() {
         return Ok(if all_have_their_edges(folder, entry)? {
             OnEdit::LeaveAlone
@@ -359,15 +364,14 @@ fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
 fn is_missed(folder: &Path, removed: &FileChange, entry: &Entry) -> Result<bool> {
     let project = Project::read(folder)?;
     let is_broken = |id: &str| project.flaw(id).is_some();
-    let mut edges = project.nodes.iter().flat_map(|node| &node.edges);
-    let mut own = entry.files.iter().filter_map(|file| file.path.id());
-    Ok(own.any(is_broken) || edges.any(|edge| Some(&edge.to[..]) == removed.path.id()))
+    let mut edges = project.all().flat_map(|node| &node.edges);
+    Ok(entry.nodes().any(is_broken) || edges.any(|edge| Some(&edge.to[..]) == removed.path.id()))
 }
 
 /// Whether every node that was edited since has the edges that the change gave it.
 fn all_have_their_edges(folder: &Path, entry: &Entry) -> Result<bool> {
     for file in &entry.files {
-        let (Place::Node(id), State::Edited) = (&file.path, file.state(folder)?) else {
+        let (Some((_, id)), State::Edited) = (file.path.node(), file.state(folder)?) else {
             continue;
         };
         let now = read_bytes(&file.path.find(folder)?).ok().flatten();
@@ -437,6 +441,7 @@ enum Ending {
 /// One part of making a change. Each can be done twice, so any of them may be interrupted.
 enum Step<'a> {
     File(&'a FileChange),
+    Move(&'a Move),
     /// Makes sure that the files survive a power cut.
     Sync,
     Log(&'a Entry),
@@ -452,14 +457,15 @@ enum Step<'a> {
 
 fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
     // Without files, only the terminals were left to note.
-    let log = (!entry.files.is_empty()).then_some(Step::Log(entry));
+    let log = (!entry.changes_nothing_in_files()).then_some(Step::Log(entry));
     let local = match entry.did {
-        Verb::Undo => Step::Settle,
+        Verb::Undo | Verb::Restore => Step::Settle,
         Verb::Sleep => Step::PutToSleep(&entry.close),
         _ => Step::Close(&entry.close),
     };
     let files = entry.files.iter().map(Step::File);
     files
+        .chain(entry.moves.iter().map(Step::Move))
         .chain([Step::Sync])
         .chain(log)
         .chain([local, Step::Forget])
@@ -467,12 +473,9 @@ fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
 
 fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
     // All of them are looked at before the first is changed.
-    let states = entry.files.iter().map(|file| file.state(folder));
-    let states = states.collect::<Result<Vec<_>>>()?;
-    if on_edit == OnEdit::TakeBack
-        && let Some(at) = states.iter().position(|state| *state == State::Edited)
-    {
-        return take_back(folder, entry, &entry.files[at]);
+    let edited = first_edited(folder, entry)?;
+    if let Some(edited) = edited.filter(|_| on_edit == OnEdit::TakeBack) {
+        return take_back(folder, entry, edited);
     }
 
     let mut warning = None;
@@ -480,7 +483,10 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
         match (&step, step.take(folder)) {
             // Somebody was quicker than the look above.
             (Step::File(file), Ok(State::Edited)) if on_edit == OnEdit::TakeBack => {
-                return take_back(folder, entry, file);
+                return take_back(folder, entry, file.path.clone());
+            }
+            (Step::Move(one), Ok(State::Edited)) => {
+                return take_back(folder, entry, one.place());
             }
             (_, Ok(_)) => {}
             // The change itself is made, and these mustn't keep the project from being used.
@@ -492,7 +498,7 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
                 let _ = log::fall_behind(folder);
             }
             (Step::Close(_), Err(error)) => {
-                let text = format!("Deleted, but its terminal can stay open: {error:#}");
+                let text = format!("Done, but a terminal can stay open: {error:#}");
                 keep_terminals(folder, entry)?;
                 return Ok(Ending::Made {
                     warning: Some(text),
@@ -506,31 +512,45 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
     Ok(Ending::Made { warning })
 }
 
-fn take_back(folder: &Path, entry: &Entry, edited: &FileChange) -> Result<Ending> {
+/// The first of a change's files that somebody has edited, moved or taken away.
+fn first_edited(folder: &Path, entry: &Entry) -> Result<Option<Place>> {
+    let files = entry.files.iter();
+    let files = files.map(|file| anyhow::Ok((file.path.clone(), file.state(folder)?)));
+    let moves = entry.moves.iter();
+    let moves = moves.map(|one| Ok((one.place(), one.state(folder)?)));
+    let states = files.chain(moves).collect::<Result<Vec<_>>>()?;
+    let mut states = states.into_iter();
+    let edited = states.find(|(_, state)| *state == State::Edited);
+    Ok(edited.map(|(place, _)| place))
+}
+
+fn take_back(folder: &Path, entry: &Entry, edited: Place) -> Result<Ending> {
+    let mut moves = entry.moves.iter().rev();
+    moves.try_for_each(|one| one.take_back(folder))?;
     // The node comes back before the edges to it.
     let mut files = entry.files.iter().rev();
     files.try_for_each(|file| file.take_back(folder))?;
     Step::Sync.take(folder)?;
     Step::Forget.take(folder)?;
-    Ok(Ending::TakenBack {
-        edited: edited.path.clone(),
-    })
+    Ok(Ending::TakenBack { edited })
 }
 
 /// Leaves only the terminals to be noted later. The files are done, and may be changed again.
 fn keep_terminals(folder: &Path, entry: &Entry) -> Result<()> {
     let rest = Entry {
         files: vec![],
+        moves: vec![],
         ..entry.clone()
     };
     write_down(folder, &rest).or_else(|_| files::remove(&pending_file(folder)))
 }
 
 impl Step<'_> {
-    /// For a file, says how it was.
+    /// For a file or a move, says how it was.
     fn take(&self, folder: &Path) -> Result<State> {
         match self {
             Self::File(file) => return file.make(folder),
+            Self::Move(one) => return one.make(folder),
             Self::Sync => sync(folder)?,
             Self::Log(entry) => {
                 log::append(folder, &serde_json::to_string(entry)?, log::FULL)?;
@@ -549,12 +569,15 @@ impl Step<'_> {
 }
 
 fn sync(folder: &Path) -> Result<()> {
-    sync_folder(&Project::nodes_folder(folder))?;
     let local = local_folder(folder)?;
-    let trash = local.join("trash");
-    if trash.exists() {
-        sync_folder(&trash)?;
-    }
+    let teia = teia_folder(folder);
+    // These two come with the first node in them.
+    let archive = teia.join(Shelf::Archive.folder());
+    let new = [archive, local.join("trash")].into_iter();
+    let new = new.filter(|folder| folder.exists());
+    let mut folders = [Project::nodes_folder(folder)].into_iter().chain(new);
+    folders.try_for_each(|folder| sync_folder(&folder))?;
+    sync_folder(&teia)?;
     sync_folder(&local)
 }
 
@@ -574,7 +597,7 @@ fn entry(
     after: &Project,
     files: Vec<FileChange>,
 ) -> Entry {
-    let node = after.get(&change.node).or(before.get(&change.node));
+    let node = after.node(&change.node).or(before.node(&change.node));
     Entry {
         id: clock::nanoseconds(),
         at: clock::seconds(),
@@ -589,6 +612,7 @@ fn entry(
         undoes: None,
         loose: loose_in(before, &files),
         files,
+        moves: change.moves.clone(),
         close: change
             .effects
             .iter()
@@ -599,19 +623,22 @@ fn entry(
 
 fn loose_in(project: &Project, files: &[FileChange]) -> Vec<String> {
     let is_changed = |node: &Node| {
-        let mut nodes = files
-            .iter()
-            .filter(|file| matches!(file.path, Place::Node(_)));
-        nodes.any(|file| file.path.id() == Some(&node.id))
+        let mut nodes = files.iter().filter_map(|file| file.path.node());
+        nodes.any(|(_, id)| *id == node.id)
     };
     let edges = project.loose_edges().filter(|(node, _)| is_changed(node));
     edges.map(|(_, edge)| edge.to.clone()).collect()
 }
 
 /// `texts` is what the change was decided on. A file that's different by now counts as edited.
-fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<FileChange>> {
+fn file_changes(
+    folder: &Path,
+    writes: &[Write],
+    project: &Project,
+    texts: &Texts,
+) -> Result<Vec<FileChange>> {
     let node_file = |id: &str, after| {
-        let path = Place::Node(id.into());
+        let path = project.shelf_of(id).unwrap_or(Shelf::Nodes).place(id);
         path.find(folder)?;
         let before = texts.nodes.get(id).cloned();
         anyhow::Ok(FileChange {
@@ -672,24 +699,34 @@ fn settings_change(
 
 /// The project as those files make it. Reads their texts, so that a mistake is found before it's saved. `loose` is
 /// where edges may lead that can't be followed.
-fn with_changes(project: &Project, files: &[FileChange], loose: &[String]) -> Result<Project> {
+fn with_changes(
+    project: &Project,
+    files: &[FileChange],
+    moves: &[Move],
+    loose: &[String],
+) -> Result<Project> {
     let before = project;
     let changed: Vec<_> = files
         .iter()
-        .filter_map(|file| match &file.path {
-            Place::Node(id) => Some((id, &file.after)),
-            Place::Trash(_) | Place::Settings => None,
-        })
+        .filter_map(|file| Some((file.path.node()?, &file.after)))
         .collect();
     let new = changed
         .iter()
-        .filter_map(|(id, text)| Some(Node::parse(id, text.as_ref()?)))
-        .collect::<Result<Vec<_>>>()?;
-    let kept = project.nodes.iter();
-    let kept = kept.filter(|node| !changed.iter().any(|(id, _)| **id == node.id));
-    let nodes = kept.cloned().chain(new).collect();
-    let mut project = project.with_nodes(nodes);
-    if let Some((id, _)) = changed.iter().find(|(id, _)| project.flaw(id).is_some()) {
+        .filter_map(|((shelf, id), text)| Some((*shelf, Node::parse(id, text.as_ref()?))))
+        .map(|(shelf, node)| Ok((shelf, node?)));
+    let new = new.collect::<Result<Vec<_>>>()?;
+    let kept = project.shelved();
+    let kept = kept.filter(|(_, node)| !changed.iter().any(|((_, id), _)| *id == node.id));
+    let kept = kept.map(|(shelf, node)| (shelf, node.clone()));
+    let moved = |(shelf, node): (Shelf, Node)| {
+        let own = moves.iter().find(|one| one.node == node.id);
+        (own.map_or(shelf, |own| own.to), node)
+    };
+    let mut project = project.with_nodes(kept.chain(new).map(moved).collect());
+    if let Some(((_, id), _)) = changed
+        .iter()
+        .find(|((_, id), _)| project.flaw(id).is_some())
+    {
         bail!("{id}.md has a mistake, so it can't be changed");
     }
     check_edges(before, &project, loose)?;
@@ -720,6 +757,8 @@ fn check_edges(before: &Project, after: &Project, loose: &[String]) -> Result<()
     Ok(())
 }
 
+#[cfg(test)]
+mod archive_tests;
 #[cfg(test)]
 mod broken_tests;
 #[cfg(test)]

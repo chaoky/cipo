@@ -130,6 +130,18 @@ async fn what_is_working_or_unsent_stays_on() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_archived_node_does_not_start() {
+    let shop = Shop::open().await;
+    let (node, kind) = ("a".into(), "branches".into());
+    let archive = Command::Archive { node, kind };
+    let archived = store::change(shop.path(), archive, &Actor::User, &[].into());
+    archived.unwrap().unwrap();
+    let error = start_agent(&shop.config, "a").await.err().unwrap();
+    assert_eq!(format!("{error:#}"), "\"a\" is archived.");
+    assert!(shop.blocks().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn what_cannot_go_on_does_not_start_anew() {
     let shop = Shop::open().await;
     let why = async |id: &str| {

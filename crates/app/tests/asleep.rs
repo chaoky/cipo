@@ -125,8 +125,10 @@ fn write_late(project: &Path, claude: &FakeClaude) {
 
 async fn nothing_happens_at_opening(shop: &Shop) {
     shop.send(Message::Open("late".into()));
-    shop.until("it can resume", |_| shop.menu() == ["Resume", "Delete"])
-        .await;
+    shop.until("it can resume", |_| {
+        shop.menu() == ["Resume", "Archive", "Delete"]
+    })
+    .await;
     sleep(500).await;
     assert_eq!(shop.claude.starts(), [""; 0]);
     let teia = shop.app.window().global::<Teia>();
@@ -141,7 +143,7 @@ async fn sleep_and_resume_in_focus(shop: &Shop) {
     let is_idle = |teia: &Teia| teia.get_terminal() && teia.get_selected().tip.starts_with("Idle");
     shop.send(Message::Open("a".into()));
     shop.until("it's on", is_idle).await;
-    assert_eq!(shop.menu(), ["Sleep", "Recap", "Delete"]);
+    assert_eq!(shop.menu(), ["Sleep", "Recap", "Archive", "Delete"]);
     assert!(shop.hears_shortcuts());
 
     shop.act(Verb::Sleep, "a");
@@ -157,8 +159,10 @@ async fn sleep_and_resume_in_focus(shop: &Shop) {
         shop.hears_shortcuts(),
         "the keyboard went with the terminal"
     );
-    shop.until("it can resume", |_| shop.menu() == ["Resume", "Delete"])
-        .await;
+    shop.until("it can resume", |_| {
+        shop.menu() == ["Resume", "Archive", "Delete"]
+    })
+    .await;
 
     shop.act(Verb::Resume, "a");
     shop.act(Verb::Resume, "a");
@@ -213,10 +217,12 @@ async fn starts_before_it_listens(shop: &Shop) {
     })
     .await;
     sleep(300).await;
-    assert_eq!(shop.menu(), ["Sleep", "Delete"]);
+    assert_eq!(shop.menu(), ["Sleep", "Archive", "Delete"]);
     fs::remove_file(late).unwrap();
-    shop.until("b listens", |_| shop.menu() == ["Sleep", "Recap", "Delete"])
-        .await;
+    shop.until("b listens", |_| {
+        shop.menu() == ["Sleep", "Recap", "Archive", "Delete"]
+    })
+    .await;
 }
 
 /// Whatever the noted socket is by now, only the node's own agent gets a message.
@@ -267,8 +273,10 @@ async fn nobody_else_is_asked(shop: &Shop) {
     shop.until("a is off", |_| !shop.is_on("a")).await;
     shop.act(Verb::Sleep, "b");
     shop.until("b is off", |_| !shop.is_on("b")).await;
-    shop.until("it can resume", |_| shop.menu() == ["Resume", "Delete"])
-        .await;
+    shop.until("it can resume", |_| {
+        shop.menu() == ["Resume", "Archive", "Delete"]
+    })
+    .await;
     shop.act(Verb::Resume, "a");
     shop.until("it listens", |_| shop.menu().contains(&"Recap".into()))
         .await;

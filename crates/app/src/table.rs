@@ -199,13 +199,27 @@ fn open(model: &mut Model) {
     reset(model);
 }
 
+/// Nothing changes about an archived node.
+pub fn is_read_only(model: &Model) -> bool {
+    model.selected().is_some_and(|node| model.is_archived(node))
+}
+
 /// Also when it's open already, for the keyboard.
 pub fn enter(model: &mut Model) -> Vec<Effect> {
     if model.selected.is_none() {
         return vec![];
     }
-    if !model.table.open {
+    let was_open = model.table.open;
+    if !was_open {
         open(model);
+    }
+    if is_read_only(model) {
+        return match rows(model).first().map(key_of) {
+            Some(first) => vec![Effect::FocusOther(first)],
+            // Nothing in it takes the keyboard, so the same keys have to close it from outside.
+            None if was_open => close(model),
+            None => vec![],
+        };
     }
     vec![Effect::FocusField(Field::Node)]
 }
@@ -511,17 +525,21 @@ fn link(from: &Node, edge: &Edge) -> Link {
 // Rows.
 
 /// The selected node's edges: first those that go out from it, in the order of its file, and then those that
-/// come in, by title. One that leads nowhere is there too, so the user can remove it.
+/// come in, by title. One that leads nowhere is there too, so the user can remove it. One between an archived node
+/// and another only shows in the archive.
 pub fn rows(model: &Model) -> Vec<Link> {
     let Some(node) = model.selected().filter(|_| model.table.open) else {
         return vec![];
     };
     let edges = node.edges.iter().enumerate();
     let once = edges.filter(|(at, edge)| !node.edges[..*at].contains(edge));
-    let is_told = |id: &str| model.project.get(id).is_none() && model.project.flaw(id).is_some();
-    let out = once.filter(|(_, edge)| !is_told(&edge.to));
+    let project = &model.project;
+    let is_told = |id: &str| project.node(id).is_none() && project.flaw(id).is_some();
+    let is_shown = |other: &str| is_read_only(model) || project.archived(other).is_none();
+    let out = once.filter(|(_, edge)| !is_told(&edge.to) && is_shown(&edge.to));
     let out = out.map(|(_, edge)| link(node, edge));
-    let into = model.project.incoming(&node.id);
+    let into = project.incoming(&node.id);
+    let into = into.filter(|(source, _)| is_shown(&source.id));
     out.chain(into.map(|(source, edge)| link(source, edge)))
         .collect()
 }

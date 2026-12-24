@@ -104,6 +104,9 @@ impl Window {
         self.show_born();
         teia.set_search(shown.search.into());
         teia.set_no_matches(shown.no_matches);
+        teia.set_in_archive(shown.in_archive as i32);
+        teia.set_archive(shown.archive);
+        teia.set_read_only(shown.read_only);
         let renamed = shown.renamed.map(|kind| (kind.from.into(), kind.to.into()));
         let (from, to) = renamed.unwrap_or_default();
         teia.set_renamed_from(from);
@@ -193,6 +196,10 @@ impl Window {
 
     pub fn focus_kind(&self, row: &str) {
         self.give_keyboard(Keyboard::Edge, part(row, "kind"));
+    }
+
+    pub fn focus_other(&self, row: &str) {
+        self.give_keyboard(Keyboard::Edge, part(row, "node"));
     }
 
     /// After a row of the table has gone.
@@ -375,6 +382,7 @@ impl Window {
         teia.on_follow(with_text(Message::Follow));
         teia.on_deselect(alone(|| Message::Deselect));
         teia.on_switch_view(alone(|| Message::SwitchView));
+        teia.on_toggle_archive(alone(|| Message::ToggleArchive));
         teia.on_next_needing(alone(|| Message::NextNeeding));
         teia.on_search_typed(with_text(Message::Search));
         teia.on_clear_search(alone(|| Message::ClearSearch));
@@ -538,6 +546,8 @@ fn verb(verb: ui::Verb) -> Verb {
         ui::Verb::Resume => Verb::Resume,
         ui::Verb::Sleep => Verb::Sleep,
         ui::Verb::Recap => Verb::Recap,
+        ui::Verb::Archive => Verb::Archive,
+        ui::Verb::Restore => Verb::Restore,
         ui::Verb::Delete => Verb::Delete,
     }
 }

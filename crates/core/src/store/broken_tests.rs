@@ -414,7 +414,7 @@ fn no_change_may_leave_an_edge_behind_or_touch_a_broken_file() {
         before: None,
         after: None,
     };
-    let refused = |id: &str| with_changes(&project, &[removal(id)], &[]).unwrap_err();
+    let refused = |id: &str| with_changes(&project, &[removal(id)], &[], &[]).unwrap_err();
     assert_eq!(refused("b").to_string(), "a.md would lead nowhere: \"b\"");
     assert!(refused("d").to_string().starts_with("d.md has a mistake"));
 }

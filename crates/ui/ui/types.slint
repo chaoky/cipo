@@ -154,7 +154,7 @@ export struct Conflict {
 }
 
 // What can be done with a node, from its menu.
-export enum Verb { resume, sleep, recap, delete }
+export enum Verb { resume, sleep, recap, archive, restore, delete }
 
 export struct NodeAction {
     verb: Verb,
@@ -178,10 +178,15 @@ export global Teia {
     in property <[TreeRow]> rows;
     // Nodes without an edge of that kind.
     in property <[TreeRow]> loose;
+    // They're the archived ones. The map never shows those.
+    in property <bool> archive;
+    callback toggle-archive();
 
     // What's typed in the search field.
     in-out property <string> search;
     in property <bool> no-matches;
+    // How many matches are in the archive, while it isn't open.
+    in property <int> in-archive;
     // What the tree does next, each time that the number goes up. The row is counted through both lists, and
     // it's -1 for none.
     in property <SearchStep> search-step;
@@ -205,6 +210,8 @@ export global Teia {
 
     in property <bool> has-selection;
     in property <NodeInfo> selected;
+    // It's archived, so it can't be changed.
+    in property <bool> read-only;
     // What the menu of the selected node holds.
     in property <[NodeAction]> actions;
     // Whether the selected node is shown at full size, instead of the map.
@@ -422,7 +429,7 @@ export global Teia {
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new)));
     }
 
     function leave-table() {
@@ -459,7 +466,7 @@ export global Teia {
             }
         }
         if (root.is-in-table() && root.is-gone(root.keyboard)) {
-            if (root.table) {
+            if (root.table && !root.read-only) {
                 root.keyboard-key = "node";
                 root.give-keyboard(Keyboard.link);
             } else {
