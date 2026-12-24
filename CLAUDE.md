@@ -35,6 +35,10 @@ Write for the reader: the flow of data should be clear at a glance.
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
   what to run for a node, `doing.rs` works out its status.
+- `teia mcp`, `teia session` and `teia message` are started by Claude Code, not by the window: its
+  tools, and the hooks in the plugin that `claude::plugin` writes. They use `programs/agent.rs`,
+  `stop.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
+  `Local::update`.
 
 ## Resource limits
 
@@ -59,6 +63,10 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 - To drive the window and take screenshots, build with
   `SLINT_EMIT_DEBUG_INFO=1 cargo build -p app --features slint/mcp` and run with
   `SLINT_MCP_PORT=<port>`. Don't put the `mcp` feature in `Cargo.toml`.
+- `devenv up` rebuilds on every saved Rust file, and doesn't always recover from one that doesn't
+  compile. While the user has it open, make larger changes in a copy with a target folder of its own.
+- To see what Claude Code does without using the model, point `ANTHROPIC_BASE_URL` at a small local
+  server, with a made-up `ANTHROPIC_API_KEY` and an empty `CLAUDE_CONFIG_DIR`.
 - Opening an agent starts Claude Code, which is free. Sending it a prompt is not.
 
 ## Slint
