@@ -1,8 +1,7 @@
 import { Theme } from "theme.slint";
 import { Keyboard, Teia } from "types.slint";
 
-// The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse. While Rex is away, it shows
-// what was saved.
+// The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse.
 export component Terminal inherits Rectangle {
     background: Theme.terminal;
     border-radius: 10px;
@@ -49,7 +48,7 @@ export component Terminal inherits Rectangle {
             width: parent.width - 2 * 18px;
             height: parent.height - 2 * 16px;
             accessible-role: text;
-            accessible-label: (Teia.saved-output ? "Saved output of " : "Terminal of ") + Teia.selected.title;
+            accessible-label: "Terminal of " + Teia.selected.title;
 
             function report() {
                 Teia.screen-resized(self.width / 1phx, self.height / 1phx, self.scale);

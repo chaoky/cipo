@@ -33,4 +33,3 @@ claude = { workspace = true, features = ["testing"] }
 rex = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
 i-slint-backend-testing = { workspace = true }
-zstd = { workspace = true }

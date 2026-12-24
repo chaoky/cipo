@@ -57,26 +57,6 @@ pub enum Activity {
     Ended,
 }
 
-/// What a terminal holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Output {
-    Text(String),
-    /// A full-screen program hides it.
-    FullScreen,
-}
-
-const MISSING: &str = "Rex didn't say what's on the screen";
-
-/// The modes of a terminal that show another screen than the one with the history.
-const FULL_SCREEN: [&str; 3] = ["47", "1047", "1049"];
-
-/// A long answer that Rex keeps for a while, to be read in parts.
-struct Rest {
-    id: Value,
-    /// In bytes.
-    total: usize,
-}
-
 impl Client {
     /// Subscribes to every event, and finds or creates the session with this name.
     pub async fn open_session(&self, label: &str) -> Result<Session> {
@@ -185,93 +165,22 @@ impl Client {
     /// The screen as text with escape codes, below everything that has scrolled away. An error if the end of it
     /// can't be read, because that's the screen.
     pub async fn screen(&self, block: &Block) -> Result<String> {
-        let (start, rest) = self.format(block, json!({ "format": "vt" })).await?;
-        match rest {
-            Some(rest) => self.read_on(block, &rest, start.len(), start).await,
-            None => Ok(start),
+        const MISSING: &str = "Rex didn't say what's on the screen";
+        let whole = json!({ "format": "vt", "max_bytes": MOST });
+        let first = self.method(block, "format", whole).await?;
+        let mut screen = text(&first["content"]).context(MISSING)?;
+        // With an ID, that was only the start.
+        let id = &first["id"];
+        let mut is_whole = id.is_null();
+        while !is_whole {
+            let next = json!({ "id": id, "offset": screen.len(), "max_bytes": MOST });
+            let part = self.method(block, "blob_read", next).await?;
+            let data = part["data"].as_str().context(MISSING)?;
+            is_whole = part["eof"] == true;
+            ensure!(is_whole || !data.is_empty(), MISSING);
+            screen.push_str(data);
         }
-    }
-
-    /// Everything the terminal still holds, as text with colours and one line for each that was printed. If
-    /// that's longer than `most` bytes, only the end of it, from the start of a line if there's one nearby.
-    pub async fn output(&self, block: &Block, most: usize) -> Result<Output> {
-        // The modes come with it, so a full-screen program can't start or end between two questions.
-        let kept = json!({ "format": "vt", "unwrap": true, "trim": true, "extra_modes": true });
-        let (start, rest) = self.format(block, kept).await?;
-        let (modes, text) = split_modes(&start);
-        if modes.iter().any(|mode| FULL_SCREEN.contains(mode)) {
-            return Ok(Output::FullScreen);
-        }
-        let whole = match &rest {
-            Some(rest) => {
-                let from = rest.total.saturating_sub(most.saturating_add(LONGEST_CODE));
-                if from > start.len() {
-                    let at = self.next_letter(block, rest, from).await?;
-                    self.read_on(block, rest, at, String::new()).await?
-                } else {
-                    self.read_on(block, rest, start.len(), text.into()).await?
-                }
-            }
-            None => text.into(),
-        };
-        Ok(Output::Text(end_of(&whole, most).into()))
-    }
-
-    /// The start of what a terminal holds, and where the rest is.
-    async fn format(&self, block: &Block, mut how: Value) -> Result<(String, Option<Rest>)> {
-        how["max_bytes"] = json!(MOST);
-        let answer = self.method(block, "format", how).await?;
-        let start = text(&answer["content"]).context(MISSING)?;
-        let id = answer["id"].clone();
-        if id.is_null() {
-            return Ok((start, None));
-        }
-        let total = answer["total"].as_u64().context(MISSING)? as usize;
-        Ok((start, Some(Rest { id, total })))
-    }
-
-    /// Adds everything from this byte on to `text`.
-    async fn read_on(
-        &self,
-        block: &Block,
-        rest: &Rest,
-        mut at: usize,
-        mut text: String,
-    ) -> Result<String> {
-        loop {
-            let (part, is_end) = self.part(block, rest, at, MOST).await?;
-            ensure!(is_end || !part.is_empty(), MISSING);
-            at += part.len();
-            text.push_str(&part);
-            if is_end {
-                return Ok(text);
-            }
-        }
-    }
-
-    /// Rex ends each part after a whole letter, but begins it in the middle of one if asked to.
-    async fn next_letter(&self, block: &Block, rest: &Rest, at: usize) -> Result<usize> {
-        for at in at..at + 3 {
-            let (part, _) = self.part(block, rest, at, 8).await?;
-            if !part.starts_with(char::REPLACEMENT_CHARACTER) {
-                return Ok(at);
-            }
-        }
-        Ok(at + 3)
-    }
-
-    /// Also says whether it's the last one.
-    async fn part(
-        &self,
-        block: &Block,
-        rest: &Rest,
-        at: usize,
-        most: u64,
-    ) -> Result<(String, bool)> {
-        let which = json!({ "id": rest.id, "offset": at, "max_bytes": most });
-        let part = self.method(block, "blob_read", which).await?;
-        let data = text(&part["data"]).context(MISSING)?;
-        Ok((data, part["eof"] == true))
+        Ok(screen)
     }
 
     /// Calls one of the terminal's own methods.
@@ -333,55 +242,6 @@ impl Activity {
     }
 }
 
-/// Takes the private modes that are on from the front, `ESC [ ? 7 h` or `l` for each.
-fn split_modes(text: &str) -> (Vec<&str>, &str) {
-    let (mut modes, mut rest) = (vec![], text);
-    while let Some((mode, on, after)) = first_mode(rest) {
-        modes.extend(on.then_some(mode));
-        rest = after;
-    }
-    (modes, rest)
-}
-
-fn first_mode(text: &str) -> Option<(&str, bool, &str)> {
-    let rest = text.strip_prefix("\x1b[?")?;
-    let end = rest.find(|c: char| !c.is_ascii_digit())?;
-    let (mode, rest) = rest.split_at(end);
-    let on = rest.starts_with('h');
-    Some((mode, on, rest.strip_prefix(['h', 'l'])?))
-}
-
-/// How far before a cut an escape code can begin. Links are the longest.
-const LONGEST_CODE: usize = 4096;
-/// How far to look for the start of a line. A line can be as long as everything else.
-const NEARBY: usize = 64 * 1024;
-
-/// The last `most` bytes, but not from the middle of a line, or of an escape code if the line is long.
-fn end_of(text: &str, most: usize) -> &str {
-    if text.len() <= most {
-        return text;
-    }
-    let cut = text.ceil_char_boundary(text.len() - most);
-    let near = &text[cut..text.floor_char_boundary(cut + NEARBY)];
-    let start = match near.find('\n') {
-        Some(end) => cut + end + 1,
-        None => code_around(text, cut).unwrap_or(cut),
-    };
-    &text[start..]
-}
-
-/// Where the escape code ends that this place is in the middle of.
-fn code_around(text: &str, cut: usize) -> Option<usize> {
-    let begin = text[..cut].rfind('\x1b')?;
-    let code = &text[begin..];
-    let length = match code.as_bytes().get(1)? {
-        b'[' => code[2..].find(|c| matches!(c, '@'..='~'))? + 3,
-        b']' => code.find("\x1b\\")? + 2,
-        _ => 2,
-    };
-    (begin + length > cut).then_some(begin + length)
-}
-
 fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
@@ -389,46 +249,4 @@ fn text(value: &Value) -> Option<String> {
 /// A JSON list's items, or none if it isn't one.
 fn items(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_end_starts_at_a_line_or_at_least_not_inside_a_code() {
-        assert_eq!(end_of("one\r\ntwo", 9), "one\r\ntwo");
-        assert_eq!(end_of("one\r\ntwo", 7), "two");
-        // A single line, however long, isn't given up for the prompt below it.
-        let long = "é".repeat(NEARBY);
-        let text = format!("{long}\r\n$ ");
-        assert_eq!(end_of(&text, text.len() - 1).len(), text.len() - 2);
-        let codes = "\x1b[38;5;1mab\x1b]8;id=1;https://a.b/c\x1b\\link\x1b]8;;\x1b\\";
-        let whole: Vec<_> = ["ab", "b", "", "link", "ink", "nk", "k"].into();
-        let text = format!("{codes}{long}");
-        for most in long.len()..text.len() {
-            let end = end_of(&text, most);
-            let left = end.strip_suffix(&long).unwrap();
-            let is_whole = left.starts_with('\x1b') || whole.iter().any(|w| left.starts_with(w));
-            assert!(is_whole && codes.ends_with(left), "{left:?}");
-            assert!(!left.starts_with(['[', ']', '\\', ';']), "{left:?}");
-        }
-    }
-
-    #[test]
-    fn the_modes_are_taken_from_the_front() {
-        for (text, modes, rest) in [
-            ("$ ls", vec![], "$ ls"),
-            ("\x1b[?2004h$ ", vec!["2004"], "$ "),
-            (
-                "\x1b[?7l\x1b[?1049h\x1b[?25lvim\x1b[?47h",
-                vec!["1049"],
-                "vim\x1b[?47h",
-            ),
-            ("\x1b[31mred", vec![], "\x1b[31mred"),
-            ("\x1b[?10", vec![], "\x1b[?10"),
-        ] {
-            assert_eq!(split_modes(text), (modes, rest), "{text:?}");
-        }
-    }
 }

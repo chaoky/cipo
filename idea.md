@@ -118,7 +118,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **An agent that can't start** shows its summary, with Resume greyed out and the reason. It never gets a new conversation in place of one that's gone.
 - **Sleep** is in the `…` menu of an agent that's on. It closes the agent at once, and the summary is written after that. Text that was typed but not sent would be lost, so then it's refused with the reason. A background shell counts as working.
 - **An agent starts only when somebody asks**: by opening it, with Resume, or with `start_node`. One that goes to sleep while it's open in Focus, or is lost when Rex restarts, stays asleep.
-- **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory, with its saved output above.
+- **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
 - **Limit:** `max_working_agents` in `teia.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: teia helps to stay within it, but there can be more.
   - An agent can't send a message to one that isn't working yet, and is told why.
@@ -158,33 +158,23 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
   - If a node comes back before its terminal is closed, it keeps the terminal. Once closing has begun, it comes back without. If a node is deleted while its program starts, the program is closed as soon as it has started.
 - **Deleting** removes the node and its edges, and closes its process. Nodes that were only inside it become roots or loose. Undo brings an agent back asleep.
 
-### Saved scrollback
+### Scrollback
 
-Rex keeps scrollback only in memory, so teia saves it, in one compressed file per terminal.
+teia saves none. It shows what Rex keeps: about 64 MiB per terminal, in memory, also while teia is closed.
 
-- `.local/output/<this computer>/<id>.vt.zst` holds the screen and scrollback with colours (`terminal.format` as VT), the last 8 MiB of it. Input isn't saved separately, because the shell already echoes it.
-- **When it's saved:** when output has been quiet for 2 seconds, at most once a minute, and every 5 minutes if it never is; when the shell exits; before teia closes a terminal or deletes its node; and when the window closes, for 3 seconds at most. A new file replaces the old one only once it's complete.
-- **A terminal that isn't on the screen** tells teia only when a command starts or ends, because Rex has no event for output. While a command runs there, it's saved every 5 minutes.
-- **A full-screen program** hides the history, so nothing is saved while one is open. If it's gone and its screen is still there, as after a dropped `ssh`, the bar says so.
-- **If saving fails**, the bar says why until it works. A terminal that teia should close stays open, and its node isn't deleted. A shell that has ended can always be started again.
-- **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. teia notices the new server `instance_id`, closes those blanks and marks the nodes `off`. Output since the last save is lost.
-- Terminals are created with `exit.on_completion: false`, so output is still there to save when a shell exits. teia then closes the block, once the terminal isn't on the screen any more.
-- **Opening it again** runs `teia replay`, which prints the saved output and a dim line, and then becomes the shell. So Rex has all of it as one history, and the next save too. While it's printing, `<id>.replaying` keeps half of it from replacing the file. If that never ends, such as when `teia` itself was removed, the bar says that the output can't be saved.
-- **Without Rex**, Focus shows the saved output, to read, scroll and copy.
-- **Claude** gets the last lines, 500 at most, only if it asks `read_node` for them with `lines`.
-- **It can hold secrets**, so only the user can read the files. Git ignores no file that it already follows, and a cloned project can bring such files. So the folder is named after a hash of `/etc/machine-id`, which a project can't guess, and has its own `.gitignore`. Without a machine ID, teia keeps a random one in the user's state folder. It goes with its node, the next time teia opens after the deletion can no longer be undone.
-- **Files outside that folder are never read.** Even so, only text, colours, spaces and web links are ever printed from a saved file. Everything else a terminal obeys is left out, and so is a file that's a link or unpacks to more than 16 MiB.
-- **Agents don't need this.** Claude Code redraws the conversation when it resumes. After a Rex restart they go to `asleep`, unless Rex has already resumed Claude itself.
+- Terminals are created with `exit.on_completion: false`, so when a shell exits, its output stays until a new shell is started there.
+- **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. teia notices the new server `instance_id`, closes those blanks and marks the nodes `off`. The output is gone.
+- Claude Code redraws an agent's conversation when it resumes. After a Rex restart they go to `asleep`, unless Rex has already resumed Claude itself.
 
 ### Archive
 
-An archived node is kept forever, uses no RAM and is read-only. Terminals keep their output, agents their summary and notes their text.
+An archived node is kept forever, uses no RAM and is read-only. Agents keep their summary and notes their text. Terminals simply close.
 
 - Archiving takes a node and everything inside it, saves the history, then closes the processes. If saving fails, nothing is closed.
 - **The archive isn't a separate structure.** Archived nodes keep their edges, so the tree shows them the same way as live ones, for any kind. Live nodes appear there, faded, only where an edge ties them to an archived one.
 - **Restoring** a node brings back everything inside it. An edge comes back once both its nodes are live.
 - **Deleting** follows the same rule as for live nodes: only that node goes.
-- A restored agent can resume if its transcript hasn't expired. A restored terminal is `off`, with its old output.
+- A restored agent can resume if its transcript hasn't expired. A restored terminal is `off`, and gets a new shell when it's opened.
 - Blocks are closed with `undoable`, which only works for blocks in a window, so Rex keeps the live shell for about a minute and an immediate undo loses nothing. After that, undo works like Restore.
 
 ## Names
@@ -204,7 +194,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Read | `search_nodes`, `read_node` |
 | Change | `create_node` (also starts an agent), `edit_node` (title, text, directory), `delete_node`, `archive_node`, `restore_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `pin_node`, `unpin_node`, `undo` |
 | Run | `start_node`, `stop_node` (sleeps an agent, or closes a shell) |
-| Talk | `send_message`, `send_input` |
+| Talk | Claude Code's own `SendMessage` |
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
 - **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, and only in notes.
@@ -215,8 +205,8 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
 - **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
-- `start_node` does what opening a node does, also for an agent with a summary, and answers like `create_node`. `stop_node` answers once the program is closed, and doesn't wait for the summary. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
-- **Messages** go to agents only. They wait in the receiver's inbox, labelled with the sender, and a hook adds them to its next prompt. So a sleeping or idle agent gets them when it's next used. They appear only in the receiver's transcript, not on the map, tree or menus.
+- `start_node` does what opening a node does, also for an agent with a summary, and answers like `create_node`. `stop_node` answers once the program is closed, and doesn't wait for the summary.
+- **teia has no messages of its own, and never types into an agent.** Agents use Claude Code's `SendMessage`.
 
 ## Interface
 
@@ -293,7 +283,7 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 
 - `nodes/<id>.md`, one per node, and `teia.toml` for settings and the looks of edge kinds.
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
-- `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, inboxes, pins, the change log, and compressed terminal output. Output can hold secrets, so it never goes in git. These only mean something on one machine.
+- `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, pins and the change log. These only mean something on one machine.
 - There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
 - `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
 - **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. teia only accepts `teia.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
@@ -325,7 +315,7 @@ Crates are split so that an edit rebuilds as little as possible. Only `ui` and `
 | Rex connection | `tokio` on one worker thread, `tokio-tungstenite` over Rex's Unix socket |
 | MCP | `rmcp`, stdio server only |
 | Node headers, `teia.toml` | `serde` and `toml`; `toml_edit` to keep comments when saving |
-| Files | `notify` to watch, `tempfile` for atomic writes, the standard library's `File::lock`, `zstd` for scrollback |
+| Files | `notify` to watch, `tempfile` for atomic writes, the standard library's `File::lock` |
 | Search | In memory, no database |
 
 **Terminals.** `ghostty-vt` (not the similar `libghostty-vt`) decodes Rex's snapshots. On Linux it builds from source with Zig 0.17, which Nix must supply along with the release files. Only the terminal in Focus is emulated. Its objects must stay on one thread, which passes finished pixels to the UI. It needs `GHOSTTY_RELEASE_DIR` pointing at two release files, which also makes the build work offline.
@@ -359,7 +349,7 @@ Automatic sleep could lose unsent text or background tasks. Both can be detected
 ### Left out of the minimal version
 
 - Archive and Fork in the `…` menu, dragging, archive, searching the archive, and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
-- Name syncing, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
+- Name syncing, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
 
 ### Still to test
 
@@ -383,6 +373,4 @@ Tested against rex 1.0.1.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
 - If the folder to start a program in is missing, Rex uses the home folder without a word. teia checks it first.
-- There's no event for output: only a client that streams a terminal knows that something was printed. `foreground` in its status tells when a command starts and ends.
-- `terminal.format` returns everything in one answer unless `max_bytes` is sent. With it, the rest is read with `blob_read`. With `extra_modes`, the modes in front of the text tell whether a full-screen program is open. An 8 MiB history takes about 0.3 s.
 - With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.

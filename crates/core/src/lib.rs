@@ -4,7 +4,6 @@
 pub mod clock;
 mod command;
 mod comments;
-mod computer;
 mod edges;
 mod entry;
 mod files;
@@ -18,7 +17,6 @@ mod log;
 mod mistake;
 mod node;
 mod offers;
-pub mod output;
 mod project;
 mod search;
 mod sections;

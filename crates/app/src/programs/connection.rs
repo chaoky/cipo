@@ -1,19 +1,10 @@
 //! The thread that talks to Rex, and keeps the connection up.
 
-use super::{
-    Programs, Saving, Seen,
-    scrollback::{Job, Saved},
-};
+use super::{Programs, Seen};
 use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Input, Size, Stream, Theme};
-use std::{
-    collections::BTreeMap,
-    future,
-    path::PathBuf,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
 use teia_core::{Node, Refusal, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
@@ -36,14 +27,7 @@ pub enum News {
     StillOpen(String),
     /// What the user asked for wasn't done, for this reason.
     Refused(String),
-    /// The output of these nodes can't be saved, for these reasons.
-    Unsaved(BTreeMap<String, String>),
-    /// What this node's terminal has printed is saved, as `Ask::SaveFirst` wanted.
-    SavedFirst(String),
 }
-
-/// Tells the window. Tasks that go on by themselves do it too.
-pub type Tell = Arc<dyn Fn(News) + Send + Sync>;
 
 pub enum Ask {
     View(Box<View>),
@@ -58,11 +42,6 @@ pub enum Ask {
     Start(String),
     /// Ends it, and has its summary written.
     Sleep(String),
-    /// Saves what a terminal has printed, because its node is about to be deleted. The answer is
-    /// `News::SavedFirst` or `News::Refused`.
-    SaveFirst(String),
-    /// Saves everything, because the window has closed, and says when that's done.
-    SaveAll(std::sync::mpsc::Sender<()>),
 }
 
 /// A node's terminal, to be shown on a screen.
@@ -83,7 +62,7 @@ type Asked = mpsc::UnboundedReceiver<Ask>;
 pub fn start(
     config: Config,
     theme: Theme,
-    news: impl Fn(News) + Send + Sync + 'static,
+    news: impl Fn(News) + Send + 'static,
 ) -> mpsc::UnboundedSender<Ask> {
     let (ask, asked) = mpsc::unbounded_channel();
     std::thread::Builder::new()
@@ -94,13 +73,13 @@ pub fn start(
                 .enable_all()
                 .build()
                 .expect("the network thread can't start")
-                .block_on(stay_connected(config, theme, asked, Arc::new(news)));
+                .block_on(stay_connected(config, theme, asked, news));
         })
         .expect("the system has no room for another thread");
     ask
 }
 
-async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: Tell) {
+async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: impl Fn(News)) {
     let mut view = None;
     loop {
         match serve(&config, theme, &mut asked, &news, &mut view).await {
@@ -115,7 +94,7 @@ async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: Te
 }
 
 /// Keeps up with the window until it's time to try again. `None` once the window is gone.
-async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &Tell) -> Option<()> {
+async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(News)) -> Option<()> {
     let retry = tokio::time::sleep(RETRY);
     tokio::pin!(retry);
     loop {
@@ -129,11 +108,9 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &Tell) -> 
                 Ask::Input(_) => {}
                 // It's noted in `running.toml`, and done as soon as there is a connection.
                 Ask::Close(_) => {}
-                Ask::Start(_) | Ask::Sleep(_) | Ask::SaveFirst(_) => {
+                Ask::Start(_) | Ask::Sleep(_) => {
                     news(News::Refused(format!("{}.", Refusal::NoRex)));
                 }
-                // Dropping the sender tells that nothing more will come.
-                Ask::SaveAll(_) => {}
             },
         }
     }
@@ -144,11 +121,11 @@ async fn serve(
     config: &Config,
     theme: Theme,
     asked: &mut Asked,
-    news: &Tell,
+    news: &dyn Fn(News),
     view: &mut Option<Box<View>>,
 ) -> Result<()> {
     let (client, mut events) = Client::connect(&config.socket).await?;
-    let mut programs = Programs::recover(config, theme, news.clone(), client).await?;
+    let mut programs = Programs::recover(config, theme, news, client).await?;
     news(News::Online);
 
     let mut stream = match view {
@@ -157,7 +134,6 @@ async fn serve(
     };
     loop {
         let was_on = is_on(&programs, view);
-        let to_save = programs.next_save(view.as_deref());
         tokio::select! {
             ask = asked.recv() => match ask {
                 Some(ask) => obey(ask, &mut programs, view, &mut stream).await?,
@@ -168,15 +144,10 @@ async fn serve(
                 programs.follow(&event, view.as_deref()).await?;
             }
             output = next(&mut stream) => match (output, view.as_deref_mut()) {
-                (Some(bytes), Some(view)) => {
-                    view.screen.data(bytes);
-                    programs.printed(view);
-                }
+                (Some(bytes), Some(view)) => view.screen.data(bytes),
                 (None, Some(view)) => stream = programs.show_again(view).await?,
                 (_, None) => stream = None,
             },
-            job = due(to_save) => programs.start_save(job),
-            saved = finished(&mut programs.saving) => programs.saved(&saved),
         }
         // Its own start failed, and then somebody else's worked. Tried once, because showing it can fail too.
         let is_new = !was_on && is_on(&programs, view);
@@ -220,11 +191,6 @@ async fn obey(
         Ask::Close(terminal) => programs.close(&terminal).await?,
         Ask::Start(node) => programs.start_unseen(&node).await?,
         Ask::Sleep(node) => programs.sleep(&node).await?,
-        Ask::SaveFirst(node) => programs.save_first(node),
-        Ask::SaveAll(done) => {
-            programs.save_all(view.as_deref()).await;
-            let _ = done.send(());
-        }
     }
     Ok(())
 }
@@ -232,25 +198,6 @@ async fn obey(
 fn set_size(view: &mut Option<Box<View>>, size: Size) {
     if let Some(view) = view {
         view.size = size;
-    }
-}
-
-/// Waits until it's time for this, and for ever without anything to do.
-async fn due(next: Option<(Instant, Job)>) -> Job {
-    match next {
-        Some((at, job)) => {
-            tokio::time::sleep_until(at.into()).await;
-            job
-        }
-        None => future::pending().await,
-    }
-}
-
-/// Waits for what's being saved.
-async fn finished(saving: &mut Option<Saving>) -> Result<Saved> {
-    match saving {
-        Some(saving) => (&mut saving.task).await?,
-        None => future::pending().await,
     }
 }
 

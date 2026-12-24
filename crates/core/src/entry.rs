@@ -185,7 +185,7 @@ impl FromStr for Place {
 }
 
 /// A file name that isn't hidden, with no way to another folder.
-pub fn is_plain(id: &str) -> bool {
+fn is_plain(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\0'])
 }
 

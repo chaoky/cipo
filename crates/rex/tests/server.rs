@@ -2,8 +2,7 @@
 
 use anyhow::Result;
 use rex::{
-    Action, Activity, Block, Client, Event, Input, Key, Mods, Output, Program, Session, Size,
-    Status, Stream,
+    Action, Activity, Block, Client, Event, Input, Key, Mods, Program, Size, Status, Stream,
     testing::{Server, plain_shell, text_when},
 };
 use std::time::Duration;
@@ -175,107 +174,4 @@ async fn the_screen_is_read_below_a_long_scrollback() -> Result<()> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the end never came");
-}
-
-async fn run(client: &Client, session: &Session, script: &str) -> Result<Block> {
-    let mut spawn = plain_shell();
-    spawn.program = Program::Direct(["/bin/sh", "-c", script].map(Into::into).into());
-    client.spawn(session, &spawn).await
-}
-
-/// Once the output ends with this.
-async fn output(client: &Client, block: &Block, most: usize, end: &str) -> Result<String> {
-    for _ in 0..200 {
-        if let Output::Text(text) = client.output(block, most).await?
-            && text.ends_with(end)
-        {
-            return Ok(text);
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    anyhow::bail!("the output never ended with {end:?}")
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn output_is_whole_or_starts_at_a_line() -> Result<()> {
-    let server = Server::start().await?;
-    let (client, _events) = Client::connect(&server.socket()).await?;
-    let session = client.open_session("teia").await?;
-    // Longer than the terminal is wide, with letters of one to four bytes.
-    let words = "é→日本😀 and more of it, so that it takes two rows of the terminal at least";
-    let print = format!("BEGIN {{ for (i = 0; i < 30000; i++) printf \"%d {words}\\r\\n\", i }}");
-    let script = format!("awk '{print}'; printf 'the end'; exec cat");
-    let block = run(&client, &session, &script).await?;
-    let lines = |from: usize| -> String {
-        let lines = (from..30000).map(|i| format!("{i} {words}\r\n"));
-        lines.chain(["the end".into()]).collect()
-    };
-    let whole = output(&client, &block, usize::MAX / 2, "the end").await?;
-    assert!(whole.len() > 2_000_000, "{}", whole.len());
-    assert!(whole == lines(0), "every part follows the one before");
-    // Each of these begins at another byte of a letter or a line.
-    for most in (0..12).map(|more| 1_500_000 + more) {
-        let end = output(&client, &block, most, "the end").await?;
-        assert!(end.len() <= most && end.len() > most - 200, "{most}");
-        let first = end.split(' ').next().unwrap().parse()?;
-        assert!(end == lines(first), "{most}");
-    }
-
-    let short = run(&client, &session, "seq 1 9; printf end; exec cat").await?;
-    assert!(
-        output(&client, &short, 1000, "end")
-            .await?
-            .starts_with("1\r\n")
-    );
-    let end = output(&client, &short, 25, "end").await?;
-    assert!(end.starts_with("3\r\n"), "{end:?}");
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_very_long_line_is_kept_up_to_the_limit() -> Result<()> {
-    let server = Server::start().await?;
-    let (client, _events) = Client::connect(&server.socket()).await?;
-    let session = client.open_session("teia").await?;
-    let print =
-        "BEGIN { for (i = 0; i < 300000; i++) printf \"\\033[3%dm%d, \\033[0m\", i % 8, i }";
-    let script = format!("awk '{print}'; echo; printf '$'; exec cat");
-    let block = run(&client, &session, &script).await?;
-    let whole = output(&client, &block, usize::MAX / 2, "$").await?;
-    assert!(whole.len() > 3_000_000, "{}", whole.len());
-    for most in 2_000_000..2_000_012 {
-        let Output::Text(end) = client.output(&block, most).await? else {
-            panic!("no full-screen program");
-        };
-        assert!(end.len() <= most && end.len() > most - 100, "{most}");
-        assert!(whole.ends_with(&end));
-        let is_in_code = end.starts_with(['[', ';', 'm']);
-        assert!(!is_in_code, "{:?}", &end[..20]);
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn output_of_a_full_screen_program_is_not_taken_for_history() -> Result<()> {
-    let server = Server::start().await?;
-    let (client, _events) = Client::connect(&server.socket()).await?;
-    let session = client.open_session("teia").await?;
-    for mode in [47, 1047, 1049] {
-        let script =
-            format!("echo before; printf '\\033[?{mode}hpage'; read x; printf '\\033[?{mode}l'");
-        let block = run(&client, &session, &script).await?;
-        text_when(&client, &block, |text| text.contains("page")).await?;
-        assert_eq!(client.output(&block, 1000).await?, Output::FullScreen);
-        type_line(&client, &block, "").await?;
-        while client.activity(&block).await? != Activity::Ended {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let Output::Text(after) = client.output(&block, 1000).await? else {
-            panic!("it has ended, and the history is back");
-        };
-        assert!(after.starts_with("before"), "{after:?}");
-        client.close(&block).await?;
-        assert!(client.output(&block, 1000).await.is_err());
-    }
-    Ok(())
 }

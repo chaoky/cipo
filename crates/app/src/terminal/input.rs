@@ -30,8 +30,6 @@ pub enum Act {
 pub struct Mode {
     /// The program is gone.
     pub ended: bool,
-    /// There's only what it has printed before.
-    pub read_only: bool,
     /// The program wants the mouse for itself.
     pub mouse: bool,
     /// A full-screen program is running, so there is no history to move through.
@@ -40,9 +38,6 @@ pub struct Mode {
 }
 
 pub fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
-    if mode.read_only {
-        return read(event, mode).filter(|_| down);
-    }
     if mode.ended {
         return (down && keys::is(&event.text, Named::Return)).then_some(Act::Restart);
     }
@@ -62,32 +57,11 @@ pub fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
     })
 }
 
-/// Further than any history goes.
-const FAR: isize = 1 << 40;
-
-/// Nothing can be typed, so the keys that move need no Shift.
-fn read(event: &KeyEvent, mode: Mode) -> Option<Act> {
-    let is = |key| keys::is(&event.text, key);
-    match shortcut(event, mode) {
-        Some(Act::Paste) => None,
-        Some(act) => Some(act),
-        None if is(Named::PageUp) => Some(Act::Scroll(-page(mode))),
-        None if is(Named::PageDown) => Some(Act::Scroll(page(mode))),
-        None if is(Named::Home) => Some(Act::Scroll(-FAR)),
-        None if is(Named::End) => Some(Act::Scroll(FAR)),
-        None => None,
-    }
-}
-
-fn page(mode: Mode) -> isize {
-    mode.rows.max(2) as isize - 1
-}
-
 /// The keys other terminals keep for themselves too.
 fn shortcut(event: &KeyEvent, mode: Mode) -> Option<Act> {
     let (shift, ctrl) = (event.modifiers.shift, event.modifiers.control);
     let is = |key| keys::is(&event.text, key);
-    let page = page(mode);
+    let page = mode.rows.max(2) as isize - 1;
     match event.text.to_lowercase().as_str() {
         "c" if ctrl && shift => Some(Act::Copy),
         "v" if ctrl && shift => Some(Act::Paste),
@@ -208,7 +182,6 @@ mod tests {
 
     const SHELL: Mode = Mode {
         ended: false,
-        read_only: false,
         mouse: false,
         alternate: false,
         rows: 24,
@@ -274,32 +247,6 @@ mod tests {
         assert_eq!(key(&enter, true, ended), Some(Act::Restart));
         assert_eq!(key(&enter, false, ended), None);
         assert_eq!(key(&typed('a', false, false), true, ended), None);
-    }
-
-    #[test]
-    fn saved_output_can_be_read_and_nothing_else() {
-        let saved = Mode {
-            read_only: true,
-            ..SHELL
-        };
-        for shift in [false, true] {
-            let press = |named| key(&typed(named, shift, false), true, saved);
-            assert_eq!(press(Named::PageUp), Some(Act::Scroll(-23)));
-            assert_eq!(press(Named::PageDown), Some(Act::Scroll(23)));
-            assert_eq!(press(Named::Home), Some(Act::Scroll(-FAR)));
-            assert_eq!(press(Named::End), Some(Act::Scroll(FAR)));
-            for named in [Named::Return, Named::Escape, Named::UpArrow, Named::Insert] {
-                assert_eq!(press(named), None);
-            }
-            assert_eq!(key(&typed(Named::PageUp, shift, false), false, saved), None);
-        }
-        assert_eq!(key(&typed('C', true, true), true, saved), Some(Act::Copy));
-        for (letter, shift, control) in [('a', false, false), ('c', false, true), ('V', true, true)]
-        {
-            assert_eq!(key(&typed(letter, shift, control), true, saved), None);
-        }
-        let turn = wheel(-2, at(0), &KeyboardModifiers::default(), saved);
-        assert_eq!(turn, Some(Act::Scroll(-2)));
     }
 
     #[test]

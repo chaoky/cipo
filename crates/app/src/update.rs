@@ -146,8 +146,6 @@ pub enum Effect {
     Start(String),
     /// End it, and have its summary written.
     Sleep(String),
-    /// Save what the terminal of this node has printed. It's deleted once that's done.
-    SaveFirst(String),
     /// Bring the selected node into view on the map.
     Reveal,
     /// Bring its row into view in the tree.
@@ -305,12 +303,6 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             Failed::Broken(reason) => model.problems.broken = Some(reason),
         },
         Message::Saved(save, result) => return saved(model, save, result),
-        Message::News(News::SavedFirst(node)) => {
-            // Somebody else can have deleted it since.
-            let is_there = model.project.get(&node).is_some();
-            let delete = Effect::Apply(Command::Delete { node, seen: None });
-            return is_there.then_some(delete).into_iter().collect();
-        }
         Message::News(news) => take_in(model, news),
         Message::Unreadable { node, reason } => unopened(model, node, false, &reason),
     }
@@ -406,7 +398,6 @@ impl Message {
 /// What a menu does with a node.
 fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     match verb {
-        Verb::Delete if has_output(model, &node) => vec![Effect::SaveFirst(node)],
         // It can be undone, so nobody is asked. Its text was saved just now, so its version isn't what
         // the user saw.
         Verb::Delete => vec![Effect::Apply(Command::Delete { node, seen: None })],
@@ -424,14 +415,6 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
             if_possible(model, verb, node, Effect::Sleep)
         }
     }
-}
-
-/// Whether it has a terminal with something to save. Without Rex, it can't be deleted anyway.
-fn has_output(model: &Model, node: &str) -> bool {
-    let node = model.project.get(node);
-    let node = node.filter(|node| node.kind == Kind::Terminal);
-    let running = node.and_then(|node| model.running(node));
-    running.is_some_and(|own| own.terminal.is_some()) && model.problems.offline.is_none()
 }
 
 /// The menu can have been open for a while.
@@ -630,9 +613,6 @@ fn end_opening(model: &mut Model) {
     let is_on = |id: &String| model.is_on(id);
     if !is_open || model.opening.as_ref().is_some_and(is_on) {
         model.opening = None;
-    }
-    if !model.focus || model.shown != model.selected {
-        model.shown = None;
     }
 }
 
@@ -873,7 +853,6 @@ fn use_project(model: &mut Model, mut project: Project) {
         problems.broken = None;
     }
     problems.unopened.retain(|u| project.get(&u.node).is_some());
-    problems.unsaved.retain(|id, _| project.get(id).is_some());
     let before = mem::replace(&mut model.project, project);
     if let Some(title) = model.typing.follow(&before, &model.project) {
         problems.refused = Some(format!("\"{title}\" was deleted."));
@@ -903,13 +882,7 @@ fn take_in(model: &mut Model, news: News) {
         News::Offline(reason) => model.problems.offline = Some(reason),
         News::Doing(programs) => model.programs = programs,
         News::Refused(reason) => model.problems.refused = Some(reason),
-        News::Opened(node) => {
-            opened(model, &node);
-            model.shown = Some(node);
-        }
-        News::Unsaved(problems) => model.problems.unsaved = problems,
-        // It's the user's next step, and taken before.
-        News::SavedFirst(_) => {}
+        News::Opened(node) => opened(model, &node),
         News::Failed { node, reason } => unopened(model, node, true, &reason),
         News::StillOpen(reason) => {
             let problem = format!("Deleted, but its terminal is still open: {reason}");
@@ -1160,44 +1133,6 @@ pub mod tests {
         let mut project = model.project.clone();
         project.nodes.retain(|n| n.id != "card");
         update(&mut model, Message::Loaded(Ok(loaded(project))));
-        assert!(model.problems.all(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_terminal_is_deleted_once_its_output_is_saved() {
-        let mut model = sample();
-        let delete = |model: &mut Model| {
-            let (verb, node) = (Verb::Delete, "dev".into());
-            update(model, Message::Do { verb, node })
-        };
-        let is_deletion = |effects: &[Effect]| matches!(effects, [Effect::Apply(Command::Delete { node, .. })] if node == "dev");
-        assert!(is_deletion(&delete(&mut model)), "it isn't on");
-        let own = model.local.nodes.entry("dev".into()).or_default();
-        own.terminal = Some(terminal_of("dev"));
-        update(&mut model, says([("dev", Doing::Idle)]));
-        let first = delete(&mut model);
-        assert!(matches!(&first[..], [Effect::SaveFirst(node)] if node == "dev"));
-        let saved = || Message::News(News::SavedFirst("dev".into()));
-        assert!(is_deletion(&update(&mut model, saved())));
-        let mut project = model.project.clone();
-        project.nodes.retain(|n| n.id != "dev");
-        update(&mut model, Message::Loaded(Ok(loaded(project))));
-        assert!(update(&mut model, saved()).is_empty(), "asked twice");
-    }
-
-    #[test]
-    fn output_that_cannot_be_saved_is_reported_until_it_is() {
-        let mut model = sample();
-        let tell = |model: &mut Model, nodes: &[&str]| {
-            let unsaved = nodes
-                .iter()
-                .map(|id| (id.to_string(), format!("{id}: full")));
-            update(model, Message::News(News::Unsaved(unsaved.collect())));
-        };
-        tell(&mut model, &["dev", "x"]);
-        update(&mut model, Message::Select("dev".into()));
-        assert_eq!(model.problems.all(&[]), ["dev: full", "x: full"]);
-        tell(&mut model, &[]);
         assert!(model.problems.all(&[]).is_empty());
     }
 

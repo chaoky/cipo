@@ -14,8 +14,6 @@ pub enum Task {
     Program,
     /// Writing its summary, so that nobody pays for it twice.
     Summary,
-    /// Reading what its terminal has printed and saving it, so that nothing older comes after it.
-    Output,
 }
 
 /// Released when dropped.
@@ -68,7 +66,6 @@ fn name(node: &str, task: Task) -> String {
     let task = match task {
         Task::Program => "program",
         Task::Summary => "summary",
-        Task::Output => "output",
     };
     format!(".local/locks/{node}.{task}")
 }

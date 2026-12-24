@@ -54,11 +54,6 @@ Write for the reader: the flow of data should be clear at a glance.
   closing a deleted node's terminal, ask `store::start_closing`, because the node may be back.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
   They hold the node's lock (`core/src/locks.rs`), which is what stops two programs for one conversation.
-- **What terminals print is saved** by `programs/scrollback.rs`, and `core/src/output.rs` keeps the files.
-  Save before closing a terminal, holding `Task::Output`, and only through `store::save_output`, which checks
-  that it's still the node's. `teia replay` prints it above the next shell. Anything read from such a file goes
-  through `output::clean`: add to what it allows with care. Get the folder from `output::folder`, whose name a
-  cloned project can't guess, so git can't be following a file in it.
 - **Summaries cost the user money.** Only `teia summarise` asks for one (`programs/summary.rs`), and
   `store::begin_summary` decides under the lock who may, so nothing is asked for twice. Never ask in a loop.
   A build for tests (the `testing` feature of `claude`) refuses to start the real `claude` for it; tests use

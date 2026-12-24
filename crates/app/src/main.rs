@@ -8,8 +8,7 @@ const USAGE: &str = "usage: teia [project folder]
        teia session  Notes which conversation is open, also started by Claude Code
        teia turn     Notes that a conversation has gone on, also started by Claude Code
        teia message  Says whether a message may be sent now, also started by Claude Code
-       teia summarise <node>  Writes the summary of a sleeping agent, if it's out of date
-       teia replay <project> <node> -- <shell>  Prints what a terminal had printed, and starts its shell";
+       teia summarise <node>  Writes the summary of a sleeping agent, if it's out of date";
 const NOT_CLAUDE: &str = "this isn't from Claude Code";
 
 fn main() -> Result<()> {
@@ -17,9 +16,6 @@ fn main() -> Result<()> {
     let first = args.next();
     if first.as_deref() == Some(app::SUMMARISE.as_ref()) {
         return summarise(args);
-    }
-    if first.as_deref() == Some(app::REPLAY.as_ref()) {
-        return replay(args);
     }
     if args.next().is_some() {
         bail!(USAGE);
@@ -59,20 +55,6 @@ fn main() -> Result<()> {
                     Box::new(move |id| {
                         let config = config.clone();
                         Box::pin(async move { app::ask_program(&config, &id).await })
-                    })
-                },
-                save: {
-                    let config = config.clone();
-                    Box::new(move |id| {
-                        let config = config.clone();
-                        Box::pin(async move { app::save_output(&config, &id).await })
-                    })
-                },
-                output: {
-                    let config = config.clone();
-                    Box::new(move |id| {
-                        let config = config.clone();
-                        Box::pin(async move { app::read_output(&config, &id).await })
                     })
                 },
                 close: Box::new(move |terminal| {
@@ -119,17 +101,6 @@ fn turn(
     let input = io::read_to_string(io::stdin())?;
     let turn = claude::turn_of(&input).context(NOT_CLAUDE)?;
     app::note_turn(&project()?, &read(claude::NODE)?, turn)
-}
-
-/// Returns only if there's no shell.
-fn replay(mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    let (project, node, divider) = (args.next(), args.next(), args.next());
-    let node = node.and_then(|node| node.into_string().ok());
-    let (Some(project), Some(node), Some(_)) = (project, node, divider.filter(|d| d == "--"))
-    else {
-        bail!(USAGE);
-    };
-    app::replay(project.as_ref(), &node, &args.collect::<Vec<_>>())
 }
 
 /// By hand, it's for the project in this folder. teia also says which try came before.

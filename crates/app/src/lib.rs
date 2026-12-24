@@ -29,8 +29,8 @@ use teia_core::{Local, Project};
 pub use app::App;
 pub use config::Config;
 pub use programs::{
-    REPLAY, SUMMARISE, ask_program, check_message, close_terminal, follow_session, note_turn,
-    read_output, replay, save_output, start_agent, start_terminal, stop, summarise,
+    SUMMARISE, ask_program, check_message, close_terminal, follow_session, note_turn, start_agent,
+    start_terminal, stop, summarise,
 };
 pub use table::TableMessage;
 pub use teia_core::store::Try;
@@ -48,6 +48,5 @@ pub fn run(folder: PathBuf) -> Result<()> {
     let is_running = |file: &Path| file.ends_with(Local::FILE);
     let _local = watch::watch(&[local], is_running, || app::post(App::reload_local))?;
     app.window().run()?;
-    app.save_output();
     Ok(())
 }
