@@ -3,7 +3,7 @@
 
 use anyhow::{Error, anyhow};
 use serde::de::DeserializeOwned;
-use std::{fmt, path::Path};
+use std::{fmt, io, path::Path};
 
 /// Something in a file that teia can't use.
 #[derive(Debug)]
@@ -15,7 +15,25 @@ struct Mistake {
 }
 
 pub fn read_toml<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
-    toml::from_str(text).map_err(|error| Mistake::new(text, &error).into())
+    toml::from_str(text).map_err(|error| or_conflict(text, Mistake::new(text, &error).into()))
+}
+
+/// Git's marks explain every other mistake in a file.
+pub fn or_conflict(text: &str, error: Error) -> Error {
+    let marked = text.lines().position(|line| line.starts_with("<<<<<<< "));
+    marked.map_or(error, |at| {
+        let reason = "git left a conflict here".into();
+        let line = Some(at + 1);
+        Mistake { line, reason }.into()
+    })
+}
+
+/// Without the system's numbers.
+pub fn unreadable(error: io::Error) -> Error {
+    match error.kind() {
+        io::ErrorKind::InvalidData => anyhow!("the file isn't text in UTF-8"),
+        kind => anyhow!(kind),
+    }
 }
 
 /// Puts the file's name before what went wrong with it.

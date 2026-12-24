@@ -1,7 +1,7 @@
 use crate::{
     Project,
     files::{inside, local_folder, lock, teia_folder, write},
-    mistake::{in_file, read_toml},
+    mistake::{in_file, read_toml, unreadable},
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -111,7 +111,7 @@ impl Local {
         match fs::read_to_string(&path) {
             Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(in_file(&path, &e.into())),
+            Err(e) => Err(in_file(&path, &unreadable(e))),
         }
     }
 
@@ -140,13 +140,12 @@ impl Local {
     }
 
     /// The terminals to close. One whose node is there isn't among them: its file came back, from git
-    /// or the trash, before its terminal was closed.
+    /// or the trash, before its terminal was closed. That goes for a file with a mistake in it too.
     pub fn to_close(&self, project: &Project) -> Vec<Terminal> {
         let back = |terminal| {
             let mut nodes = self.nodes.iter();
-            nodes.any(|(id, running)| {
-                running.terminal.as_ref() == Some(terminal) && project.get(id).is_some()
-            })
+            nodes
+                .any(|(id, running)| running.terminal.as_ref() == Some(terminal) && project.has(id))
         };
         let left = self.closing.iter().filter(|terminal| !back(terminal));
         left.cloned().collect()

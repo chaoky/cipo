@@ -29,12 +29,13 @@ pub use command::{
     Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
     Programs, Refusal, Source, Verb, Way, allowed, available,
 };
+pub use entry::Place;
 pub use graph::{Collapsed, Graph, Tree};
 pub use kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
 pub use local::{Local, Running, Terminal, write_local};
 pub use node::{Edge, Kind, Node, Version, plain};
 pub use offers::offers;
-pub use project::{DEFAULT_EDGE, Project};
+pub use project::{DEFAULT_EDGE, Flaw, Project};
 pub use search::{Query, SearchText};
 pub use settings::Settings;
 pub use store::{Done, Loaded};

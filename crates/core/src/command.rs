@@ -207,6 +207,8 @@ pub struct Action {
 pub enum Refusal {
     /// With the ID that nobody has.
     NoNode(String),
+    /// Its file can't be used, for this reason. It names the file.
+    Broken(String),
     /// An agent asks this for its own node.
     Own(Verb),
     Working {
@@ -266,6 +268,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::NoNode(id) => write!(f, "There is no node \"{id}\"."),
+            Self::Broken(reason) => f.write_str(reason),
             Self::Own(Verb::Sleep) => write!(
                 f,
                 "This is your own node, and you're working. The user can put it to sleep."
@@ -418,6 +421,9 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
 
 /// The one place that says what may be done to a node.
 fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
+    if let Some(flaw) = now.project.flaw(&node.id) {
+        return Some(Refusal::Broken(flaw.reason.clone()));
+    }
     match verb {
         // Also while its program works, and an agent may edit its own node.
         Verb::Create
@@ -485,8 +491,7 @@ pub fn allowed<'a>(
     id: &str,
     actor: &Actor,
 ) -> Result<&'a Node, Refusal> {
-    let node = now.project.get(id);
-    let node = node.ok_or_else(|| Refusal::NoNode(id.into()))?;
+    let node = now.project.find(id)?;
     refusal(now, verb, node, actor).map_or(Ok(node), Err)
 }
 
@@ -504,7 +509,8 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
     let node = allowed(now, Verb::Delete, id, actor)?;
     unchanged(node, seen)?;
     let nodes = now.project.nodes.iter();
-    let sources = nodes.filter(|other| other.edges.iter().any(|edge| edge.to == id));
+    let sources = nodes.filter(|other| other.id != id);
+    let sources = sources.filter(|other| other.edges.iter().any(|edge| edge.to == id));
     Ok(Change {
         node: id.into(),
         writes: sources
@@ -634,10 +640,14 @@ pub fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
 }
 
 /// Not the ID of a deleted node that this computer still knows, or the new one would get its
-/// conversation.
+/// conversation. Nor one that an edge still leads to, or that edge would lead to the new one.
 fn free_id(now: &Now, title: &str) -> String {
-    let taken = |id: &str| now.project.get(id).is_some() || now.local.nodes.contains_key(id);
-    first_free(taken, |attempt| random_id(title, attempt))
+    first_free(|id| is_taken(now, id), |attempt| random_id(title, attempt))
+}
+
+fn is_taken(now: &Now, id: &str) -> bool {
+    let mut edges = now.project.nodes.iter().flat_map(|node| &node.edges);
+    now.project.has(id) || now.local.nodes.contains_key(id) || edges.any(|edge| edge.to == id)
 }
 
 fn first_free(taken: impl Fn(&str) -> bool, id: impl Fn(u32) -> String) -> String {
@@ -677,7 +687,7 @@ fn without_edges_to(node: &Node, id: &str) -> Node {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{Running, graph::tests::project};
+    use crate::{Flaw, Place, Running, graph::tests::project};
 
     pub fn terminal_of(id: &str) -> Terminal {
         ("s".to_owned(), format!("of {id}")).into()
@@ -1052,6 +1062,29 @@ pub mod tests {
         };
         let id = free_id(&now, "New");
         assert!(id < "0040".into(), "{id}");
+
+        // Nor is one whose file is broken, or that an edge still leads to.
+        let mut damaged = project.clone();
+        damaged.nodes[0].edges = (0..30)
+            .map(|n| Edge {
+                to: format!("{n:04x}"),
+                kind: "needs".into(),
+            })
+            .collect();
+        damaged.broken = (30..60)
+            .map(|n| Flaw {
+                place: Place::Node(format!("{n:04x}")),
+                reason: "?".into(),
+            })
+            .collect();
+        let id = free_id(
+            &Now {
+                project: &damaged,
+                ..now
+            },
+            "New",
+        );
+        assert!("003c" <= &id[..] && id < "0040".into(), "{id}");
     }
 
     /// One node of this kind, with this text.

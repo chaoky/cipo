@@ -35,6 +35,9 @@ const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
 /// How long the tree marks a new edge.
 const SETTLE_AFTER: Duration = Duration::from_millis(2500);
 
+/// How long a mistake in a file has to be there before it's told. Editors can take a moment to save one.
+const FILES_SETTLE_AFTER: Duration = Duration::from_secs(1);
+
 /// How long a toast stays.
 const HIDE_AFTER: Duration = Duration::from_secs(8);
 
@@ -68,6 +71,8 @@ pub struct App {
     hide: Timer,
     /// Runs while a new edge is marked.
     settle: Timer,
+    /// Runs while a file may be only half saved.
+    files_settle: Timer,
 }
 
 impl App {
@@ -90,6 +95,7 @@ impl App {
             save: Timer::default(),
             hide: Timer::default(),
             settle: Timer::default(),
+            files_settle: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -170,6 +176,12 @@ impl App {
                 self.settle.start(TimerMode::SingleShot, SETTLE_AFTER, || {
                     with_current(|app| app.send(Message::Settled));
                 });
+            }
+            Effect::FilesSettleSoon => {
+                self.files_settle
+                    .start(TimerMode::SingleShot, FILES_SETTLE_AFTER, || {
+                        with_current(|app| app.send(Message::FilesSettled));
+                    });
             }
             Effect::ShowMatch(node) => self.window.show_match(&node),
             Effect::GoBack => self.window.go_back(),

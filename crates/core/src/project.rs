@@ -1,10 +1,16 @@
-use crate::{Edge, Node, Settings, files::teia_folder, mistake::in_file, store::lock_for_reading};
-use anyhow::{Context, Result, ensure};
+use crate::{
+    Edge, Node, Refusal, Settings,
+    entry::Place,
+    files::teia_folder,
+    mistake::{in_file, unreadable},
+    store::lock_for_reading,
+};
+use anyhow::{Context, Result};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
-    ffi::OsStr,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -20,6 +26,25 @@ pub struct Project {
     pub settings_problem: Option<String>,
     /// By title.
     pub nodes: Vec<Node>,
+    /// The nodes whose file can't be used. Nobody knows what's in it, so teia never changes it.
+    pub broken: Vec<Flaw>,
+}
+
+/// Something wrong in a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Flaw {
+    pub place: Place,
+    /// For the user, and with the file's name.
+    pub reason: String,
+}
+
+/// Why an edge can't be followed.
+enum Loose {
+    Missing,
+    /// The file of the node it leads to can't be used.
+    Broken,
+    Itself,
+    Twice,
 }
 
 /// Files as they were read.
@@ -46,8 +71,10 @@ impl Project {
             .canonicalize()
             .with_context(|| format!("{} can't be opened", folder.display()))?;
         let files = node_files(&folder)?;
-        let files = files.iter().map(|path| read(path));
-        let files = files.collect::<Result<Vec<_>>>()?;
+        let files: Vec<_> = files.iter().filter_map(|path| read(path)).collect();
+        let broken = files.iter().filter_map(|file| file.as_ref().err());
+        let broken = broken.cloned().collect();
+        let files: Vec<_> = files.into_iter().flatten().collect();
         let texts = files
             .iter()
             .map(|(node, text)| (node.id.clone(), text.clone()));
@@ -66,19 +93,28 @@ impl Project {
             settings,
             settings_problem,
             nodes: vec![],
+            broken,
         };
-        Ok((project.with_nodes(nodes)?, texts))
+        Ok((project.with_nodes(nodes), texts))
     }
 
-    /// The same project with these nodes, if they fit together.
-    pub(crate) fn with_nodes(&self, mut nodes: Vec<Node>) -> Result<Self> {
+    /// The same project with these nodes.
+    pub(crate) fn with_nodes(&self, mut nodes: Vec<Node>) -> Self {
         nodes.sort_by_cached_key(|node| (node.title.clone(), node.id.clone()));
-        let project = Self {
+        Self {
             nodes,
             ..self.clone()
-        };
-        project.check()?;
-        Ok(project)
+        }
+    }
+
+    /// For the window: nodes whose file has just broken stay as they were. The rules never see them.
+    pub fn keep_last_good(self, before: &Self) -> Self {
+        let is_lost = |node: &&Node| self.flaw(&node.id).is_some() && self.get(&node.id).is_none();
+        let kept: Vec<_> = before.nodes.iter().filter(is_lost).cloned().collect();
+        if kept.is_empty() {
+            return self;
+        }
+        self.with_nodes(self.nodes.iter().cloned().chain(kept).collect())
     }
 
     /// The folders whose files make up a project.
@@ -92,6 +128,25 @@ impl Project {
 
     pub fn get(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// Why a node's file can't be used.
+    pub fn flaw(&self, id: &str) -> Option<&Flaw> {
+        let mut broken = self.broken.iter();
+        broken.find(|flaw| flaw.place.id() == Some(id))
+    }
+
+    /// Whether the node is there, even if its file can't be used.
+    pub fn has(&self, id: &str) -> bool {
+        self.get(id).is_some() || self.flaw(id).is_some()
+    }
+
+    /// The node, if its file can be used now.
+    pub fn find(&self, id: &str) -> Result<&Node, Refusal> {
+        match self.flaw(id) {
+            Some(flaw) => Err(Refusal::Broken(flaw.reason.clone())),
+            None => self.get(id).ok_or_else(|| Refusal::NoNode(id.into())),
+        }
     }
 
     /// The name of its folder.
@@ -115,8 +170,65 @@ impl Project {
     pub fn incoming<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (&'a Node, &'a Edge)> {
         self.nodes
             .iter()
-            .flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
-            .filter(move |(_, edge)| edge.to == id)
+            .filter(move |node| node.id != id)
+            .flat_map(move |node| {
+                let edges = node.edges.iter().enumerate();
+                edges
+                    .filter(move |(at, edge)| edge.to == id && !node.edges[..*at].contains(edge))
+                    .map(move |(_, edge)| (node, edge))
+            })
+    }
+
+    /// A node's edges, without the loose ones.
+    pub fn edges_of<'a>(&'a self, node: &'a Node) -> impl Iterator<Item = &'a Edge> {
+        let edges = node.edges.iter().enumerate();
+        edges
+            .filter(|(at, _)| self.loose(node, *at).is_none())
+            .map(|(_, edge)| edge)
+    }
+
+    /// Every edge that's only in its file, with the node it's from. A merge can leave one behind.
+    pub(crate) fn loose_edges(&self) -> impl Iterator<Item = (&Node, &Edge)> {
+        self.with_loose().map(|(node, edge, _)| (node, edge))
+    }
+
+    /// Everything that's wrong in the nodes' files.
+    pub fn mistakes(&self) -> Vec<Flaw> {
+        let loose = self
+            .with_loose()
+            .filter(|(node, ..)| self.flaw(&node.id).is_none())
+            .filter_map(|(node, edge, why)| {
+                let (id, Edge { to, kind }) = (&node.id, edge);
+                let reason = match why {
+                    // The file it leads to is told about already.
+                    Loose::Broken => return None,
+                    Loose::Missing => format!("{id}.md: there is no node \"{to}\""),
+                    Loose::Itself => format!("{id}.md: an edge can't lead to its own node"),
+                    Loose::Twice => format!("{id}.md: \"{kind}\" leads to \"{to}\" twice"),
+                };
+                let place = Place::Node(id.clone());
+                Some(Flaw { place, reason })
+            });
+        self.broken.iter().cloned().chain(loose).collect()
+    }
+
+    fn with_loose(&self) -> impl Iterator<Item = (&Node, &Edge, Loose)> {
+        self.nodes.iter().flat_map(move |node| {
+            let edges = node.edges.iter().enumerate();
+            edges.filter_map(move |(at, edge)| Some((node, edge, self.loose(node, at)?)))
+        })
+    }
+
+    /// Why the edge in this place of a node's file can't be followed, if it can't.
+    fn loose(&self, node: &Node, at: usize) -> Option<Loose> {
+        let edge = &node.edges[at];
+        match () {
+            () if edge.to == node.id => Some(Loose::Itself),
+            () if node.edges[..at].contains(edge) => Some(Loose::Twice),
+            () if self.get(&edge.to).is_some() => None,
+            () if self.flaw(&edge.to).is_some() => Some(Loose::Broken),
+            () => Some(Loose::Missing),
+        }
     }
 
     /// Where a node's program runs: its own `dir`, or the project's folder.
@@ -131,23 +243,6 @@ impl Project {
             _ => self.folder.join(dir).components().collect(),
         }
     }
-
-    /// Every edge leads to another node, and none is there twice.
-    fn check(&self) -> Result<()> {
-        self.nodes
-            .iter()
-            .flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
-            .try_for_each(|(node, edge)| self.check_edge(node, edge))
-    }
-
-    fn check_edge(&self, node: &Node, edge: &Edge) -> Result<()> {
-        let (id, Edge { to, kind }) = (&node.id, edge);
-        ensure!(self.get(to).is_some(), "{id}.md: there is no node \"{to}\"");
-        ensure!(to != id, "{id}.md: an edge can't lead to its own node");
-        let same = node.edges.iter().filter(|other| *other == edge).count();
-        ensure!(same == 1, "{id}.md: \"{kind}\" leads to \"{to}\" twice");
-        Ok(())
-    }
 }
 
 fn node_files(project: &Path) -> Result<Vec<PathBuf>> {
@@ -156,7 +251,9 @@ fn node_files(project: &Path) -> Result<Vec<PathBuf>> {
     let paths = entries
         .map(|entry| Ok(entry?.path()))
         .collect::<Result<Vec<_>>>()?;
-    Ok(paths.into_iter().filter(|p| is_node_file(p)).collect())
+    let mut files: Vec<_> = paths.into_iter().filter(|p| is_node_file(p)).collect();
+    files.sort();
+    Ok(files)
 }
 
 fn is_node_file(path: &Path) -> bool {
@@ -167,14 +264,21 @@ fn is_node_file(path: &Path) -> bool {
     !hidden && path.extension().is_some_and(|e| e == "md")
 }
 
-fn read(path: &Path) -> Result<(Node, String)> {
-    let read = || -> Result<_> {
-        let id = path.file_stem().and_then(OsStr::to_str);
-        let text = fs::read_to_string(path)?;
-        let node = Node::parse(id.context("not a usable name")?, &text)?;
-        Ok((node, text))
+/// `None` if somebody has taken it away since the folder was listed.
+fn read(path: &Path) -> Option<Result<(Node, String), Flaw>> {
+    let node = path.file_stem().unwrap_or_default().to_string_lossy();
+    let text = match fs::read_to_string(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => return None,
+        text => text.map_err(unreadable),
     };
-    read().map_err(|error| in_file(path, &error))
+    let read = text.and_then(|text| {
+        path.to_str().context("not a usable name")?;
+        Ok((Node::parse(&node, &text)?, text))
+    });
+    Some(read.map_err(|error| Flaw {
+        reason: in_file(path, &error).to_string(),
+        place: Place::Node(node.into_owned()),
+    }))
 }
 
 #[cfg(test)]
@@ -205,15 +309,20 @@ pub mod tests {
     }
 
     #[test]
-    fn broken_projects_say_why() {
+    fn edges_that_lead_nowhere_say_why() {
         for (edges, reason) in [
             ("x needs", "a.md: there is no node \"x\""),
             ("a needs", "a.md: an edge can't lead to its own node"),
             ("b needs, b needs", "a.md: \"needs\" leads to \"b\" twice"),
         ] {
             let folder = sample(&[("a", edges), ("b", "")]);
-            let error = format!("{:#}", Project::load(folder.path()).unwrap_err());
-            assert!(error.contains(reason), "{error}");
+            let project = Project::load(folder.path()).unwrap();
+            let place = Place::Node("a".into());
+            let reason = reason.to_owned();
+            assert_eq!(project.mistakes(), [Flaw { place, reason }]);
+            let sound = project.edges_of(project.get("a").unwrap()).count();
+            assert_eq!(sound, project.incoming("b").count());
+            assert_eq!(sound, usize::from(edges.starts_with('b')));
         }
     }
 

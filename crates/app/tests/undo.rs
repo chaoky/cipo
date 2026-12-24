@@ -585,6 +585,7 @@ fn the_keyboard_goes_on_when_what_had_it_disappears() {
     let settings = shop.folder.path().join(".teia/teia.toml");
     fs::write(&settings, "?").unwrap();
     shop.reload();
+    mock_elapsed_time(Duration::from_secs(1));
     shop.tab_to(Keyboard::Problem, "");
     fs::remove_file(&settings).unwrap();
     shop.reload();

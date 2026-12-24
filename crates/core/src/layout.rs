@@ -426,7 +426,9 @@ pub fn line_of(
 
 fn edges(project: &Project) -> impl Iterator<Item = (&Node, &Edge)> {
     let nodes = project.nodes.iter();
-    nodes.flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
+    let edges = nodes.flat_map(|node| node.edges.iter().map(move |edge| (node, edge)));
+    // One to a missing node has no card to lead to.
+    edges.filter(|(node, edge)| edge.to != node.id)
 }
 
 /// How far from the middle of its cards each kind of a node's edges runs, so that none covers another. The

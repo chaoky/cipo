@@ -1,7 +1,7 @@
 use crate::{
     files::teia_folder,
     kinds::{Hue, Pattern},
-    mistake::{in_file, read_toml},
+    mistake::{in_file, read_toml, unreadable},
     sections,
 };
 use anyhow::{Result, ensure};
@@ -46,7 +46,7 @@ impl Settings {
             match fs::read_to_string(&path) {
                 Ok(text) => Ok((Self::parse(&text)?, Some(text))),
                 Err(e) if e.kind() == ErrorKind::NotFound => Ok((Self::default(), None)),
-                Err(e) => Err(e.into()),
+                Err(e) => Err(unreadable(e)),
             }
         };
         read().map_err(|error| in_file(&path, &error))

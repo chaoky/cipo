@@ -179,6 +179,7 @@ impl<'a> Draft<'a> {
             Place::Trash(_) | Place::Settings => None,
         });
         let nodes = nodes.map(|(id, file)| {
+            self.check_file(id)?;
             let now = self.nodes.get(id);
             let title = || now.map_or(&entry.title, |node| &node.title).clone();
             let node = node_before(id, file, now);
@@ -186,23 +187,41 @@ impl<'a> Draft<'a> {
             Ok((id.clone(), node))
         });
         let nodes = nodes.collect::<Result<Vec<_>, _>>()?;
-        self.check_edges(&nodes)?;
+        self.check_edges(&nodes, &entry.loose)?;
         check_kinds(entry, &self.kinds_with(&[]), &self.kinds_with(&nodes))?;
         let looks = self.looks_before(entry)?;
         Ok(Earlier { nodes, looks })
     }
 
-    /// Every edge has to lead to a node.
-    fn check_edges(&self, nodes: &[(String, Option<Node>)]) -> Result<(), Refusal> {
+    /// A file with a mistake in it stays as it is.
+    fn check_file(&self, id: &str) -> Result<(), Refusal> {
+        let flaw = self.project.flaw(id);
+        flaw.map_or(Ok(()), |flaw| Err(Refusal::Broken(flaw.reason.clone())))
+    }
+
+    /// Every edge has to lead to a node, unless it didn't before either. `loose` is where some led before the
+    /// change.
+    fn check_edges(
+        &self,
+        nodes: &[(String, Option<Node>)],
+        loose: &[String],
+    ) -> Result<(), Refusal> {
         let is_there = |id: &str| match nodes.iter().find(|(own, _)| own == id) {
             Some((_, node)) => node.is_some(),
             None => self.nodes.contains_key(id),
         };
         let back = nodes.iter().filter_map(|(_, node)| node.as_ref());
-        let mut lost = back.filter(|node| node.edges.iter().any(|edge| !is_there(&edge.to)));
-        if let Some(node) = lost.next() {
-            let title = node.title.clone();
-            return Err(Refusal::LeadsNowhere { title });
+        let has_now = |node: &Node, to: &str| {
+            let now = self.nodes.get(&node.id);
+            now.is_some_and(|now| now.edges.iter().any(|edge| edge.to == to))
+        };
+        for (node, edge) in back.flat_map(|node| node.edges.iter().map(move |edge| (node, edge))) {
+            let to = &edge.to;
+            if !is_there(to) && !loose.contains(to) && !has_now(node, to) {
+                self.check_file(to)?;
+                let title = node.title.clone();
+                return Err(Refusal::LeadsNowhere { title });
+            }
         }
         let gone = nodes.iter().filter(|(_, node)| node.is_none());
         let mut gone = gone.filter_map(|(id, _)| self.nodes.get(id));
@@ -445,7 +464,7 @@ fn settings(
         project
     };
     let nodes = Draft::new(project).with(&earlier.nodes).cloned().collect();
-    let after = with_looks(project.with_nodes(nodes)?);
+    let after = with_looks(project.with_nodes(nodes));
     let restyle = restyle(entry).map(|new| Restyle {
         line: find_look(&earlier.looks, &new.kind).and_then(|look| look.line),
         ..new

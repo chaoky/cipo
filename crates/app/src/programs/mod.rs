@@ -221,7 +221,7 @@ impl<'a> Programs<'a> {
         let Ok(loaded) = store::settle(&self.config.project) else {
             return self.reload();
         };
-        ensure!(loaded.project.get(node).is_some(), "it was deleted");
+        ensure!(loaded.project.has(node), "it was deleted");
         self.local = loaded.local;
         Ok(())
     }

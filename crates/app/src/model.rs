@@ -7,8 +7,8 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use teia_core::{
-    Action, Actor, Collapsed, DEFAULT_EDGE, Graph, Kind, Link, Loaded, Local, Node, Now, Programs,
-    Project, Running, Settings, Talk, Talks, Undoable, Verb, available, talk,
+    Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,
+    Place, Programs, Project, Running, Settings, Talk, Talks, Undoable, Verb, available, talk,
 };
 
 /// Everything the window depends on.
@@ -101,8 +101,8 @@ pub struct Problems {
     pub offline: Option<String>,
     /// The nodes whose terminal didn't open, the latest first.
     pub unopened: Vec<Unopened>,
-    /// The settings can't be used, so the last good ones still count, or the defaults.
-    pub settings: Option<String>,
+    /// What's wrong in the project's files, one for each. Everything else works.
+    pub mistakes: Vec<Flaw>,
 }
 
 pub struct Unopened {
@@ -129,7 +129,7 @@ impl Model {
             renamed: None,
             followed,
             problems: Problems {
-                settings: unusable_settings(&project),
+                mistakes: mistakes(&project),
                 ..Default::default()
             },
             project,
@@ -264,8 +264,17 @@ impl Model {
     }
 }
 
+/// Everything that's wrong in the files of a project that can be used all the same.
+pub fn mistakes(project: &Project) -> Vec<Flaw> {
+    let settings = unusable_settings(project).map(|reason| Flaw {
+        place: Place::Settings,
+        reason,
+    });
+    project.mistakes().into_iter().chain(settings).collect()
+}
+
 /// Why the settings can't be used, and which ones are instead.
-pub fn unusable_settings(project: &Project) -> Option<String> {
+fn unusable_settings(project: &Project) -> Option<String> {
     let problem = project.settings_problem.as_ref()?;
     let used = if project.settings == Settings::default() {
         "Using the default settings."
@@ -294,7 +303,7 @@ impl Problems {
             .chain(&self.files)
             .chain(&self.offline)
             .chain(unopened)
-            .chain(&self.settings)
+            .chain(self.mistakes.iter().map(|flaw| &flaw.reason))
             .map(String::as_str)
             .collect()
     }

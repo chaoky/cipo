@@ -63,17 +63,13 @@ fn between(
         kind,
     };
     if from.edges.contains(&edge) {
-        return Err(Refusal::SameEdge(named(&edge.kind, from, to)));
+        return Err(Refusal::SameEdge(named(&edge.kind, &from.title, &to.title)));
     }
-    let detail = titles(from, to);
-    Ok((vec![Write::Save(with_edge(from, edge))], Some(detail)))
-}
-
-fn titles(from: &Node, to: &Node) -> Detail {
-    Detail::Edge {
+    let detail = Detail::Edge {
         from: from.title.clone(),
         to: to.title.clone(),
-    }
+    };
+    Ok((vec![Write::Save(with_edge(from, edge))], Some(detail)))
 }
 
 /// The note comes before an edge that leads to it.
@@ -93,19 +89,27 @@ fn with_note(node: &Node, way: Way, note: Node, kind: String) -> Vec<Write> {
 }
 
 pub fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> {
-    let find = |id: &str| allowed(now, Verb::RemoveEdge, id, actor);
-    let (from, to) = (find(&link.from)?, find(&link.to)?);
-    let mut edges = from.edges.iter().filter(|edge| edge.to == to.id);
+    let from = allowed(now, Verb::RemoveEdge, &link.from, actor)?;
+    let to = match now.project.find(&link.to) {
+        // An edge that's there all the same can go.
+        Err(Refusal::NoNode(id)) if from.edges.iter().any(|edge| edge.to == id) => id,
+        to => to?.title.clone(),
+    };
+    let titles = Detail::Edge {
+        from: from.title.clone(),
+        to: to.clone(),
+    };
+    let mut edges = from.edges.iter().filter(|edge| edge.to == link.to);
     let exact = edges.clone().find(|edge| edge.kind == link.kind);
     let edge = exact.or_else(|| edges.find(|edge| is_same_kind(&edge.kind, link.kind.trim())));
-    let edge = edge.ok_or_else(|| Refusal::NoEdge(named(&link.kind, from, to)))?;
+    let edge = edge.ok_or_else(|| Refusal::NoEdge(named(&link.kind, &from.title, &to)))?;
     let mut source = from.clone();
     source.edges.retain(|other| other != edge);
     source.version += 1;
     Ok(Change {
         node: from.id.clone(),
         writes: vec![Write::Save(source)],
-        detail: Some(titles(from, to)),
+        detail: Some(titles),
         ..Change::new(Verb::RemoveEdge)
     })
 }
@@ -173,10 +177,10 @@ fn with_kind(node: &Node, old: &str, new: &str) -> Node {
 }
 
 /// As the user reads it.
-fn named(kind: &str, from: &Node, to: &Node) -> Link {
+fn named(kind: &str, from: &str, to: &str) -> Link {
     Link {
-        from: from.title.clone(),
-        to: to.title.clone(),
+        from: from.into(),
+        to: to.into(),
         kind: label(kind),
     }
 }

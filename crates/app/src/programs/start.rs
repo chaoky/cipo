@@ -142,10 +142,12 @@ fn who_is_busy(project: Option<&Project>, id: &str) -> String {
 /// The node as it is now, and makes sure that its terminal isn't about to be closed.
 fn find(config: &Config, wanted: &Wanted) -> Result<(Node, PathBuf, Local)> {
     match store::settle(&config.project) {
-        Ok(Loaded { project, local, .. }) => {
-            let node = project.get(wanted.id).context("it was deleted")?;
-            Ok((node.clone(), project.dir_of(node), local))
-        }
+        Ok(Loaded { project, local, .. }) => match (project.find(wanted.id), wanted.known) {
+            (Ok(node), _) => Ok((node.clone(), project.dir_of(node), local)),
+            (Err(Refusal::Broken(_)), Some((node, dir))) => Ok((node.clone(), dir.into(), local)),
+            (Err(Refusal::NoNode(_)), _) => bail!("it was deleted"),
+            (Err(broken), _) => bail!(broken),
+        },
         // While the nodes can't be read, nobody closes anything.
         Err(error) => {
             let (node, dir) = wanted.known.ok_or(error)?;

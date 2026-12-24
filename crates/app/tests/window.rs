@@ -103,6 +103,7 @@ fn the_pill_fills_up_to_the_limit_and_goes_past_it() {
     assert_eq!(pill(), "5/3");
     fs::write(&settings, "max_working = 3").unwrap();
     app.reload();
+    mock_elapsed_time(Duration::from_secs(1));
     assert!(teia.get_problem().starts_with("teia.toml, line 1: "));
     assert!(teia.get_problems().ends_with("the last good settings."));
     assert_eq!(pill(), "0/3", "the last good limit stays");
@@ -143,6 +144,7 @@ fn a_problem_can_be_read_in_full_with_the_keyboard() {
     let settings = folder.path().join(".teia/teia.toml");
     fs::write(&settings, "max_working = 3").unwrap();
     app.reload();
+    mock_elapsed_time(Duration::from_secs(1));
     assert_eq!(shown(), None);
     press(window, "Problem");
     assert_eq!(shown(), Some(teia.get_problems()));
@@ -165,6 +167,7 @@ fn everything_in_the_bar_fits_the_smallest_window() {
     let (window, teia) = (app.window(), app.window().global::<Teia>());
     fs::write(folder.path().join(".teia/teia.toml"), "max_working = 3").unwrap();
     app.reload();
+    mock_elapsed_time(Duration::from_secs(1));
     app.send(Message::Select("card".into()));
     teia.set_needing(12);
     for (width, sidebar) in [(560., true), (560., false), (800., true), (1280., true)] {
@@ -318,6 +321,7 @@ fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
     let good = fs::read_to_string(&file).unwrap();
     fs::write(&file, good.replace("agent", "agnet")).unwrap();
     app.reload();
+    mock_elapsed_time(Duration::from_secs(1));
     let teia = app.window().global::<Teia>();
     assert_eq!(
         teia.get_problem(),

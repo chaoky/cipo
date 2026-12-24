@@ -94,6 +94,8 @@ export struct EdgeRow {
     out: bool,
     kind: EdgeKind,
     other: NodeInfo,
+    // There is no such node, so the edge can only be removed.
+    missing: bool,
     // Both nodes.
     tip: string,
     // Its line on the map, if both cards are there.

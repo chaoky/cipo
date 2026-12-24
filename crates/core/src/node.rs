@@ -1,5 +1,8 @@
-use crate::{header, mistake::read_toml};
-use anyhow::{Context, Result, bail};
+use crate::{
+    header,
+    mistake::{or_conflict, read_toml},
+};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
@@ -93,7 +96,7 @@ fn hash(bytes: impl Iterator<Item = u8>) -> u32 {
 
 impl Node {
     pub fn parse(id: &str, text: &str) -> Result<Self> {
-        let (header, body) = split(text)?;
+        let (header, body) = split(text).map_err(|error| or_conflict(text, error))?;
         // Blank lines stand in for the first fence, so that errors give the file's line numbers.
         let node: Self = read_toml(&format!("\n{}", header::without_gone(header)))?;
         Ok(Self {
@@ -176,6 +179,7 @@ fn edge_lines(edges: &[Edge]) -> String {
 
 /// A file's header, without its fences, and the text below.
 fn split(text: &str) -> Result<(&str, &str)> {
+    ensure!(!text.is_empty(), "the file is empty");
     let rest = text
         .strip_prefix(FENCE)
         .and_then(|t| t.strip_prefix('\n'))

@@ -151,9 +151,9 @@ impl<'a> Tree<'a> {
     }
 }
 
-fn targets<'a>(project: &'a Project, node: &Node, kind: &str) -> Vec<&'a Node> {
-    node.edges
-        .iter()
+fn targets<'a>(project: &'a Project, node: &'a Node, kind: &str) -> Vec<&'a Node> {
+    project
+        .edges_of(node)
         .filter(|edge| edge.kind == kind)
         .filter_map(|edge| project.get(&edge.to))
         .collect()
@@ -190,6 +190,7 @@ pub mod tests {
             folder: PathBuf::new(),
             settings: Settings::default(),
             settings_problem: None,
+            broken: vec![],
             nodes: nodes.iter().map(node).collect(),
         }
     }

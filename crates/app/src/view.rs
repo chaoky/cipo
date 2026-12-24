@@ -18,7 +18,8 @@ use std::{
     path::PathBuf,
 };
 use teia_core::{
-    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Undoable, Verb, Way, label,
+    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Refusal, Undoable, Verb, Way,
+    label,
     layout::{self, Row},
 };
 
@@ -379,16 +380,25 @@ fn edge_row(
     link: &Link,
     kind: EdgeKind,
 ) -> Option<EdgeRow> {
-    let (from, to) = (model.project.get(&link.from)?, model.project.get(&link.to)?);
+    let from = model.project.get(&link.from)?;
+    let to = model.project.get(&link.to);
     let out = from.id == node.id;
+    let end = if out { to } else { Some(from) };
     // A card that a collapsed node hides has no line.
     let line = layout::line_of(&model.project, &model.followed, map, link, &node.id);
     let line = line.unwrap_or_default();
     Some(EdgeRow {
         key: table::key_of(link).into(),
         out,
-        tip: format!("{} → {}", from.title, to.title).into(),
-        other: info(model, inside, if out { to } else { from }),
+        tip: format!("{} → {}", from.title, to.map_or(&link.to, |to| &to.title)).into(),
+        missing: end.is_none(),
+        other: end.map_or_else(
+            || NodeInfo {
+                title: format!("Missing: {}", link.to).into(),
+                ..Default::default()
+            },
+            |end| info(model, inside, end),
+        ),
         line: line.lines.into(),
         arrows: line.arrows.into(),
         kind,
@@ -683,6 +693,8 @@ fn about(model: &Model, node: &Node) -> String {
 fn about_agent(model: &Model, node: &Node) -> String {
     let resume = model.action(Verb::Resume, &node.id);
     match resume.and_then(|action| action.refused) {
+        // The bar says it already.
+        Some(Refusal::Broken(_)) => String::new(),
         Some(why) => format!("Can't resume: {why}."),
         None if node.body.is_empty() => "Asleep.".into(),
         None => String::new(),

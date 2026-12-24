@@ -30,6 +30,10 @@ pub struct Entry {
     /// The ID of the change that this one takes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undoes: Option<u64>,
+    /// Where edges of these files led before, though they couldn't: to a missing node, to their own, or twice to
+    /// the same. Undo may put those back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loose: Vec<String>,
     pub files: Vec<FileChange>,
     /// The terminals that go with it.
     pub close: Vec<Terminal>,
@@ -93,7 +97,10 @@ impl FileChange {
     }
 
     pub fn state(&self, project: &Path) -> Result<State> {
-        let now = read_bytes(&self.path.find(project)?)?;
+        let Ok(now) = read_bytes(&self.path.find(project)?) else {
+            // Nobody knows what's in it now, so it's left alone too.
+            return Ok(State::Edited);
+        };
         let is = |text: &Option<String>| now.as_deref() == text.as_deref().map(str::as_bytes);
         Ok(match () {
             () if is(&self.after) => State::After,
@@ -255,6 +262,7 @@ mod tests {
             title: "A".into(),
             detail: None,
             undoes: None,
+            loose: vec![],
             files: vec![FileChange {
                 path: Place::Node("a".into()),
                 before: Some("+++\n".into()),

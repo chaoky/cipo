@@ -195,7 +195,13 @@ impl Tools {
             .filter(|node| query.matches(&SearchText::of(node)))
             .map(brief)
             .collect();
-        Ok(json!({ "nodes": found }).to_string())
+        let mut answer = json!({ "nodes": found });
+        let mistakes = project.mistakes();
+        if !mistakes.is_empty() {
+            let reasons = mistakes.into_iter().map(|flaw| flaw.reason);
+            answer["mistakes_in_files"] = reasons.collect();
+        }
+        Ok(answer.to_string())
     }
 
     /// Read a node: its text, which is the recap of an agent, and the edges that lead from it and to it.
@@ -203,8 +209,7 @@ impl Tools {
     fn read_node(&self, Parameters(read): Parameters<Read>) -> Result<String, String> {
         let project = self.load()?;
         let id = read.id.as_deref().unwrap_or(&self.node);
-        let node = project.get(id);
-        let node = node.ok_or_else(|| explain_refusal(Refusal::NoNode(id.into())))?;
+        let node = project.find(id).map_err(explain_refusal)?;
         let mut answer = whole(&project, node);
         answer["yours"] = (node.id == self.node).into();
         Ok(answer.to_string())
@@ -429,8 +434,8 @@ impl Tools {
     }
 
     fn node(&self, id: &str) -> Result<Node, String> {
-        let node = self.load()?.get(id).cloned();
-        node.ok_or_else(|| explain_refusal(Refusal::NoNode(id.into())))
+        let project = self.load()?;
+        project.find(id).cloned().map_err(explain_refusal)
     }
 
     fn load(&self) -> Result<Project, String> {
@@ -544,6 +549,9 @@ fn read_version(text: &str) -> Result<Version, String> {
 fn explain_refusal(refusal: Refusal) -> String {
     match &refusal {
         Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
+        Refusal::Broken(_) => {
+            format!("Its file in .teia/nodes has a mistake. Nothing was changed. {refusal}")
+        }
         Refusal::Working { .. } => {
             format!("{refusal} Wait for it, or ask the user to interrupt it.")
         }
@@ -638,9 +646,8 @@ fn whole(project: &Project, node: &Node) -> Value {
     let mut answer = brief(node);
     answer["text"] = json!(node.body);
     answer["dir"] = json!(node.dir);
-    answer["edges"] = node
-        .edges
-        .iter()
+    answer["edges"] = project
+        .edges_of(node)
         .filter_map(|edge| Some(end(edge, project.get(&edge.to)?)))
         .collect();
     answer["incoming"] = project
@@ -836,6 +843,71 @@ mod tests {
         let kept = std::fs::read_to_string(gone["kept_at"].as_str().unwrap());
         assert!(kept.unwrap().contains("Card payments"));
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_broken_file_is_told_about_and_no_tool_changes_it() {
+        let (folder, tools) = tools();
+        let file = folder.path().join(".teia/nodes/root.md");
+        let good = std::fs::read_to_string(&file).unwrap();
+        let version = tools.load().unwrap().get("root").unwrap().version();
+        give_terminal(&folder, "root");
+        let broken = good.replace("agent", "agnet");
+        std::fs::write(&file, &broken).unwrap();
+        let is_told = |answer: Result<String, String>| {
+            let reason = answer.unwrap_err();
+            let mistake = "root.md, line 2: \"agnet\" isn't a kind of node";
+            assert!(reason.contains(mistake), "{reason}");
+        };
+        let id = || "root".to_owned();
+        let ends = |from: &str, to: &str| {
+            Parameters(EdgeEnds {
+                from: Some(from.into()),
+                to: to.into(),
+                kind: "branches".into(),
+            })
+        };
+
+        is_told(tools.read_node(Parameters(Read { id: Some(id()) })));
+        is_told(delete(&tools, "root", None).await);
+        is_told(tools.edit_node(Parameters(Change {
+            id: id(),
+            version: version.to_string(),
+            title: Some("New".into()),
+            text: None,
+            dir: None,
+        })));
+        is_told(tools.add_edge(ends("pay", "root")));
+        is_told(tools.remove_edge(ends("root", "pay")));
+        is_told(tools.start_node(Parameters(Program { id: id() })).await);
+        is_told(tools.stop_node(Parameters(Program { id: id() })).await);
+        let create = Create {
+            kind: NewKind::Note,
+            title: "New".into(),
+            text: String::new(),
+            from: Some(id()),
+            edge: None,
+        };
+        is_told(tools.create_node(Parameters(create)).await);
+
+        let search = || {
+            let query = String::new();
+            json(tools.search_nodes(Parameters(Search { query })))
+        };
+        let found = search();
+        assert_eq!(found["nodes"].as_array().unwrap().len(), 1);
+        assert_eq!(found["mistakes_in_files"].as_array().unwrap().len(), 1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
+        assert_eq!(Local::load(folder.path()).unwrap().closing, []);
+
+        // An edge to a node that isn't there can be removed.
+        std::fs::write(&file, good.replace("pay", "gone")).unwrap();
+        assert_eq!(
+            search()["mistakes_in_files"],
+            json!(["root.md: there is no node \"gone\""])
+        );
+        json(tools.remove_edge(ends("root", "gone")));
+        assert_eq!(search()["mistakes_in_files"], Value::Null);
     }
 
     #[tokio::test]

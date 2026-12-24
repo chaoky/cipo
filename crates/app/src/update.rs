@@ -1,7 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, LostName, Model, RenamedKind, Unopened, unusable_settings},
+    model::{Closing, LostName, Model, RenamedKind, Unopened, mistakes},
     notice,
     programs::News,
     search,
@@ -11,8 +11,8 @@ use crate::{
 };
 use std::{collections::BTreeSet, fmt, mem};
 use teia_core::{
-    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode, Node,
-    Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Collapsed, Command, Done, Edit, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode,
+    Node, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
 
 pub enum Message {
@@ -55,6 +55,8 @@ pub enum Message {
     Table(TableMessage),
     /// The new edge has shown for long enough in the tree.
     Settled,
+    /// The files have been like this for a moment, so nobody is saving them now.
+    FilesSettled,
     /// Goes to the row of a node that has what's inside it.
     GoToMain(String),
     /// Goes to the node that a link in a text names.
@@ -174,6 +176,8 @@ pub enum Effect {
     },
     /// Stop marking the new edge in a moment, counted from now.
     SettleSoon,
+    /// Send `Message::FilesSettled` in a moment, counted from now.
+    FilesSettleSoon,
 }
 
 pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
@@ -236,6 +240,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return table::update(model, message),
         Message::Settled => model.born = None,
+        Message::FilesSettled => model.problems.mistakes = mistakes(&model.project),
         Message::GoToMain(id) => return go_to_main(model, &id),
         Message::GoTo(link) => {
             if let Some(id) = link.strip_prefix("node:") {
@@ -342,6 +347,7 @@ impl Message {
             | Self::Undo
             | Self::HideNotice
             | Self::Settled
+            | Self::FilesSettled
             // Its field ends typing as soon as it has the keyboard.
             | Self::Search(_)
             | Self::ClearSearch
@@ -428,7 +434,9 @@ fn if_possible(
     vec![]
 }
 
-fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
+fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
+    // Otherwise a node with a broken file would look new.
+    done.before = done.before.keep_last_good(&model.project);
     let Done { verb, node, .. } = &done;
     let (verb, node) = (*verb, node.clone());
     let source = source_of(model, &done.before, &node);
@@ -828,19 +836,19 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
 }
 
 fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
-    use_project(model, loaded.project);
+    let again = use_project(model, loaded.project);
     model.local = loaded.local;
-    notice::follow(model, loaded.undo, loaded.at)
-        .into_iter()
-        .collect()
+    let told = notice::follow(model, loaded.undo, loaded.at);
+    again.into_iter().chain(told).collect()
 }
 
-fn use_project(model: &mut Model, mut project: Project) {
-    let problems = &mut model.problems;
+fn use_project(model: &mut Model, project: Project) -> Option<Effect> {
+    let mut project = project.keep_last_good(&model.project);
     if project.settings_problem.is_some() {
         project.settings = model.project.settings.clone();
     }
-    problems.settings = unusable_settings(&project);
+    let again = follow_mistakes(model, &project);
+    let problems = &mut model.problems;
     if problems.files.take().is_some() {
         problems.broken = None;
     }
@@ -859,6 +867,17 @@ fn use_project(model: &mut Model, mut project: Project) {
         let reason = format!("\"{kind}\" isn't renamed: its edge was removed.");
         model.problems.refused = Some(reason);
     }
+    again
+}
+
+/// A file can be read while it's only half saved. So something new is only told once the files stay as they are,
+/// but what was told already follows them.
+fn follow_mistakes(model: &mut Model, project: &Project) -> Option<Effect> {
+    let told = mem::take(&mut model.problems.mistakes);
+    let is_told = |flaw: &Flaw| told.iter().any(|told| told.place == flaw.place);
+    let (told, new): (Vec<_>, Vec<_>) = mistakes(project).into_iter().partition(is_told);
+    model.problems.mistakes = told;
+    (!new.is_empty()).then_some(Effect::FilesSettleSoon)
 }
 
 /// The text of a deleted note stays open while the user still has to choose what becomes of it.
@@ -1181,8 +1200,7 @@ pub mod tests {
     fn a_deleted_nodes_terminal_is_closed_and_it_is_no_longer_open() {
         let mut model = sample();
         update(&mut model, Message::Open("dev".into()));
-        let mut project = model.project.clone();
-        project.nodes.retain(|node| node.id != "dev");
+        let project = without(&model, "dev", Actor::User).project;
         let terminal: Terminal = ("s".to_owned(), "b".to_owned()).into();
         let deleted = Done {
             loaded: loaded(project),

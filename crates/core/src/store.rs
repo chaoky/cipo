@@ -5,8 +5,8 @@
 //! next finishes one that was interrupted, so teia never sees half of it.
 
 use crate::{
-    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal, Verb,
-    clock,
+    Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
+    Verb, clock,
     command::{Change, NO_TALKS, Write, apply},
     entry::{Entry, FileChange, Place, State},
     files::{self, local_folder, read_bytes, sync_folder, teia_folder},
@@ -15,7 +15,7 @@ use crate::{
     project::Texts,
     undo::{self, Undoable, undoables},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -115,12 +115,13 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
         Err(refusal) => return Ok(Err(refusal)),
     };
     let files = undo::files(folder, &undone, earlier, &before, &texts)?;
-    let after = with_changes(&before, &files)?;
+    let after = with_changes(&before, &files, &undone.loose)?;
     let entry = Entry {
         id: clock::nanoseconds(),
         at: clock::seconds(),
         by: actor.clone(),
         did: Verb::Undo,
+        loose: vec![],
         undoes: Some(undone.id),
         files,
         close: vec![],
@@ -171,7 +172,7 @@ pub fn note_started(
 ) -> Result<bool> {
     let _lock = lock(folder)?;
     // While the nodes can't be read, nobody knows, and nobody closes anything.
-    let is_there = Project::read(folder).map_or(true, |project| project.get(id).is_some());
+    let is_there = Project::read(folder).map_or(true, |project| project.has(id));
     Local::update_locked(folder, |local| {
         prepare(local);
         if !is_there {
@@ -257,7 +258,7 @@ fn plan(
         Err(refusal) => return Ok(Err(refusal)),
     };
     let mut files = file_changes(folder, &change.writes, &texts)?;
-    let after = with_changes(&before, &files)?;
+    let after = with_changes(&before, &files, &[])?;
     files.extend(settings_change(
         folder,
         &change,
@@ -265,7 +266,7 @@ fn plan(
         &after,
         texts.settings,
     )?);
-    let after = with_changes(&before, &files)?;
+    let after = with_changes(&before, &files, &[])?;
     Ok(Ok(Plan {
         entry: entry(actor, &change, &before, &after, files),
         before,
@@ -332,7 +333,7 @@ fn lock(folder: &Path) -> Result<File> {
 /// What to do about an interrupted change if somebody has edited one of its files since.
 ///
 /// Without its edge, a new node is of use still. But half a deletion could leave an edge to a missing
-/// node, or close the program of one that's there. So unless the node is gone already, and nothing misses
+/// node, or close the program of one that's there. So unless the node is gone already, and nothing can miss
 /// it, all of it is taken back. The same goes for a kind of edge with a new name, which would otherwise fall
 /// in two, unless the edit was made on top of that.
 fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
@@ -346,12 +347,21 @@ fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
     let Some(removed) = entry.files.iter().find(|file| file.removes_node()) else {
         return Ok(OnEdit::LeaveAlone);
     };
-    let gone = removed.state(folder)? == State::After && Project::read(folder).is_ok();
-    Ok(if gone {
+    let is_gone = removed.state(folder)? == State::After;
+    Ok(if is_gone && !is_missed(folder, removed, entry)? {
         OnEdit::LeaveAlone
     } else {
         OnEdit::TakeBack
     })
+}
+
+/// Whether an edge leads to a deleted node, or can: nobody knows what a broken file says.
+fn is_missed(folder: &Path, removed: &FileChange, entry: &Entry) -> Result<bool> {
+    let project = Project::read(folder)?;
+    let is_broken = |id: &str| project.flaw(id).is_some();
+    let mut edges = project.nodes.iter().flat_map(|node| &node.edges);
+    let mut own = entry.files.iter().filter_map(|file| file.path.id());
+    Ok(own.any(is_broken) || edges.any(|edge| Some(&edge.to[..]) == removed.path.id()))
 }
 
 /// Whether every node that was edited since has the edges that the change gave it.
@@ -360,8 +370,9 @@ fn all_have_their_edges(folder: &Path, entry: &Entry) -> Result<bool> {
         let (Place::Node(id), State::Edited) = (&file.path, file.state(folder)?) else {
             continue;
         };
-        let now = read_bytes(&file.path.find(folder)?)?.unwrap_or_default();
-        let now = Node::parse(id, &String::from_utf8_lossy(&now));
+        let now = read_bytes(&file.path.find(folder)?).ok().flatten();
+        let now = String::from_utf8(now.unwrap_or_default());
+        let now = Node::parse(id, &now.unwrap_or_default());
         let after = Node::parse(id, file.after.as_deref().unwrap_or_default())?;
         if now.map_or(true, |now| now.edges != after.edges) {
             return Ok(false);
@@ -576,6 +587,7 @@ fn entry(
         },
         detail: change.detail.clone(),
         undoes: None,
+        loose: loose_in(before, &files),
         files,
         close: change
             .effects
@@ -583,6 +595,17 @@ fn entry(
             .map(|Effect::Close(terminal)| terminal.clone())
             .collect(),
     }
+}
+
+fn loose_in(project: &Project, files: &[FileChange]) -> Vec<String> {
+    let is_changed = |node: &Node| {
+        let mut nodes = files
+            .iter()
+            .filter(|file| matches!(file.path, Place::Node(_)));
+        nodes.any(|file| file.path.id() == Some(&node.id))
+    };
+    let edges = project.loose_edges().filter(|(node, _)| is_changed(node));
+    edges.map(|(_, edge)| edge.to.clone()).collect()
 }
 
 /// `texts` is what the change was decided on. A file that's different by now counts as edited.
@@ -647,8 +670,10 @@ fn settings_change(
     }))
 }
 
-/// The project as those files make it. Reads their texts, so that a mistake is found before it's saved.
-fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
+/// The project as those files make it. Reads their texts, so that a mistake is found before it's saved. `loose` is
+/// where edges may lead that can't be followed.
+fn with_changes(project: &Project, files: &[FileChange], loose: &[String]) -> Result<Project> {
+    let before = project;
     let changed: Vec<_> = files
         .iter()
         .filter_map(|file| match &file.path {
@@ -663,7 +688,11 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
     let kept = project.nodes.iter();
     let kept = kept.filter(|node| !changed.iter().any(|(id, _)| **id == node.id));
     let nodes = kept.cloned().chain(new).collect();
-    let mut project = project.with_nodes(nodes)?;
+    let mut project = project.with_nodes(nodes);
+    if let Some((id, _)) = changed.iter().find(|(id, _)| project.flaw(id).is_some()) {
+        bail!("{id}.md has a mistake, so it can't be changed");
+    }
+    check_edges(before, &project, loose)?;
     let mut files = files.iter();
     if let Some(file) = files.find(|file| file.path == Place::Settings) {
         let text = file.after.as_deref().unwrap_or_default();
@@ -672,6 +701,27 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
     Ok(project)
 }
 
+/// No change leaves an edge behind that can't be followed, but for those that were like that before it.
+fn check_edges(before: &Project, after: &Project, loose: &[String]) -> Result<()> {
+    let ends = |(node, edge): (&Node, &Edge)| (node.id.clone(), edge.to.clone());
+    let mut known: Vec<_> = before.loose_edges().map(ends).collect();
+    for (from, to) in after.loose_edges().map(ends) {
+        match known
+            .iter()
+            .position(|ends| *ends == (from.clone(), to.clone()))
+        {
+            Some(at) => drop(known.swap_remove(at)),
+            None => ensure!(
+                loose.contains(&to),
+                "{from}.md would lead nowhere: \"{to}\""
+            ),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod broken_tests;
 #[cfg(test)]
 mod edge_tests;
 

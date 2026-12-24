@@ -511,12 +511,16 @@ fn link(from: &Node, edge: &Edge) -> Link {
 // Rows.
 
 /// The selected node's edges: first those that go out from it, in the order of its file, and then those that
-/// come in, by title.
+/// come in, by title. One that leads nowhere is there too, so the user can remove it.
 pub fn rows(model: &Model) -> Vec<Link> {
     let Some(node) = model.selected().filter(|_| model.table.open) else {
         return vec![];
     };
-    let out = node.edges.iter().map(|edge| link(node, edge));
+    let edges = node.edges.iter().enumerate();
+    let once = edges.filter(|(at, edge)| !node.edges[..*at].contains(edge));
+    let is_told = |id: &str| model.project.get(id).is_none() && model.project.flaw(id).is_some();
+    let out = once.filter(|(_, edge)| !is_told(&edge.to));
+    let out = out.map(|(_, edge)| link(node, edge));
     let into = model.project.incoming(&node.id);
     out.chain(into.map(|(source, edge)| link(source, edge)))
         .collect()

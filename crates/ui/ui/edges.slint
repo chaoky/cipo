@@ -177,6 +177,7 @@ component EdgeRowView inherits Rectangle {
             preferred-width: 0;
             label: root.item.other.title;
             more: root.item.other.tip;
+            enabled: !root.item.missing;
             part: Keyboard.edge;
             part-key: root.item.key + "\nnode";
             unread: root.unread;
@@ -195,7 +196,7 @@ component EdgeRowView inherits Rectangle {
                 padding-right: 6px;
                 spacing: 7px;
 
-                KindIcon {
+                if !root.item.missing: KindIcon {
                     kind: root.item.other.kind;
                     width: 16px;
                     color: Teia.status-color(root.item.other.status, root.item.other.kind);

@@ -4,11 +4,13 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-/// Long enough for a burst of changes to become one.
+/// Without a change for this long, a burst of them is over.
 const SETTLE: Duration = Duration::from_millis(50);
+/// A longer one isn't waited for.
+const LONGEST: Duration = Duration::from_secs(1);
 
 /// Calls `changed` when a file that `matters` in one of the folders changes, for as long as the watcher is kept. Editors
 /// and Claude's tools change the nodes too.
@@ -33,8 +35,8 @@ pub fn watch(
     }
     thread::spawn(move || {
         while changes.recv().is_ok() {
-            thread::sleep(SETTLE);
-            changes.try_iter().for_each(drop);
+            let start = Instant::now();
+            while start.elapsed() < LONGEST && changes.recv_timeout(SETTLE).is_ok() {}
             changed();
         }
     });
