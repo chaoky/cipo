@@ -1,13 +1,13 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Since 1970.
-pub fn milliseconds() -> u64 {
-    since().as_millis() as u64
+pub fn seconds() -> u64 {
+    since().as_secs()
 }
 
 /// Since 1970.
-pub fn seconds() -> u64 {
-    since().as_secs()
+pub fn nanoseconds() -> u64 {
+    since().as_nanos() as u64
 }
 
 fn since() -> Duration {

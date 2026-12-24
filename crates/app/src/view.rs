@@ -246,9 +246,15 @@ fn what_happened(model: &Model, loss: &Loss) -> String {
 fn what_changed(change: &Undoable) -> String {
     let title = &change.title;
     match (&change.detail, change.did) {
-        (Some(Detail::Edge { from, to }), _) => {
-            format!("removed the edge \"{from}\" to \"{to}\"")
+        (Some(Detail::Edge { from, to }), did) => {
+            let what = if did == Verb::AddEdge {
+                "added"
+            } else {
+                "removed"
+            };
+            format!("{what} the edge \"{from}\" to \"{to}\"")
         }
+        (Some(Detail::NewNote { title }), _) => format!("added \"{title}\""),
         (Some(Detail::Renamed { from, to }), did) => {
             let (from, to) = (name_of(did, from), name_of(did, to));
             format!("renamed \"{from}\" to \"{to}\"")
@@ -275,8 +281,14 @@ fn what_was_undone(change: &Undoable) -> String {
         (Some(Detail::Renamed { from, .. }), did) => {
             format!("The name is \"{}\" again", name_of(did, from))
         }
-        (_, Verb::AddEdge) => "Took back the new edge".into(),
-        (_, Verb::RemoveEdge) => "Brought back the edge".into(),
+        (Some(Detail::Edge { from, to }), did) => {
+            let what = if did == Verb::AddEdge {
+                "Took"
+            } else {
+                "Brought"
+            };
+            format!("{what} back the edge \"{from}\" to \"{to}\"")
+        }
         (_, Verb::EditKind) => format!("\"{title}\" has its old line again"),
         (_, Verb::Edit) => format!("\"{title}\" is as it was"),
         _ => format!("Brought back \"{title}\""),
@@ -1163,6 +1175,29 @@ mod tests {
             })]));
             let toast = view(&model).toast.unwrap();
             assert_eq!((&toast.text[..], toast.can_undo), (text, true));
+        }
+    }
+
+    #[test]
+    fn an_edge_is_named_whether_it_is_new_or_gone() {
+        for (did, what, back) in [
+            (Verb::AddEdge, "added", "Took"),
+            (Verb::RemoveEdge, "removed", "Brought"),
+        ] {
+            let change = Undoable {
+                id: 1,
+                by: Actor::User,
+                did,
+                node: "pay".into(),
+                title: "Checkout".into(),
+                detail: Some(Detail::Edge {
+                    from: "Checkout".into(),
+                    to: "Email".into(),
+                }),
+            };
+            let edge = "the edge \"Checkout\" to \"Email\"";
+            assert_eq!(what_changed(&change), format!("{what} {edge}"));
+            assert_eq!(what_was_undone(&change), format!("{back} back {edge}"));
         }
     }
 

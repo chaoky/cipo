@@ -224,6 +224,8 @@ fn a_new_kind_and_a_new_note_are_made_with_one_edge_and_undone_together() {
 
     // The field is empty, so there's no typing to undo.
     shop.undo_keys();
+    assert_eq!(shop.toast(), "Added \"Payments\"");
+    shop.undo_keys();
     assert!(!shop.has(&id));
     assert_eq!(shop.edges("a"), [edge("branches", "b")]);
     assert_eq!(shop.settings(), "");
@@ -291,7 +293,7 @@ fn an_edge_is_removed_with_the_keyboard_and_the_next_row_follows() {
     assert_eq!(shop.toast(), "Removed the edge \"Alpha\" to \"Empty\"");
     shop.undo_keys();
     assert_eq!(shop.rows().len(), 3);
-    assert_eq!(shop.toast(), "Brought back the edge");
+    assert_eq!(shop.toast(), "Brought back the edge \"Alpha\" to \"Empty\"");
 }
 
 #[test]

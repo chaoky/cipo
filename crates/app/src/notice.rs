@@ -18,24 +18,20 @@ pub enum Loss {
     Text(Dropped),
 }
 
-/// What the user had typed in a note and then gave up. It was never in a file, so only the window has it.
+/// What the user had typed in a note and then gave up. It was never in a file, so only its toast has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dropped {
     pub node: String,
     pub draft: Draft,
-    /// The latest change at that time.
-    after: Option<u64>,
 }
 
-/// Takes in what can be undone now, and tells about what's new.
-pub fn follow(model: &mut Model, undo: Vec<Undoable>) -> Option<Effect> {
-    let known = &model.known;
-    // An older one can become possible again, or be offered for the first time once others are undone.
-    let new = undo.iter().take_while(|change| !known.contains(&change.id));
-    let news = new.filter(|change| change.did.is_destructive(&change.by));
+/// Takes in what can be undone now, and tells about what was changed since the window last looked.
+pub fn follow(model: &mut Model, undo: Vec<Undoable>, at: u64) -> Option<Effect> {
+    let is_new = |change: &&Undoable| model.at < change.id && change.id <= at;
+    let news = undo.iter().filter(is_new);
+    let news = news.filter(|change| change.did.is_destructive(&change.by));
     let news: Vec<_> = news.cloned().map(Loss::Change).collect();
-    model.known.extend(undo.iter().map(|change| change.id));
-    model.undo = undo;
+    (model.undo, model.at) = (undo, at);
     tidy(model);
     (!news.is_empty()).then(|| tell(model, news))
 }
@@ -46,9 +42,7 @@ pub fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
     let text = Dropped {
         node: node.into(),
         draft: draft.filter(|draft| draft.is_unsaved())?.clone(),
-        after: model.undo.first().map(|change| change.id),
     };
-    model.dropped.push(text.clone());
     Some(tell(model, vec![Loss::Text(text)]))
 }
 
@@ -60,50 +54,38 @@ pub fn undone(model: &mut Model, change: Undoable) -> Effect {
     Effect::HideNoticeSoon
 }
 
-/// Undoes what the toast is about, even if something else has happened since.
-pub fn undo_shown(model: &mut Model) -> Vec<Effect> {
+/// Undoes what the toast is about. Without one, it only shows what would be undone, because that can be old and
+/// out of sight.
+pub fn undo(model: &mut Model) -> Vec<Effect> {
+    if model.typing.conflict(None).is_some() {
+        // Its question is there in place of the toast.
+        return vec![];
+    }
     let shown = match &model.notice {
         Some(Notice::Lost(losses)) => losses.first().cloned(),
         Some(Notice::Undone(_)) | None => None,
     };
-    shown.map_or(vec![], |loss| take_back(model, loss))
-}
-
-/// Undoes what was done last, whether or not there's a toast about it.
-pub fn undo_latest(model: &mut Model) -> Vec<Effect> {
-    let text = model.dropped.last();
-    let text = text.filter(|text| !is_older(model, text)).cloned();
-    let change = || model.undo.first().cloned().map(Loss::Change);
-    let latest = text.map(Loss::Text).or_else(change);
-    latest.map_or(vec![], |loss| take_back(model, loss))
-}
-
-/// Whether there was a change after the user gave up this text.
-fn is_older(model: &Model, text: &Dropped) -> bool {
-    let at = |after| model.undo.iter().position(|change| change.id == after);
-    match text.after {
-        Some(after) => at(after).is_some_and(|at| at > 0),
-        None => !model.undo.is_empty(),
-    }
-}
-
-fn take_back(model: &mut Model, loss: Loss) -> Vec<Effect> {
-    match loss {
-        Loss::Change(change) => vec![Effect::Undo(change)],
-        Loss::Text(text) => bring_back(model, text),
+    match shown {
+        Some(Loss::Change(change)) => vec![Effect::Undo(change)],
+        Some(Loss::Text(text)) => bring_back(model, text),
+        None => {
+            let latest = model.undo.first().cloned().map(Loss::Change);
+            let told = latest.map(|loss| tell(model, vec![loss]));
+            told.into_iter().collect()
+        }
     }
 }
 
 /// The user has to choose again, unless the file is as it was before.
-fn bring_back(model: &mut Model, text: Dropped) -> Vec<Effect> {
-    let Dropped { node, draft, .. } = &text;
+fn bring_back(model: &mut Model, Dropped { node, draft }: Dropped) -> Vec<Effect> {
     let title = draft.title.clone();
-    let typing = &mut model.typing;
-    if !typing.bring_back(&model.project, node, draft.clone()) {
+    if !model.typing.bring_back(&model.project, &node, draft) {
         model.problems.refused = Some(Refusal::Moved { title }.to_string());
         return vec![];
     }
-    model.dropped.retain(|other| *other != text);
+    if let Some(Notice::Lost(losses)) = &mut model.notice {
+        losses.remove(0);
+    }
     tidy(model);
     let save = model.typing.is_waiting().then_some(Effect::SaveSoon);
     save.into_iter().chain([Effect::HideNoticeSoon]).collect()
@@ -120,11 +102,11 @@ fn tell(model: &mut Model, mut news: Vec<Loss>) -> Effect {
 
 /// Drops what's no longer possible.
 fn tidy(model: &mut Model) {
-    let (undo, dropped) = (&model.undo, &model.dropped);
+    let undo = &model.undo;
     if let Some(Notice::Lost(losses)) = &mut model.notice {
         losses.retain(|loss| match loss {
             Loss::Change(change) => undo.contains(change),
-            Loss::Text(text) => dropped.contains(text),
+            Loss::Text(_) => true,
         });
         if losses.is_empty() {
             model.notice = None;

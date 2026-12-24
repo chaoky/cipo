@@ -32,6 +32,20 @@ pub struct Loaded {
     pub local: Local,
     /// The changes that can be taken back one after the other, the latest first.
     pub undo: Vec<Undoable>,
+    /// Compares with the ID of a change: a higher one came later.
+    pub at: u64,
+}
+
+impl Loaded {
+    /// While holding the lock, so that no change is made meanwhile.
+    fn new(folder: &Path, project: Project, local: Local) -> Self {
+        Self {
+            undo: undoables(folder, &project),
+            project,
+            local,
+            at: clock::nanoseconds(),
+        }
+    }
 }
 
 /// A change that was made.
@@ -55,11 +69,8 @@ pub struct Done {
 pub fn load(folder: &Path) -> Result<Loaded> {
     let _lock = lock_for_reading(folder)?;
     let project = Project::read(folder)?;
-    Ok(Loaded {
-        local: Local::load(folder).unwrap_or_default(),
-        undo: undoables(folder, &project),
-        project,
-    })
+    let local = Local::load(folder).unwrap_or_default();
+    Ok(Loaded::new(folder, project, local))
 }
 
 /// Does what a command says. A refusal changes nothing. An error means that files can't be used.
@@ -106,7 +117,7 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
     let files = undo::files(folder, &undone, earlier, &before, &texts)?;
     let after = with_changes(&before, &files)?;
     let entry = Entry {
-        id: new_id(),
+        id: clock::nanoseconds(),
         at: clock::seconds(),
         by: actor.clone(),
         did: Verb::Undo,
@@ -128,11 +139,7 @@ pub fn settle(folder: &Path) -> Result<Loaded> {
     let _lock = lock(folder)?;
     let project = Project::read(folder)?;
     let local = settle_locked(folder, &project)?;
-    Ok(Loaded {
-        undo: undoables(folder, &project),
-        project,
-        local,
-    })
+    Ok(Loaded::new(folder, project, local))
 }
 
 fn settle_locked(folder: &Path, project: &Project) -> Result<Local> {
@@ -289,12 +296,9 @@ impl Plan {
     }
 
     fn done(self, folder: &Path, warning: Option<String>) -> Done {
+        let local = Local::load(folder).unwrap_or_default();
         Done {
-            loaded: Loaded {
-                undo: undoables(folder, &self.after),
-                project: self.after,
-                local: Local::load(folder).unwrap_or_default(),
-            },
+            loaded: Loaded::new(folder, self.after, local),
             before: self.before,
             verb: self.entry.did,
             node: self.entry.node,
@@ -552,12 +556,6 @@ fn note_terminals(folder: &Path, terminals: &[Terminal]) -> Result<()> {
     .map(drop)
 }
 
-/// For a line in the log. Never 0, which stands for none.
-fn new_id() -> u64 {
-    use std::hash::{BuildHasher, RandomState};
-    RandomState::new().hash_one(clock::milliseconds()).max(1)
-}
-
 fn entry(
     actor: &Actor,
     change: &Change,
@@ -567,7 +565,7 @@ fn entry(
 ) -> Entry {
     let node = after.get(&change.node).or(before.get(&change.node));
     Entry {
-        id: new_id(),
+        id: clock::nanoseconds(),
         at: clock::seconds(),
         by: actor.clone(),
         did: change.verb,

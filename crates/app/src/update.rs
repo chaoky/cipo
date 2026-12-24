@@ -47,10 +47,8 @@ pub enum Message {
         verb: Verb,
         node: String,
     },
-    /// Takes back the latest change, whoever made it.
+    /// Takes back what the toast is about, whoever did it. Without a toast, shows one about the latest change.
     Undo,
-    /// Takes back the one that the toast is about.
-    UndoShown,
     /// The toast has been there for long enough.
     HideNotice,
     /// Something in the table of the selected node's edges.
@@ -234,8 +232,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return effects;
         }
         Message::Do { verb, node } => return act(model, verb, node),
-        Message::Undo => return notice::undo_latest(model),
-        Message::UndoShown => return notice::undo_shown(model),
+        Message::Undo => return notice::undo(model),
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return table::update(model, message),
         Message::Settled => model.born = None,
@@ -343,7 +340,6 @@ impl Message {
             | Self::StopTyping
             // The user can go on typing after it.
             | Self::Undo
-            | Self::UndoShown
             | Self::HideNotice
             | Self::Settled
             // Its field ends typing as soon as it has the keyboard.
@@ -391,7 +387,6 @@ impl Message {
                 | Self::KeepMine(_)
                 | Self::UseTheirs(_)
                 | Self::Undo
-                | Self::UndoShown
         );
         answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
@@ -836,7 +831,9 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
 fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
     use_project(model, loaded.project);
     model.local = loaded.local;
-    notice::follow(model, loaded.undo).into_iter().collect()
+    notice::follow(model, loaded.undo, loaded.at)
+        .into_iter()
+        .collect()
 }
 
 fn use_project(model: &mut Model, mut project: Project) {
@@ -940,6 +937,7 @@ pub mod tests {
             project,
             local: Local::default(),
             undo: vec![],
+            at: 0,
         }
     }
 
@@ -1222,6 +1220,7 @@ pub mod tests {
             detail: None,
         };
         Loaded {
+            at: offer.id,
             undo: iter::once(offer).chain(model.undo.clone()).collect(),
             ..loaded(project)
         }
@@ -1295,6 +1294,13 @@ pub mod tests {
         assert!(update(&mut model, Message::Undo).is_empty());
         let mut started = Model::new(news.clone());
         assert_eq!(started.notice, None, "it's no news when the window opens");
+        let shown = update(&mut started, Message::Undo);
+        assert!(matches!(shown[..], [Effect::HideNoticeSoon]));
+        assert_eq!(
+            told(&started),
+            ["card"],
+            "it can be old, so it's shown first"
+        );
         assert_eq!(asked(&update(&mut started, Message::Undo)), ["card"]);
 
         let effects = update(&mut model, Message::Loaded(Ok(news.clone())));
@@ -1303,22 +1309,34 @@ pub mod tests {
         update(&mut model, Message::HideNotice);
         assert!(update(&mut model, Message::Loaded(Ok(news.clone()))).is_empty());
         assert_eq!(model.notice, None);
-        assert!(update(&mut model, Message::UndoShown).is_empty());
-        assert_eq!(
-            asked(&update(&mut model, Message::Undo)),
-            ["card"],
-            "with the keyboard"
-        );
 
         // It has become impossible, and then possible again.
         update(
             &mut model,
-            Message::Loaded(Ok(loaded(news.project.clone()))),
+            Message::Loaded(Ok(Loaded {
+                at: news.at,
+                ..loaded(news.project.clone())
+            })),
         );
         assert!(update(&mut model, Message::Undo).is_empty());
         update(&mut model, Message::Loaded(Ok(news)));
         assert_eq!(model.notice, None);
-        assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
+    }
+
+    /// Nothing is offered until the log can be read again.
+    #[test]
+    fn an_old_change_that_is_offered_late_is_no_news() {
+        let mut model = sample();
+        let news = without(&model, "card", Actor::User);
+        let at = news.at;
+        let project = news.project.clone();
+        model = Model::new(Loaded {
+            at,
+            ..loaded(project)
+        });
+        let later = Loaded { at: at + 9, ..news };
+        assert!(update(&mut model, Message::Loaded(Ok(later))).is_empty());
+        assert_eq!((model.notice, model.undo.len()), (None, 1));
     }
 
     #[test]
@@ -1335,7 +1353,7 @@ pub mod tests {
         update(&mut model, Message::Loaded(Ok(last)));
         assert_eq!(told(&model), ["mail", "dev", "card"]);
 
-        assert_eq!(asked(&update(&mut model, Message::UndoShown)), ["mail"]);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["mail"]);
         let mail = model.undo[0].clone();
         let Message::Applied(done) = made(&model, Verb::Undo, "mail", both) else {
             unreachable!()
@@ -1358,11 +1376,15 @@ pub mod tests {
             ..model.undo[0].clone()
         };
         news.undo = iter::once(edge).chain(model.undo.clone()).collect();
+        news.at = 9;
         let effects = update(&mut model, Message::Loaded(Ok(news)));
         assert!(effects.is_empty(), "nothing is lost with a new edge");
         assert_eq!(told(&model), ["card"]);
-        assert_eq!(asked(&update(&mut model, Message::UndoShown)), ["card"]);
-        assert_eq!(asked(&update(&mut model, Message::Undo)), ["pay"]);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
+
+        update(&mut model, Message::HideNotice);
+        update(&mut model, Message::Undo);
+        assert_eq!(told(&model), ["pay"], "a new edge is told only then");
     }
 
     #[test]
@@ -1373,14 +1395,12 @@ pub mod tests {
         update(&mut model, Message::Loaded(Ok(loaded(project))));
         let has_question = |model: &Model| model.typing.conflict(None).is_some();
         assert!(has_question(&model));
-        for undo in [|| Message::Undo, || Message::UndoShown] {
-            update(&mut model, Message::UseTheirs("paynote".into()));
-            assert!(!has_question(&model));
-            assert_eq!(told(&model), ["paynote"]);
-            update(&mut model, undo());
-            assert!(has_question(&model) && model.notice.is_none());
-            assert_eq!(model.typing.drafts["paynote"].text, "Mine");
-        }
+        update(&mut model, Message::UseTheirs("paynote".into()));
+        assert!(!has_question(&model));
+        assert_eq!(told(&model), ["paynote"]);
+        update(&mut model, Message::Undo);
+        assert!(has_question(&model) && model.notice.is_none());
+        assert_eq!(model.typing.drafts["paynote"].text, "Mine");
 
         // What's typed since isn't replaced, and a later deletion comes first.
         update(&mut model, Message::UseTheirs("paynote".into()));
@@ -1390,6 +1410,25 @@ pub mod tests {
         assert!(model.problems.all(&[])[0].contains("has changed since"));
         delete(&mut model, "card");
         assert_eq!(told(&model), ["card", "paynote"]);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
+
+        // It goes with its toast, so it never comes up between changes.
+        update(&mut model, Message::HideNotice);
+        update(&mut model, Message::Undo);
+        assert_eq!(told(&model), ["card"]);
+    }
+
+    /// The question is in place of the toast, so nobody sees what would be undone.
+    #[test]
+    fn nothing_is_undone_behind_a_question() {
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        delete(&mut model, "card");
+        let mut news = loaded(with_text(&model, "paynote", "Theirs"));
+        news.undo = model.undo.clone();
+        update(&mut model, Message::Loaded(Ok(news)));
+        assert!(update(&mut model, Message::Undo).is_empty());
+        update(&mut model, Message::KeepMine("paynote".into()));
         assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
     }
 

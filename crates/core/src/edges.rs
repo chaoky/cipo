@@ -20,7 +20,7 @@ pub fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
         line: Some(line),
     });
     let (writes, detail) = match new.other {
-        Other::Node(other) => (between(node, new.way, find(&other)?, kind)?, None),
+        Other::Node(other) => between(node, new.way, find(&other)?, kind)?,
         Other::NewNote(title) => {
             let note = NewNode {
                 kind: Kind::Note,
@@ -45,7 +45,12 @@ pub fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
     })
 }
 
-fn between(node: &Node, way: Way, other: &Node, kind: String) -> Result<Vec<Write>, Refusal> {
+fn between(
+    node: &Node,
+    way: Way,
+    other: &Node,
+    kind: String,
+) -> Result<(Vec<Write>, Option<Detail>), Refusal> {
     if other.id == node.id {
         return Err(Refusal::OwnEdge);
     }
@@ -60,7 +65,15 @@ fn between(node: &Node, way: Way, other: &Node, kind: String) -> Result<Vec<Writ
     if from.edges.contains(&edge) {
         return Err(Refusal::SameEdge(named(&edge.kind, from, to)));
     }
-    Ok(vec![Write::Save(with_edge(from, edge))])
+    let detail = titles(from, to);
+    Ok((vec![Write::Save(with_edge(from, edge))], Some(detail)))
+}
+
+fn titles(from: &Node, to: &Node) -> Detail {
+    Detail::Edge {
+        from: from.title.clone(),
+        to: to.title.clone(),
+    }
 }
 
 /// The note comes before an edge that leads to it.
@@ -92,10 +105,7 @@ pub fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> 
     Ok(Change {
         node: from.id.clone(),
         writes: vec![Write::Save(source)],
-        detail: Some(Detail::Edge {
-            from: from.title.clone(),
-            to: to.title.clone(),
-        }),
+        detail: Some(titles(from, to)),
         ..Change::new(Verb::RemoveEdge)
     })
 }

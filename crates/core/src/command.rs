@@ -132,7 +132,7 @@ pub enum Detail {
     Edge { from: String, to: String },
     /// A note was made for the edge.
     NewNote { title: String },
-    /// A kind has got another name, or a node another title.
+    /// A kind has got another name, or a node another title and nothing else.
     Renamed { from: String, to: String },
 }
 
@@ -545,7 +545,9 @@ fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Edit, &new.node, actor)?;
     let edited = with_edit(node, &new)?;
     unchanged(node, Some(new.seen))?;
-    let detail = (edited.title != node.title).then(|| Detail::Renamed {
+    let is_renamed =
+        edited.title != node.title && edited.body == node.body && edited.dir == node.dir;
+    let detail = is_renamed.then(|| Detail::Renamed {
         from: node.title.clone(),
         to: edited.title.clone(),
     });

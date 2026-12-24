@@ -229,10 +229,8 @@ export global Teia {
     callback create(kind: Kind, from: string);
     // Does something with the node that has this ID.
     callback act(verb: Verb, node: string);
-    // Takes back the latest change, if it can be.
+    // Takes back what the toast is about. Without one, shows what would be undone.
     callback undo();
-    // Takes back the one that the toast is about.
-    callback undo-shown();
     // Another kind of edge, by name.
     callback follow(kind: string);
     // The row of this node that lists what's inside it.

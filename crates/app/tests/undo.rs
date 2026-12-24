@@ -117,6 +117,7 @@ fn a_node_is_deleted_and_comes_back_with_the_keyboard_alone() {
     assert_eq!(shop.toast(), "");
     shop.assert_keys_arrive();
     shop.undo_keys();
+    shop.undo_keys();
     assert!(shop.has("b"));
 
     // Without anything that led to it, nothing is selected.
@@ -360,7 +361,7 @@ fn assert_enter_opens_beta_from_its_card(shop: &Shop) {
     assert_enter_opens_beta(shop);
 }
 
-/// Also with the keyboard alone, once the toast is gone.
+/// Also with the keyboard alone, once the toast is gone. Each is shown before it's undone.
 #[test]
 fn several_deletions_are_undone_with_the_shortcut() {
     let shop = open();
@@ -371,11 +372,13 @@ fn several_deletions_are_undone_with_the_shortcut() {
     mock_elapsed_time(TOAST);
     assert_eq!(shop.toast(), "");
     for id in ["t", "e", "b"] {
-        assert!(!shop.has(id));
+        shop.undo_keys();
+        assert!(!shop.has(id) && shop.toast().contains(" deleted "));
         shop.undo_keys();
         assert!(shop.has(id), "{id}");
         assert_eq!(shop.selected(), shop.title(id));
     }
+    shop.undo_keys();
     shop.undo_keys();
     assert_eq!((shop.project().nodes.len(), shop.problem()), (4, "".into()));
 }
@@ -443,9 +446,13 @@ fn a_question_about_typed_text_comes_before_news() {
     shop.click_on("Undo");
     assert!(!shop.conflict().is_empty() && !shop.has("b"));
     shop.undo_keys();
-    assert!(shop.has("b") && shop.conflict().is_empty());
-    mock_elapsed_time(SAVED);
-    assert!(shop.body("b").contains("Mine"));
+    assert!(!shop.has("b"), "nobody sees what would be undone");
+    shop.click_on("Drop it");
+    shop.app.send(Message::HideNotice);
+    shop.undo_keys();
+    assert_eq!(shop.toast(), "\"Alpha\" deleted \"Beta\"");
+    shop.undo_keys();
+    assert_eq!(shop.body("b"), "First\n\nSecond");
 }
 
 #[test]
@@ -493,6 +500,14 @@ fn the_latest_deletion_can_be_undone_after_a_restart() {
     mock_elapsed_time(FRAME);
     let shop = Shop { folder, app };
     assert_eq!(shop.toast(), "");
+
+    // It's older than what the user has just done, so nothing happens out of sight.
+    shop.app.send(Message::Open("t".into()));
+    shop.app.send(Message::Tick(0));
+    mock_elapsed_time(FRAME);
+    shop.undo_keys();
+    assert_eq!(shop.toast(), "Deleted \"Beta\"");
+    assert!(!shop.has("b") && shop.body("t").starts_with("- [x]"));
     shop.undo_keys();
     let edge = Edge {
         to: "b".into(),
@@ -760,6 +775,7 @@ fn a_deletion_that_is_not_in_the_log_does_not_bring_back_the_one_before() {
     shop.delete("e");
     assert!(shop.problem().contains("isn't in the change log"));
     assert_eq!(shop.toast(), "");
+    shop.undo_keys();
     shop.undo_keys();
     assert!(!shop.has("t") && !shop.has("e"));
 }

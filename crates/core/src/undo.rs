@@ -6,7 +6,9 @@
 use crate::{
     Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb,
     entry::{Entry, FileChange, Place},
-    is_same_kind, label, log,
+    is_same_kind,
+    kinds::{Restyle, find_look, settled},
+    label, log,
     project::Texts,
     settings::StoredLook,
 };
@@ -23,7 +25,7 @@ const MOST: usize = 100;
 /// A change that can be taken back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undoable {
-    /// Of its line in the log.
+    /// Of its line in the log. A later change has a higher one.
     pub id: u64,
     pub by: Actor,
     pub did: Verb,
@@ -68,13 +70,28 @@ pub fn own_latest(folder: &Path, agent: &str) -> Option<Undoable> {
     Some(entry.into())
 }
 
-/// The change that they were offered, if it's still there and they may take it back.
+/// The change that they were offered, if it's still there and they may take it back. An agent may not once
+/// somebody has made another one to the same node, even if that one led back to how the agent left it.
 pub fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, Refusal> {
-    let mut entries = standing(folder);
-    let entry = entries.find(|entry| entry.id == offer.id);
+    let mut later = vec![];
+    let entry = standing(folder).find_map(|entry| {
+        if entry.id == offer.id {
+            return Some(entry);
+        }
+        later.extend(entry.files.into_iter().map(|file| file.path));
+        None
+    });
     let entry = entry.ok_or(Refusal::Late)?;
-    if matches!(actor, Actor::Agent(_)) && entry.by != *actor {
+    if *actor == Actor::User {
+        return Ok(entry);
+    }
+    if entry.by != *actor {
         return Err(Refusal::NotYours);
+    }
+    let mut own = entry.files.iter().map(|file| &file.path);
+    if own.any(|path| matches!(path, Place::Node(_)) && later.contains(path)) {
+        let title = entry.title;
+        return Err(Refusal::Moved { title });
     }
     Ok(entry)
 }
@@ -170,9 +187,8 @@ impl<'a> Draft<'a> {
         });
         let nodes = nodes.collect::<Result<Vec<_>, _>>()?;
         self.check_edges(&nodes)?;
-        let kinds = self.kinds_with(&nodes);
-        check_kinds(entry, &kinds)?;
-        let looks = self.looks_before(entry, &kinds)?;
+        check_kinds(entry, &self.kinds_with(&[]), &self.kinds_with(&nodes))?;
+        let looks = self.looks_before(entry)?;
         Ok(Earlier { nodes, looks })
     }
 
@@ -213,12 +229,9 @@ impl<'a> Draft<'a> {
         edges.map(|edge| &edge.kind[..]).collect()
     }
 
-    /// Looks come and go with their kinds, so only a change to the kind itself insists on them.
-    fn looks_before(
-        &self,
-        entry: &Entry,
-        kinds: &BTreeSet<&str>,
-    ) -> Result<BTreeMap<String, StoredLook>, Refusal> {
+    /// Looks come and go with their kinds, so only a change to the kind itself insists on them. Those of kinds
+    /// that go are still there.
+    fn looks_before(&self, entry: &Entry) -> Result<BTreeMap<String, StoredLook>, Refusal> {
         let mut files = entry.files.iter();
         let Some(file) = files.find(|file| file.path == Place::Settings) else {
             return Ok(self.looks.clone());
@@ -250,10 +263,8 @@ impl<'a> Draft<'a> {
             match before.get(name) {
                 _ if is_own && !is_untouched => return Err(moved()),
                 Some(look) if is_untouched => drop(result.insert(name.clone(), *look)),
-                None if is_untouched && (is_own || !kinds.contains(&name[..])) => {
-                    result.remove(name);
-                }
-                // Somebody has changed it since, or it's in use by now.
+                None if is_own && entry.detail.is_none() => drop(result.remove(name)),
+                // Somebody has changed it since, or its kind may go.
                 _ => {}
             }
         }
@@ -272,18 +283,27 @@ fn is_about(entry: &Entry, kind: &str) -> bool {
 
 /// A kind mustn't fall in two: with a part of its edges under each name, or with two names that differ only in
 /// case.
-fn check_kinds(entry: &Entry, kinds: &BTreeSet<&str>) -> Result<(), Refusal> {
-    let split = match &entry.detail {
-        Some(Detail::Renamed { to, .. }) if entry.did == Verb::EditKind => {
-            kinds.get(&to[..]).copied()
-        }
-        _ => None,
+fn check_kinds(entry: &Entry, now: &BTreeSet<&str>, kinds: &BTreeSet<&str>) -> Result<(), Refusal> {
+    let is_left = |kind: &str| restyle(entry).is_some_and(|new| new.was.as_deref() == Some(kind));
+    let is_twin = |kind: &str| {
+        let mut others = kinds.iter().filter(|other| **other != kind);
+        !now.contains(kind) && others.any(|other| is_same_kind(other, kind))
     };
-    let names: BTreeMap<_, _> = kinds.iter().map(|k| (k.to_lowercase(), *k)).collect();
-    let twin = || kinds.iter().find(|k| names[&k.to_lowercase()] != **k);
-    match split.or_else(|| twin().copied()) {
+    match kinds.iter().find(|kind| is_left(kind) || is_twin(kind)) {
         Some(kind) => Err(Refusal::Moved { title: label(kind) }),
         None => Ok(()),
+    }
+}
+
+/// A kind gets its old name back, and takes its look along.
+fn restyle(entry: &Entry) -> Option<Restyle> {
+    match &entry.detail {
+        Some(Detail::Renamed { from, to }) if entry.did == Verb::EditKind => Some(Restyle {
+            kind: from.clone(),
+            was: Some(to.clone()),
+            line: None,
+        }),
+        _ => None,
     }
 }
 
@@ -359,30 +379,37 @@ pub fn files(
     project: &Project,
     texts: &Texts,
 ) -> Result<Vec<FileChange>> {
+    let settings = settings(folder, entry, &earlier, project, texts)?;
     let mut nodes: BTreeMap<_, _> = earlier.nodes.into_iter().collect();
-    let files = entry.files.iter().rev().map(|file| match &file.path {
-        Place::Node(id) => {
-            let now = texts.nodes.get(id);
-            let node = nodes.remove(id).flatten();
-            let text = node.map(|node| match text_below(file, now) {
-                Some(old) => node.to_text_over(old),
-                None => node.to_text(),
-            });
-            Ok(Some(FileChange {
-                path: file.path.clone(),
-                before: now.cloned(),
-                after: text.transpose()?,
-            }))
-        }
-        // Whatever is in the trash by now, the node is no longer deleted.
-        Place::Trash(id) => {
-            let trash = Place::Trash(id.clone());
-            FileChange::to(folder, trash, file.before.clone()).map(Some)
-        }
-        Place::Settings => settings(folder, entry, file, &earlier.looks, project, texts),
+    let files = entry
+        .files
+        .iter()
+        .rev()
+        .filter_map(|file| match &file.path {
+            Place::Node(id) => {
+                let node = nodes.remove(id).flatten();
+                Some(node_file(file, node, texts.nodes.get(id)))
+            }
+            // Whatever is in the trash by now, the node is no longer deleted.
+            Place::Trash(id) => {
+                let trash = Place::Trash(id.clone());
+                Some(FileChange::to(folder, trash, file.before.clone()))
+            }
+            Place::Settings => None,
+        });
+    files.chain(settings.map(Ok)).collect()
+}
+
+fn node_file(file: &FileChange, node: Option<Node>, now: Option<&String>) -> Result<FileChange> {
+    let text = node.map(|node| match text_below(file, now) {
+        Some(old) => node.to_text_over(old),
+        None => node.to_text(),
     });
-    let files = files.collect::<Result<Vec<_>>>()?;
-    Ok(files.into_iter().flatten().collect())
+    Ok(FileChange {
+        path: file.path.clone(),
+        before: now.cloned(),
+        after: text.transpose()?,
+    })
 }
 
 /// The text to change. If nobody has touched the file, that's the one from before, with every comment.
@@ -394,35 +421,48 @@ fn text_below<'a>(file: &'a FileChange, now: Option<&'a String>) -> Option<&'a S
     }
 }
 
+/// Kinds can come and go with an undo too, and the others keep their looks.
 fn settings(
     folder: &Path,
     entry: &Entry,
-    file: &FileChange,
-    looks: &BTreeMap<String, StoredLook>,
+    earlier: &Earlier,
     project: &Project,
     texts: &Texts,
 ) -> Result<Option<FileChange>> {
-    // Edges can change while the settings can't.
-    let is_usable = entry.did == Verb::EditKind || Place::Settings.find(folder).is_ok();
-    if !is_usable || *looks == project.settings.edges {
+    let mut files = entry.files.iter();
+    let own = files.find(|file| file.path == Place::Settings);
+    if own.is_none() && project.settings.edges.is_empty() {
+        // No look was ever written down.
         return Ok(None);
     }
-    let renamed = match &entry.detail {
-        Some(Detail::Renamed { from, to }) if entry.did == Verb::EditKind => {
-            Some((&to[..], &from[..]))
-        }
-        _ => None,
+    // Edges can change while the settings can't.
+    let is_usable = entry.did == Verb::EditKind || Place::Settings.find(folder).is_ok();
+    if !is_usable || project.settings_problem.is_some() {
+        return Ok(None);
+    }
+    let with_looks = |mut project: Project| {
+        project.settings.edges = earlier.looks.clone();
+        project
     };
+    let nodes = Draft::new(project).with(&earlier.nodes).cloned().collect();
+    let after = with_looks(project.with_nodes(nodes)?);
+    let restyle = restyle(entry).map(|new| Restyle {
+        line: find_look(&earlier.looks, &new.kind).and_then(|look| look.line),
+        ..new
+    });
+    let settings = settled(&with_looks(project.clone()), &after, restyle.as_ref());
+    if settings == project.settings {
+        return Ok(None);
+    }
     let before = texts.settings.clone();
-    let after = if before == file.after {
-        file.before.clone()
-    } else {
-        let settings = Settings {
-            edges: looks.clone(),
-            ..project.settings.clone()
-        };
-        let old = before.as_deref().unwrap_or_default();
-        Some(settings.to_text_over(old, renamed)?)
+    let after = match own.filter(|own| own.after == before) {
+        Some(own) => own.before.clone(),
+        None => {
+            let renamed = restyle.as_ref();
+            let renamed = renamed.and_then(|new| Some((new.was.as_deref()?, &new.kind[..])));
+            let old = before.as_deref().unwrap_or_default();
+            Some(settings.to_text_over(old, renamed)?)
+        }
     };
     Ok(Some(FileChange {
         path: Place::Settings,
@@ -627,6 +667,28 @@ mod tests {
         assert!(read(folder, "b").ends_with("Theirs, and mine\n"));
     }
 
+    #[test]
+    fn a_new_title_is_only_told_if_nothing_else_changed() {
+        let folder = shop();
+        for (text, is_told) in [(None, true), (Some("Theirs".into()), false)] {
+            let b = load(folder.path())
+                .unwrap()
+                .project
+                .get("b")
+                .unwrap()
+                .clone();
+            let edit = Edit {
+                node: "b".into(),
+                seen: b.version(),
+                title: Some(format!("{} more", b.title)),
+                text,
+                dir: None,
+            };
+            let done = change(folder.path(), Command::Edit(edit), &claude("a"));
+            assert_eq!(done.loaded.undo[0].detail.is_some(), is_told);
+        }
+    }
+
     /// The note has a text by now, or something leads to it.
     #[test]
     fn a_note_that_came_with_an_edge_is_not_taken_back_once_it_is_used() {
@@ -700,6 +762,33 @@ mod tests {
         let offer = delete(folder, "b", &claude("a"));
         by(claude("a"), &offer).unwrap();
         assert!(load(folder).unwrap().project.get("b").is_some());
+    }
+
+    /// The edge is as Claude left it, but because the user wanted that.
+    #[test]
+    fn an_agent_does_not_override_what_was_chosen_later() {
+        let folder = shop();
+        let folder = folder.path();
+        let link = |kind: &str| crate::Link {
+            from: "a".into(),
+            to: "c".into(),
+            kind: kind.into(),
+        };
+        let remove = |by: Actor| change(folder, Command::RemoveEdge(link("needs")), &by).loaded;
+        let offer = remove(claude("a")).undo[0].clone();
+        let again = crate::NewEdge {
+            node: "a".into(),
+            way: crate::Way::Out,
+            other: crate::Other::Node("c".into()),
+            kind: "needs".into(),
+            line: None,
+        };
+        change(folder, Command::AddEdge(again), &Actor::User);
+        remove(Actor::User);
+        let title = "a".into();
+        let refused = store::undo(folder, &offer, &claude("a")).unwrap();
+        assert_eq!(refused.unwrap_err(), Refusal::Moved { title });
+        undo(folder, &offer).unwrap();
     }
 
     /// By hand or with git, which the log doesn't know about.

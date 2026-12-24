@@ -256,6 +256,45 @@ fn undo_leaves_everything_alone_if_what_it_is_about_has_changed_since() {
     }
 }
 
+/// The second edit makes the undo go around the exact text from before.
+#[test]
+fn a_kind_keeps_its_look_when_its_name_comes_back() {
+    let folder = shop(None);
+    let folder = folder.path();
+    let look = |kind: &str| Project::load(folder).unwrap().looks([]).of(kind);
+    let needs = look("needs");
+    let renamed = by_user(folder, rename("needs", "zeta")).unwrap();
+    by_user(folder, remove("a", "groups")).unwrap();
+    undo(folder, &renamed.loaded.undo[0], &Actor::User)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (kinds(folder), look("needs")),
+        (vec!["needs".into()], needs)
+    );
+    let settings = settings(folder).unwrap();
+    assert!(settings.contains("[edges.needs]") && !settings.contains("zeta"));
+}
+
+/// Only a hand writes two names that differ in case.
+#[test]
+fn kinds_that_look_alike_already_do_not_end_undo() {
+    let folder = sample(&[("a", "b needs, c Needs"), ("b", ""), ("c", ""), ("d", "")]);
+    let folder = folder.path();
+    let deleted = by_user(folder, delete("d")).unwrap().loaded;
+    undo(folder, &deleted.undo[0], &Actor::User)
+        .unwrap()
+        .unwrap();
+
+    // Here the undo itself would make them.
+    let folder = sample(&[("a", "b needs"), ("b", ""), ("c", "b groups")]);
+    let folder = folder.path();
+    let removed = by_user(folder, remove("a", "needs")).unwrap().loaded;
+    by_user(folder, add("Needs", to("a"))).unwrap();
+    let refused = undo(folder, &removed.undo[0], &Actor::User).unwrap();
+    assert!(matches!(refused, Err(Refusal::Moved { .. })));
+}
+
 fn plan(folder: &Path, command: Command) -> Plan {
     super::plan(folder, command, &Actor::User, &Programs::new())
         .unwrap()

@@ -199,7 +199,7 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
         .await;
     assert_eq!(teia.get_toast().text, "\"a\" changed \"a\"");
     assert!(teia.get_selected().tip.ends_with("\nSell bikes"));
-    shop.send(Message::UndoShown);
+    shop.send(Message::Undo);
     let project = Project::load(&shop.path).unwrap();
     assert_eq!(project.get("a").unwrap().body, "");
 }

@@ -1,5 +1,5 @@
 use crate::{
-    notice::{Dropped, Notice},
+    notice::Notice,
     programs::{Doing, Seen},
     search::Search,
     table::Table,
@@ -24,10 +24,8 @@ pub struct Model {
     pub local: Local,
     /// The changes that can be taken back, the latest first.
     pub undo: Vec<Undoable>,
-    /// The IDs of all that ever could, so that each is news only once.
-    pub known: BTreeSet<u64>,
-    /// The texts that the user gave up, the latest last.
-    pub dropped: Vec<Dropped>,
+    /// When the window last looked. Changes with a higher ID are news.
+    pub at: u64,
     pub notice: Option<Notice>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
@@ -121,6 +119,7 @@ impl Model {
             project,
             local,
             undo,
+            at,
         } = loaded;
         let followed = project.edge_kinds().first().copied();
         let followed = followed.unwrap_or(DEFAULT_EDGE).to_owned();
@@ -135,9 +134,8 @@ impl Model {
             },
             project,
             local,
-            known: undo.iter().map(|change| change.id).collect(),
             undo,
-            dropped: vec![],
+            at,
             notice: None,
             programs: BTreeMap::new(),
             transcripts: BTreeSet::new(),

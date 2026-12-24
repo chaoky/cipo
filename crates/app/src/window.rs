@@ -383,7 +383,6 @@ impl Window {
             move |back| send(Message::NextMatch { back })
         });
         teia.on_undo(alone(|| Message::Undo));
-        teia.on_undo_shown(alone(|| Message::UndoShown));
         on_table(&teia, send.clone());
         teia.on_act({
             let send = send.clone();

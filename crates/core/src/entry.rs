@@ -15,7 +15,7 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
-    /// A random number, by which it can be undone. 0 in logs from before there was one.
+    /// The nanosecond it was made in, by which it can be undone. 0 in logs from before there was one.
     #[serde(default)]
     pub id: u64,
     /// In seconds since 1970.

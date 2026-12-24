@@ -409,10 +409,10 @@ impl Tools {
     /// conversation. You can't undo what the user or another agent did.
     #[tool(annotations(destructive_hint = false))]
     fn undo(&self) -> Result<String, String> {
-        let loaded = store::load(&self.project).map_err(explain)?;
+        // Finishes what was interrupted, which may be this agent's change.
+        store::load(&self.project).map_err(explain)?;
         let actor = Actor::Agent(self.node.clone());
-        let mut others = loaded.undo.into_iter().filter(|change| change.by != actor);
-        let latest = store::own_latest(&self.project, &self.node).or_else(|| others.next());
+        let latest = store::own_latest(&self.project, &self.node);
         let latest = latest.ok_or_else(|| format!("There's nothing to undo. {UNDOABLE}"))?;
         let done = store::undo(&self.project, &latest, &actor)
             .map_err(explain)?
@@ -814,10 +814,7 @@ mod tests {
         let command = Command::Delete { node, seen };
         let done = store::change(folder.path(), command, &Actor::User, &Programs::new());
         done.unwrap().unwrap();
-        assert_eq!(
-            tools.undo().unwrap_err(),
-            "The last change wasn't yours, so you can't undo it."
-        );
+        assert!(tools.undo().unwrap_err().starts_with("There's nothing"));
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
     }
 
