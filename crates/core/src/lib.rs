@@ -2,11 +2,13 @@
 //! Claude or the UI.
 
 mod files;
+mod graph;
 pub mod layout;
 mod local;
 mod node;
 mod project;
 
+pub use graph::{Collapsed, Graph, Tree};
 pub use local::{Local, Running, Terminal};
-pub use node::{Edge, Kind, Node, Summary};
-pub use project::{NewNode, Project};
+pub use node::{Edge, Kind, Node};
+pub use project::{DEFAULT_EDGE, NewNode, Project, Source};

@@ -1,9 +1,6 @@
 +++
-id = "paynote"
 kind = "note"
 title = "Payment decisions"
-parent = "pay"
-order = 5
 +++
 ## At launch
 - **Cards only**, no bank transfer

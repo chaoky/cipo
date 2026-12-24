@@ -9,10 +9,10 @@ use std::{
 #[test]
 fn an_agent_can_look_around_and_leave_a_note() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join("nodes")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
     std::fs::write(
-        folder.path().join("nodes/root.md"),
-        "+++\nid = \"root\"\nkind = \"agent\"\ntitle = \"Shop\"\n+++\nSell bikes\n",
+        folder.path().join(".teia/nodes/root.md"),
+        "+++\nkind = \"agent\"\ntitle = \"Shop\"\n+++\nSell bikes\n",
     )
     .unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_teia"))
@@ -71,7 +71,9 @@ fn an_agent_can_look_around_and_leave_a_note() {
     );
     assert_ne!(made["isError"], true, "{made}");
     let project = teia_core::Project::load(folder.path()).unwrap();
-    assert_eq!(project.children("root").next().unwrap().title, "Prices");
+    let edge = &project.get("root").unwrap().edges[0];
+    assert_eq!(project.get(&edge.to).unwrap().title, "Prices");
+    assert_eq!(edge.kind, "branches");
     let refused = call(5, "read_node", json!({"id": "nobody"}));
     assert_eq!(refused["isError"], true);
 

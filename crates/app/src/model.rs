@@ -1,6 +1,6 @@
 use crate::programs::Doing;
 use std::collections::BTreeMap;
-use teia_core::{Kind, Node, Project, layout::Collapsed};
+use teia_core::{Collapsed, DEFAULT_EDGE, Graph, Kind, Node, Project};
 
 /// Everything the window depends on.
 pub struct Model {
@@ -8,6 +8,8 @@ pub struct Model {
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, Doing>,
+    /// The kind of edge that the tree and the map follow.
+    pub followed: String,
     pub collapsed: Collapsed,
     pub selected: Option<String>,
     /// Whether the selected node is open at full size, instead of the map.
@@ -26,7 +28,9 @@ pub struct Problems {
 
 impl Model {
     pub fn new(project: Project) -> Self {
+        let followed = project.edge_kinds().first().copied();
         Self {
+            followed: followed.unwrap_or(DEFAULT_EDGE).into(),
             project,
             problems: Problems::default(),
             programs: BTreeMap::new(),
@@ -34,6 +38,11 @@ impl Model {
             selected: None,
             focus: false,
         }
+    }
+
+    /// The nodes as the followed kind connects them.
+    pub fn graph(&self) -> Graph<'_> {
+        Graph::new(&self.project, &self.followed)
     }
 
     pub fn selected(&self) -> Option<&Node> {
@@ -60,7 +69,7 @@ impl Model {
         match node.kind {
             Kind::Note => false,
             Kind::Terminal => true,
-            Kind::Agent => node.summary.is_none() || self.programs.contains_key(&node.id),
+            Kind::Agent => node.body.is_empty() || self.programs.contains_key(&node.id),
         }
     }
 }

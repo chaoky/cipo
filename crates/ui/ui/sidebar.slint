@@ -111,8 +111,10 @@ component Row inherits Rectangle {
 }
 
 export component Sidebar inherits Rectangle {
-    // Asks for the menu of node kinds, below a place in the window. An empty parent is the root.
-    callback add(parent: string, x: length, y: length);
+    // Both ask for a menu below a place in the window. The new node gets an edge from `from`, unless
+    // it's empty.
+    callback add(from: string, x: length, y: length);
+    callback choose-kind(x: length, y: length);
 
     background: Theme.side;
 
@@ -120,6 +122,39 @@ export component Sidebar inherits Rectangle {
         padding: 6px;
         padding-top: 8px;
         spacing: 2px;
+
+        kind := Press {
+            height: 40px;
+            label: "Edges: " + Teia.followed.label;
+            more: "The kind that the tree and the map follow";
+            border-radius: 20px;
+            border-width: 1.5px;
+            border-color: Theme.outline;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.choose-kind(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+            }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+
+                Text {
+                    text: Teia.followed.label;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+
+                Icon {
+                    width: 11px;
+                    source: @image-url("icons/open.svg");
+                }
+            }
+        }
 
         new := Press {
             height: 36px;
@@ -157,6 +192,27 @@ export component Sidebar inherits Rectangle {
                 alignment: start;
 
                 for item in Teia.rows: Row {
+                    item: item;
+                    add(x, y) => {
+                        root.add(item.node.id, x, y);
+                    }
+                }
+
+                if Teia.loose.length > 0: HorizontalLayout {
+                    height: 36px;
+                    padding-left: 10px;
+
+                    Text {
+                        text: "No edges";
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        vertical-alignment: center;
+                        font-size: 13px;
+                        color: Theme.resting;
+                    }
+                }
+
+                for item in Teia.loose: Row {
                     item: item;
                     add(x, y) => {
                         root.add(item.node.id, x, y);

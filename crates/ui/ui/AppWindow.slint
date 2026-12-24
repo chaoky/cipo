@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import {
     BlockKind,
     Card,
+    EdgeKind,
     Kind,
     NodeInfo,
     Status,
@@ -13,12 +14,13 @@ import {
 import { Bar } from "bar.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
-import { NewNodeMenu } from "menu.slint";
+import { Menu, MenuItem } from "menu.slint";
 import { Sidebar } from "sidebar.slint";
 
 export {
     BlockKind,
     Card,
+    EdgeKind,
     Kind,
     NodeInfo,
     Status,
@@ -27,6 +29,8 @@ export {
     Theme,
     TreeRow,
 }
+enum Open { nothing, new-node, edge-kinds }
+
 export component AppWindow inherits Window {
     in property <string> name: "teia";
     title: root.name;
@@ -56,10 +60,18 @@ export component AppWindow inherits Window {
         return clipboard.text;
     }
 
-    private property <bool> menu-open;
-    private property <string> menu-parent;
+    private property <Open> menu: Open.nothing;
+    // The node whose edge will lead to the new one.
+    private property <string> menu-from;
     private property <length> menu-x;
     private property <length> menu-y;
+
+    function open(menu: Open, x: length, y: length) {
+        root.menu-x = x;
+        root.menu-y = y;
+        root.menu = menu;
+        shortcuts.focus();
+    }
 
     // The shortcuts only work while something here has the keyboard. A terminal takes it when it
     // opens, and nothing has it once that closes.
@@ -87,8 +99,8 @@ export component AppWindow inherits Window {
                 Teia.switch-view();
                 return accept;
             }
-            if (root.menu-open && event.text == Key.Escape) {
-                root.menu-open = false;
+            if (root.menu != Open.nothing && event.text == Key.Escape) {
+                root.menu = Open.nothing;
                 return accept;
             }
             return reject;
@@ -97,12 +109,12 @@ export component AppWindow inherits Window {
         HorizontalLayout {
             if Teia.sidebar: Sidebar {
                 width: 264px;
-                add(parent, x, y) => {
-                    root.menu-parent = parent;
-                    root.menu-x = x;
-                    root.menu-y = y;
-                    root.menu-open = true;
-                    shortcuts.focus();
+                add(from, x, y) => {
+                    root.menu-from = from;
+                    root.open(Open.new-node, x, y);
+                }
+                choose-kind(x, y) => {
+                    root.open(Open.edge-kinds, x, y);
                 }
             }
 
@@ -123,15 +135,41 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.menu-open: NewNodeMenu {
+        if root.menu == Open.new-node: Menu {
             place-x: root.menu-x;
             place-y: root.menu-y;
-            chosen(kind) => {
-                root.menu-open = false;
-                Teia.create(kind, root.menu-parent);
-            }
             dismissed => {
-                root.menu-open = false;
+                root.menu = Open.nothing;
+            }
+
+            for item in [
+                { kind: Kind.agent, name: "Agent", icon: @image-url("icons/agent.svg") },
+                { kind: Kind.note, name: "Note", icon: @image-url("icons/note.svg") },
+                { kind: Kind.terminal, name: "Terminal", icon: @image-url("icons/terminal.svg") },
+            ]: MenuItem {
+                icon: item.icon;
+                label: item.name;
+                clicked => {
+                    root.menu = Open.nothing;
+                    Teia.create(item.kind, root.menu-from);
+                }
+            }
+        }
+
+        if root.menu == Open.edge-kinds: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            dismissed => {
+                root.menu = Open.nothing;
+            }
+
+            for kind in Teia.kinds: MenuItem {
+                icon: kind.name == Teia.followed.name ? @image-url("icons/check.svg") : @image-url("");
+                label: kind.label;
+                clicked => {
+                    root.menu = Open.nothing;
+                    Teia.follow(kind.name);
+                }
             }
         }
     }

@@ -1,9 +1,6 @@
 +++
-id = "plan"
 kind = "note"
 title = "Launch checklist"
-parent = "root"
-order = 8
 +++
 Everything here must be done before [Deploy](node:ship).
 

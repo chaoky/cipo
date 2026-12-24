@@ -65,16 +65,13 @@ fn a_shell_in_the_window() {
         server.relay().unwrap()
     };
     let folder = tempfile::tempdir().unwrap();
-    fs::create_dir(folder.path().join("nodes")).unwrap();
+    fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
     for (id, rest) in [
         ("root", "kind = \"note\"\ntitle = \"Shop\"\n+++\n"),
-        (
-            "dev",
-            "kind = \"terminal\"\ntitle = \"Dev\"\nparent = \"root\"\n+++\necho started-$((1+1))\nnot this\n",
-        ),
+        ("dev", "kind = \"terminal\"\ntitle = \"Dev\"\n+++\n"),
     ] {
-        let text = format!("+++\nid = \"{id}\"\n{rest}");
-        fs::write(folder.path().join(format!("nodes/{id}.md")), text).unwrap();
+        let text = format!("+++\n{rest}");
+        fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
     }
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = relay.path.clone();
@@ -116,15 +113,7 @@ fn a_shell_in_the_window() {
                 teia.get_screen().row_count() > 10
             })
             .await;
-            let text = shows("echo started").await;
-            assert!(!text.contains("started-2"), "typed, but not run");
-            assert!(
-                !text.contains("not this"),
-                "only the first line is the command"
-            );
-
-            type_text(&app, "\n");
-            shows("started-2").await;
+            shows("$").await;
             type_text(&app, "echo \"olá $((6*7))\"\n");
             shows("olá 42").await;
 
@@ -174,7 +163,7 @@ fn a_shell_in_the_window() {
             until(&app, "Off", || status().starts_with("Off")).await;
             type_text(&app, "\n");
             until(&app, "a new shell", || status().starts_with("Idle")).await;
-            let text = shows("echo started").await;
+            let text = shows("$").await;
             assert!(!text.contains("back-2"));
             slint::quit_event_loop().unwrap();
         }

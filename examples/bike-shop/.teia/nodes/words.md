@@ -1,10 +1,6 @@
 +++
-id = "words"
 kind = "agent"
 title = "Repairs price list"
-parent = "content"
-order = 11
-summary = "current"
 +++
 ## About
 Turning the paper price list into a page.

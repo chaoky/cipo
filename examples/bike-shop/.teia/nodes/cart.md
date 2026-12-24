@@ -1,10 +1,6 @@
 +++
-id = "cart"
 kind = "agent"
 title = "Cart totals bug"
-parent = "pay"
-order = 2
-summary = "current"
 +++
 ## About
 Totals were wrong when a discount and a delivery fee applied together.

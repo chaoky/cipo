@@ -11,11 +11,8 @@ pub use doing::Doing;
 use crate::Config;
 use anyhow::{Result, bail};
 use claude::Conversation;
-use rex::{Block, Client, Event, Input, Session, Size, Status, Stream, Theme};
-use std::{
-    collections::{BTreeMap, HashMap},
-    time::Duration,
-};
+use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
+use std::{collections::BTreeMap, time::Duration};
 use teia_core::{Kind, Local, Running, Terminal};
 
 /// Rex's name for the group of teia's terminals.
@@ -31,8 +28,6 @@ struct Programs<'a> {
     session: Session,
     local: Local,
     doing: BTreeMap<String, Doing>,
-    /// Briefs to type once Claude Code is ready for them.
-    briefs: HashMap<String, String>,
 }
 
 impl<'a> Programs<'a> {
@@ -60,7 +55,6 @@ impl<'a> Programs<'a> {
             client,
             session,
             doing: BTreeMap::new(),
-            briefs: HashMap::new(),
         };
         programs.save()?;
         for node in programs.local.nodes.clone().keys() {
@@ -123,9 +117,6 @@ impl<'a> Programs<'a> {
         let spawn = start::spawn(self.config, self.theme, view, conversation.as_ref());
         let block = self.client.spawn(&self.session, &spawn).await?;
 
-        if let Some(brief) = start::brief(node, conversation.as_ref()) {
-            self.briefs.insert(node.id.clone(), brief);
-        }
         self.doing.remove(&node.id);
         let running = Running {
             terminal: Some(to_saved(&block)),
@@ -191,12 +182,6 @@ impl<'a> Programs<'a> {
             // Closed a moment ago. The event about that is on its way.
             return Ok(());
         };
-        // Claude Code is waiting for a prompt, so this can't answer another question.
-        if status == Some(Status::Idle)
-            && let Some(brief) = self.briefs.remove(node)
-        {
-            self.input(node, &Input::Paste(brief)).await?;
-        }
         let is_agent = self.local.nodes[node].claude_session.is_some();
         self.doing
             .insert(node.into(), Doing::from(status, activity, is_agent));

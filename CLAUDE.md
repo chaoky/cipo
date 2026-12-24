@@ -1,6 +1,7 @@
 # teia agent notes
 
 `idea.md` is the design; `ux-overview.html` is the mock-up. Read `idea.md` before changing behaviour.
+A project's data is in its `.teia/` folder: `nodes/`, and `.local/` for this computer only.
 
 ## Commands
 

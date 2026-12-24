@@ -1,10 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{model::Model, programs::News};
-use teia_core::{
-    Kind, NewNode, Project,
-    layout::{Collapsed, tree},
-};
+use teia_core::{Collapsed, Graph, Kind, NewNode, Project, Source};
 
 pub enum Message {
     Select(String),
@@ -18,10 +15,12 @@ pub enum Message {
     NextNeeding,
     Create {
         kind: Kind,
-        /// The root when empty.
-        parent: Option<String>,
+        /// The node whose edge leads to it, of the kind that's followed. A node can do without.
+        from: Option<String>,
     },
-    /// A link in a text.
+    /// Goes to the node that a link in a text names.
+    GoTo(String),
+    /// Shows another kind of edge in the tree and on the map.
     Follow(String),
     /// The project's files were read again.
     Loaded(Result<Project, String>),
@@ -53,8 +52,18 @@ pub fn update(model: &mut Model, message: Message) -> Option<Effect> {
             let id = next_needing(model)?;
             return select(model, &id);
         }
-        Message::Create { kind, parent } => return Some(Effect::Create(new_node(kind, parent))),
-        Message::Follow(link) => return select(model, link.strip_prefix("node:")?),
+        Message::Create { kind, from } => {
+            let from = from.map(|node| Source {
+                node,
+                kind: model.followed.clone(),
+            });
+            return Some(Effect::Create(new_node(kind, from)));
+        }
+        Message::GoTo(link) => return select(model, link.strip_prefix("node:")?),
+        Message::Follow(kind) => {
+            model.followed = kind;
+            show_selected(model);
+        }
         Message::Loaded(Ok(project)) => use_project(model, project),
         Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
         Message::Created(Ok((id, project))) => {
@@ -73,12 +82,21 @@ fn select(model: &mut Model, id: &str) -> Option<Effect> {
         deselect(model);
         return None;
     };
-    // A hidden node can't be shown as selected.
-    for ancestor in model.project.ancestors(node) {
-        model.collapsed.remove(&ancestor.id);
-    }
     model.selected = Some(node.id.clone());
+    show_selected(model);
     Some(Effect::Reveal)
+}
+
+/// Opens what hides the selected node, if nothing else leads to it.
+fn show_selected(model: &mut Model) {
+    let Some(id) = &model.selected else { return };
+    let graph = Graph::new(&model.project, &model.followed);
+    if graph.way_to(id, &model.collapsed).is_none() {
+        let way = graph.way_to(id, &Collapsed::new());
+        for node in way.into_iter().flatten().filter(|node| node.id != *id) {
+            model.collapsed.remove(&node.id);
+        }
+    }
 }
 
 fn deselect(model: &mut Model) {
@@ -94,17 +112,16 @@ fn toggle(collapsed: &mut Collapsed, id: String) {
 
 /// In the order of the tree, from the selected node on and round again.
 fn next_needing(model: &Model) -> Option<String> {
-    let everything = Collapsed::new();
-    let rows = tree(&model.project, &everything);
-    let selected = rows.iter().position(|row| model.is_selected(row.node));
+    let nodes = model.graph().in_order();
+    let selected = nodes.iter().position(|node| model.is_selected(node));
     let start = selected.map_or(0, |at| at + 1);
-    let mut round = rows.iter().cycle().skip(start).take(rows.len());
+    let mut round = nodes.iter().cycle().skip(start).take(nodes.len());
     round
-        .find(|row| model.needs_you(row.node))
-        .map(|row| row.node.id.clone())
+        .find(|node| model.needs_you(node))
+        .map(|node| node.id.clone())
 }
 
-fn new_node(kind: Kind, parent: Option<String>) -> NewNode {
+fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
     let title = match kind {
         Kind::Agent => "New agent",
         Kind::Note => "New note",
@@ -113,8 +130,8 @@ fn new_node(kind: Kind, parent: Option<String>) -> NewNode {
     NewNode {
         kind,
         title: title.into(),
-        parent,
-        body: String::new(),
+        text: String::new(),
+        from,
     }
 }
 
@@ -178,8 +195,35 @@ pub mod tests {
         update(&mut model, Message::Toggle("pay".into()));
         update(&mut model, Message::Select("card".into()));
         assert!(model.collapsed.is_empty());
-        update(&mut model, Message::Follow("node:nobody".into()));
+        update(&mut model, Message::GoTo("node:nobody".into()));
         assert_eq!(model.selected, None);
+    }
+
+    #[test]
+    fn a_node_that_two_lead_to_stays_in_sight() {
+        let mut model = sample();
+        update(&mut model, Message::Follow("groups".into()));
+        update(&mut model, Message::Toggle("sale".into()));
+        update(&mut model, Message::Select("mail".into()));
+        assert!(model.collapsed.contains("sale"), "Payments leads to it too");
+        update(&mut model, Message::Select("stock".into()));
+        assert!(model.collapsed.is_empty());
+    }
+
+    #[test]
+    fn a_new_node_gets_an_edge_of_the_followed_kind() {
+        let mut model = sample();
+        update(&mut model, Message::Follow("groups".into()));
+        let mut create = |from: Option<&str>| {
+            let from = from.map(Into::into);
+            let kind = Kind::Note;
+            match update(&mut model, Message::Create { kind, from }) {
+                Some(Effect::Create(node)) => node.from.map(|from| (from.node, from.kind)),
+                _ => panic!("nothing to create"),
+            }
+        };
+        assert_eq!(create(Some("sale")), Some(("sale".into(), "groups".into())));
+        assert_eq!(create(None), None);
     }
 
     #[test]

@@ -52,7 +52,7 @@ export component CardView inherits Rectangle {
     in property <float> zoom;
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
-    private property <bool> resting: root.card.node.status == Status.asleep || root.card.node.status == Status.off;
+    private property <bool> resting: root.card.node.status == Status.resting;
     private property <color> status: Teia.status-color(root.card.node.status, root.card.node.kind);
     private property <color> outline: root.card.node.attention != "" ? Theme.yellow : root.status;
     private property <color> ink: root.card.selected ? Theme.ink : root.resting ? Theme.text : Theme.bright;

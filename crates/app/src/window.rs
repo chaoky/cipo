@@ -13,7 +13,9 @@ use teia_core::{Kind, layout};
 
 pub struct Window {
     pub ui: AppWindow,
+    kinds: Rc<VecModel<ui::EdgeKind>>,
     rows: Rc<VecModel<ui::TreeRow>>,
+    loose: Rc<VecModel<ui::TreeRow>>,
     cards: Rc<VecModel<ui::Card>>,
     text: Rc<VecModel<ui::TextBlock>>,
 }
@@ -22,7 +24,9 @@ impl Window {
     pub fn new(project: &str) -> Result<Self> {
         let window = Self {
             ui: AppWindow::new()?,
+            kinds: Rc::default(),
             rows: Rc::default(),
+            loose: Rc::default(),
             cards: Rc::default(),
             text: Rc::default(),
         };
@@ -30,7 +34,9 @@ impl Window {
         let teia = window.teia();
         teia.set_card_width(layout::CARD.width);
         teia.set_card_height(layout::CARD.height);
+        teia.set_kinds(ModelRc::from(window.kinds.clone()));
         teia.set_rows(ModelRc::from(window.rows.clone()));
+        teia.set_loose(ModelRc::from(window.loose.clone()));
         teia.set_cards(ModelRc::from(window.cards.clone()));
         teia.set_text(ModelRc::from(window.text.clone()));
         Ok(window)
@@ -42,7 +48,10 @@ impl Window {
 
     pub fn show(&self, shown: Shown) {
         let teia = self.teia();
+        replace(&self.kinds, shown.kinds);
+        teia.set_followed(shown.followed);
         replace(&self.rows, shown.rows);
+        replace(&self.loose, shown.loose);
         self.show_map(shown.map);
         teia.set_needing(shown.needing as i32);
         teia.set_problem(shown.problem.into());
@@ -99,14 +108,15 @@ impl Window {
         teia.on_select(with_id(Message::Select));
         teia.on_open(with_id(Message::Open));
         teia.on_toggle(with_id(Message::Toggle));
+        teia.on_go_to(with_id(Message::GoTo));
         teia.on_follow(with_id(Message::Follow));
         teia.on_deselect(alone(|| Message::Deselect));
         teia.on_switch_view(alone(|| Message::SwitchView));
         teia.on_next_needing(alone(|| Message::NextNeeding));
-        teia.on_create(move |new, parent| {
+        teia.on_create(move |new, from| {
             send(Message::Create {
                 kind: kind(new),
-                parent: (!parent.is_empty()).then(|| parent.into()),
+                from: (!from.is_empty()).then(|| from.into()),
             });
         });
     }

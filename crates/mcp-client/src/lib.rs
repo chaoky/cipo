@@ -14,7 +14,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use teia_core::{Kind, NewNode, Node, Project};
+use teia_core::{DEFAULT_EDGE, Edge, Kind, NewNode, Node, Project, Source};
 
 pub struct Tools {
     pub project: PathBuf,
@@ -59,12 +59,14 @@ struct Create {
     kind: NewKind,
     /// A few words, on one line.
     title: String,
-    /// A note's markdown, an agent's brief, or a terminal's start command. The user starts agents
-    /// and commands.
+    /// A note's markdown. Leave it out for an agent or a terminal, which start empty.
     #[serde(default)]
     text: String,
-    /// The ID of the node to put it under. Leave it out to put it under your own.
-    parent: Option<String>,
+    /// The ID of the node whose edge leads to it. Leave it out for your own.
+    from: Option<String>,
+    /// The kind of that edge, such as `branches`, `groups` or `depends on`. A new name makes a new
+    /// kind. `branches` if you leave it out.
+    edge: Option<String>,
 }
 
 #[tool_router]
@@ -83,14 +85,12 @@ impl Tools {
         Ok(json!({ "nodes": found }).to_string())
     }
 
-    /// Read a node: its text, its parent, what's inside it and its edges.
+    /// Read a node: its text, which is the summary of an agent, and the edges that lead from it and to it.
     #[tool(annotations(read_only_hint = true))]
     fn read_node(&self, Parameters(read): Parameters<Read>) -> Result<String, String> {
         let project = self.load()?;
         let id = read.id.as_deref().unwrap_or(&self.node);
-        let node = project
-            .get(id)
-            .ok_or_else(|| format!("There is no node \"{id}\". search_nodes lists them."))?;
+        let node = project.get(id).ok_or_else(|| missing(id))?;
         let mut answer = whole(&project, node);
         answer["yours"] = (node.id == self.node).into();
         Ok(answer.to_string())
@@ -102,8 +102,11 @@ impl Tools {
         let node = NewNode {
             kind: create.kind.into(),
             title: create.title,
-            parent: Some(create.parent.unwrap_or_else(|| self.node.clone())),
-            body: create.text,
+            text: create.text,
+            from: Some(Source {
+                node: create.from.unwrap_or_else(|| self.node.clone()),
+                kind: create.edge.unwrap_or_else(|| DEFAULT_EDGE.into()),
+            }),
         };
         let id = Project::create(&self.project, node).map_err(explain)?;
         Ok(json!({ "created": id }).to_string())
@@ -112,6 +115,10 @@ impl Tools {
     fn load(&self) -> Result<Project, String> {
         Project::load(&self.project).map_err(explain)
     }
+}
+
+fn missing(id: &str) -> String {
+    format!("There is no node \"{id}\". search_nodes lists them.")
 }
 
 fn explain(error: anyhow::Error) -> String {
@@ -129,7 +136,6 @@ fn brief(node: &Node) -> Value {
         "id": node.id,
         "kind": node.kind,
         "title": node.title,
-        "parent": node.parent,
         "gist": node.gist(),
     })
 }
@@ -138,9 +144,21 @@ fn brief(node: &Node) -> Value {
 fn whole(project: &Project, node: &Node) -> Value {
     let mut answer = brief(node);
     answer["text"] = json!(node.body);
-    answer["children"] = project.children(&node.id).map(brief).collect();
-    answer["edges"] = json!(node.edges);
+    answer["edges"] = node
+        .edges
+        .iter()
+        .filter_map(|edge| Some(end(edge, project.get(&edge.to)?)))
+        .collect();
+    answer["incoming"] = project
+        .incoming(&node.id)
+        .map(|(source, edge)| end(edge, source))
+        .collect();
     answer
+}
+
+/// The other end of an edge.
+fn end(edge: &Edge, node: &Node) -> Value {
+    json!({ "kind": edge.kind, "node": node.id, "title": node.title })
 }
 
 #[tool_handler]
@@ -172,17 +190,17 @@ mod tests {
 
     fn tools() -> (tempfile::TempDir, Tools) {
         let folder = tempfile::tempdir().unwrap();
-        let nodes = folder.path().join("nodes");
-        std::fs::create_dir(&nodes).unwrap();
+        let nodes = folder.path().join(".teia/nodes");
+        std::fs::create_dir_all(&nodes).unwrap();
         for (id, rest, body) in [
-            ("root", "title = \"Shop\"\n", ""),
             (
-                "pay",
-                "title = \"Checkout\"\nparent = \"root\"\n",
-                "Card payments",
+                "root",
+                "title = \"Shop\"\nedges = [{ to = \"pay\", kind = \"branches\" }]\n",
+                "",
             ),
+            ("pay", "title = \"Checkout\"\n", "Card payments"),
         ] {
-            let text = format!("+++\nid = \"{id}\"\nkind = \"agent\"\n{rest}+++\n{body}\n");
+            let text = format!("+++\nkind = \"agent\"\n{rest}+++\n{body}\n");
             std::fs::write(nodes.join(format!("{id}.md")), text).unwrap();
         }
         let tools = Tools {
@@ -212,21 +230,24 @@ mod tests {
     #[test]
     fn creates_under_the_asking_agent_and_reads_it_back() {
         let (_folder, tools) = tools();
-        let made = json(tools.create_node(Parameters(Create {
+        let create = Create {
             kind: NewKind::Note,
             title: "Refunds".into(),
             text: "Same card".into(),
-            parent: None,
-        })));
+            from: None,
+            edge: Some("depends on".into()),
+        };
+        let made = json(tools.create_node(Parameters(create)));
         let id = made["created"].as_str().map(str::to_owned);
         let note = json(tools.read_node(Parameters(Read { id })));
+        assert_eq!(note["text"], "Same card");
         assert_eq!(
-            (&note["parent"], &note["text"]),
-            (&json!("pay"), &json!("Same card"))
+            note["incoming"],
+            json!([{ "kind": "depends on", "node": "pay", "title": "Checkout" }])
         );
         let own = json(tools.read_node(Parameters(Read { id: None })));
         assert_eq!(own["title"], "Checkout");
-        assert_eq!(own["children"][0]["title"], "Refunds");
+        assert_eq!(own["edges"][0]["title"], "Refunds");
         let missing = Read {
             id: Some("x".into()),
         };

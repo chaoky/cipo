@@ -1,18 +1,24 @@
 use crate::{
-    Kind, Node,
-    files::{lock, write},
+    Edge, Kind, Node,
+    files::{lock, lock_for_reading, teia_folder, write},
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
-    fs, iter,
+    cmp::Reverse,
+    collections::BTreeMap,
+    ffi::OsStr,
+    fs,
     path::{Path, PathBuf},
 };
+
+/// The kind of edge for when nobody has chosen one. Only a name: it has no rules of its own.
+pub const DEFAULT_EDGE: &str = "branches";
 
 /// A folder of nodes.
 #[derive(Clone, Debug)]
 pub struct Project {
     pub folder: PathBuf,
-    /// The root first, then by `order` and title, so siblings are in the order shown.
+    /// By title.
     pub nodes: Vec<Node>,
 }
 
@@ -20,24 +26,35 @@ pub struct Project {
 pub struct NewNode {
     pub kind: Kind,
     pub title: String,
-    /// The root when empty.
-    pub parent: Option<String>,
-    pub body: String,
+    /// For a note. An agent and a terminal start empty.
+    pub text: String,
+    /// A new edge that leads to it.
+    pub from: Option<Source>,
+}
+
+/// Where an edge comes from, and its kind.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub node: String,
+    pub kind: String,
 }
 
 impl Project {
     pub fn load(folder: &Path) -> Result<Self> {
+        let _lock = lock_for_reading(folder)?;
+        Self::read(folder)
+    }
+
+    fn read(folder: &Path) -> Result<Self> {
         let folder = folder
             .canonicalize()
             .with_context(|| format!("{} can't be opened", folder.display()))?;
-        let nodes = node_files(&folder)?
+        let mut nodes = node_files(&folder)?
             .iter()
             .map(|path| read(path))
-            .collect::<Result<_>>()?;
-        let project = Self {
-            folder,
-            nodes: in_order(nodes),
-        };
+            .collect::<Result<Vec<_>>>()?;
+        nodes.sort_by_cached_key(|node| (node.title.clone(), node.id.clone()));
+        let project = Self { folder, nodes };
         project.check()?;
         Ok(project)
     }
@@ -45,45 +62,65 @@ impl Project {
     /// Adds a node and returns its ID. Safe while the app and other tools use the same project.
     pub fn create(folder: &Path, new: NewNode) -> Result<String> {
         let _lock = lock(folder)?;
-        let project = Self::load(folder)?;
-        let node = project.plan(new)?;
-        let path = Self::nodes_folder(&project.folder).join(format!("{}.md", node.id));
-        write(&path, &node.to_text()?)?;
+        let project = Self::read(folder)?;
+        let from = match &new.from {
+            Some(from) => Some((project.find(&from.node)?, project.edge_kind(&from.kind)?)),
+            None => None,
+        };
+        let node = project.plan(new, from.as_ref().map(|(source, _)| *source))?;
+        project.save(&node)?;
+        if let Some((source, kind)) = from {
+            let to = node.id.clone();
+            project.save(&with_edge(source, Edge { to, kind }))?;
+        }
         Ok(node.id)
     }
 
-    pub fn nodes_folder(folder: &Path) -> PathBuf {
-        folder.join("nodes")
+    fn save(&self, node: &Node) -> Result<()> {
+        write(&self.file(&node.id), &node.to_text()?)
     }
 
-    pub fn root(&self) -> &Node {
-        &self.nodes[0]
+    fn file(&self, id: &str) -> PathBuf {
+        Self::nodes_folder(&self.folder).join(format!("{id}.md"))
+    }
+
+    pub fn nodes_folder(folder: &Path) -> PathBuf {
+        teia_folder(folder).join("nodes")
+    }
+
+    /// Like `get`, with a reason when there is none.
+    fn find(&self, id: &str) -> Result<&Node> {
+        self.get(id)
+            .with_context(|| format!("there is no node \"{id}\""))
     }
 
     pub fn get(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
     }
 
-    pub fn children<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Node> {
+    /// The name of its folder.
+    pub fn name(&self) -> String {
+        let name = self.folder.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+
+    /// Every kind of edge in use, the most used first.
+    pub fn edge_kinds(&self) -> Vec<&str> {
+        let mut counts = BTreeMap::<_, usize>::new();
+        for edge in self.nodes.iter().flat_map(|node| &node.edges) {
+            *counts.entry(&edge.kind[..]).or_default() += 1;
+        }
+        let mut kinds: Vec<_> = counts.into_iter().collect();
+        kinds.sort_by_key(|(_, count)| Reverse(*count));
+        kinds.into_iter().map(|(kind, _)| kind).collect()
+    }
+
+    /// The edges that lead to a node, with the nodes they come from.
+    pub fn incoming<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (&'a Node, &'a Edge)> {
         self.nodes
             .iter()
-            .filter(move |n| n.parent.as_deref() == Some(id))
-    }
-
-    /// Everything inside a node, at any depth.
-    pub fn inside<'a>(&'a self, id: &'a str) -> Vec<&'a Node> {
-        self.children(id)
-            .flat_map(|n| iter::once(n).chain(self.inside(&n.id)))
-            .collect()
-    }
-
-    /// The nodes a node is in, from its parent up to the root.
-    pub fn ancestors<'a>(&'a self, node: &'a Node) -> impl Iterator<Item = &'a Node> {
-        iter::successors(self.parent(node), |n| self.parent(n))
-    }
-
-    fn parent(&self, node: &Node) -> Option<&Node> {
-        self.get(node.parent.as_deref()?)
+            .flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
+            .filter(move |(_, edge)| edge.to == id)
     }
 
     /// Where a node's program runs: its own `dir`, or the project's folder.
@@ -98,61 +135,48 @@ impl Project {
         }
     }
 
-    /// One root, every parent exists, and no loops.
+    /// Every edge leads to another node, and none is there twice.
     fn check(&self) -> Result<()> {
-        let roots = self.nodes.iter().filter(|n| n.parent.is_none()).count();
-        ensure!(
-            roots == 1,
-            "a project needs exactly one node without a parent, and this one has {roots}"
-        );
-        self.nodes.iter().try_for_each(|n| self.check_parent(n))?;
-        self.nodes.iter().try_for_each(|n| self.check_loop(n))
+        self.nodes
+            .iter()
+            .flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
+            .try_for_each(|(node, edge)| self.check_edge(node, edge))
     }
 
-    fn check_parent(&self, node: &Node) -> Result<()> {
-        match &node.parent {
-            Some(id) if self.get(id).is_none() => {
-                bail!("{}.md: there is no node \"{id}\"", node.id)
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// Above a node there are fewer nodes than there are in all, unless they go round in a loop.
-    fn check_loop(&self, node: &Node) -> Result<()> {
-        let count = self.nodes.len();
-        ensure!(
-            self.ancestors(node).take(count).count() < count,
-            "{}.md: \"{}\" is inside itself",
-            node.id,
-            node.title
-        );
+    fn check_edge(&self, node: &Node, edge: &Edge) -> Result<()> {
+        let (id, Edge { to, kind }) = (&node.id, edge);
+        ensure!(self.get(to).is_some(), "{id}.md: there is no node \"{to}\"");
+        ensure!(to != id, "{id}.md: an edge can't lead to its own node");
+        let same = node.edges.iter().filter(|other| *other == edge).count();
+        ensure!(same == 1, "{id}.md: \"{kind}\" leads to \"{to}\" twice");
         Ok(())
     }
 
-    /// The node that a request asks for: last among its siblings, in the folder of its parent.
-    fn plan(&self, new: NewNode) -> Result<Node> {
-        let title = new.title.trim();
-        ensure!(!title.is_empty(), "a node needs a title");
-        ensure!(!title.contains('\n'), "a title is one line");
-        let parent = match &new.parent {
-            Some(id) => self
-                .get(id)
-                .with_context(|| format!("there is no node \"{id}\""))?,
-            None => self.root(),
-        };
-        let last = self.children(&parent.id).map(|n| n.order).max();
+    /// Names that differ only in case are one kind.
+    fn edge_kind(&self, name: &str) -> Result<String> {
+        let name = one_line(name, "a kind of edge")?;
+        let kinds = self.edge_kinds();
+        let known = kinds
+            .iter()
+            .find(|kind| kind.to_lowercase() == name.to_lowercase());
+        Ok(known.map_or(name, |kind| kind.to_string()))
+    }
+
+    /// The node that a request asks for, in the folder of the one it comes from.
+    fn plan(&self, new: NewNode, source: Option<&Node>) -> Result<Node> {
+        let title = one_line(&new.title, "a title")?;
+        ensure!(
+            new.kind == Kind::Note || new.text.trim().is_empty(),
+            "only a note can be given a text. Agents and terminals start empty"
+        );
         Ok(Node {
-            id: self.free_id(title)?,
+            id: self.free_id(&title)?,
+            title,
+            dir: source.and_then(|source| source.dir.clone()),
             kind: new.kind,
-            title: title.into(),
-            parent: Some(parent.id.clone()),
-            dir: parent.dir.clone(),
-            order: last.unwrap_or(0) + 1,
-            summary: None,
             version: 1,
             edges: vec![],
-            body: new.body,
+            body: new.text,
         })
     }
 
@@ -182,22 +206,25 @@ fn is_node_file(path: &Path) -> bool {
 }
 
 fn read(path: &Path) -> Result<Node> {
-    let node = fs::read_to_string(path)
-        .map_err(Into::into)
-        .and_then(|text| Node::parse(&text))
-        .with_context(|| path.display().to_string())?;
-    ensure!(
-        path.file_stem().is_some_and(|name| *name == *node.id),
-        "{}: the file must be named after its id, \"{}\"",
-        path.display(),
-        node.id
-    );
-    Ok(node)
+    let read = || {
+        let id = path.file_stem().and_then(OsStr::to_str);
+        Node::parse(id.context("not a usable name")?, &fs::read_to_string(path)?)
+    };
+    read().with_context(|| path.display().to_string())
 }
 
-fn in_order(mut nodes: Vec<Node>) -> Vec<Node> {
-    nodes.sort_by_cached_key(|n| (n.parent.is_some(), n.order, n.title.clone()));
-    nodes
+fn with_edge(node: &Node, edge: Edge) -> Node {
+    let mut node = node.clone();
+    node.edges.push(edge);
+    node.version += 1;
+    node
+}
+
+fn one_line(text: &str, what: &str) -> Result<String> {
+    let text = text.trim();
+    ensure!(!text.is_empty(), "{what} can't be empty");
+    ensure!(!text.contains('\n'), "{what} is one line");
+    Ok(text.into())
 }
 
 /// Four hex digits that no other computer is likely to pick for the same project.
@@ -212,91 +239,126 @@ fn random_id(title: &str, attempt: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
+    /// Notes, each with the edges it has: "a needs, b needs".
     fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
-        fs::create_dir(folder.path().join("nodes")).unwrap();
-        for (id, rest) in files {
-            let text =
-                format!("+++\nid = \"{id}\"\nkind = \"note\"\ntitle = \"{id}\"\n{rest}+++\n");
-            fs::write(folder.path().join(format!("nodes/{id}.md")), text).unwrap();
+        fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+        for (id, edges) in files {
+            let edges: String = edges
+                .split(", ")
+                .filter_map(|edge| edge.split_once(' '))
+                .map(|(to, kind)| format!("{{ to = \"{to}\", kind = \"{kind}\" }}, "))
+                .collect();
+            let text = format!("+++\nkind = \"note\"\ntitle = \"{id}\"\nedges = [{edges}]\n+++\n");
+            fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
         }
         folder
     }
 
-    fn new(title: &str, parent: Option<&str>) -> NewNode {
+    fn new(title: &str, from: Option<(&str, &str)>) -> NewNode {
         NewNode {
             kind: Kind::Note,
             title: title.into(),
-            parent: parent.map(Into::into),
-            body: "Text".into(),
+            text: "Text".into(),
+            from: from.map(|(node, kind)| Source {
+                node: node.into(),
+                kind: kind.into(),
+            }),
         }
     }
 
     #[test]
-    fn siblings_come_in_order() {
-        let folder = sample(&[
-            ("root", ""),
-            ("b", "parent = \"root\"\norder = 1\n"),
-            ("a", "parent = \"root\"\norder = 2\n"),
-        ]);
+    fn a_created_node_gets_its_edge() {
+        let folder = sample(&[("a", "b needs"), ("b", "")]);
+        let create = |new| Project::create(folder.path(), new);
+        let id = create(new("Payments", Some(("a", "Needs")))).unwrap();
+        create(new("Alone", None)).unwrap();
         let project = Project::load(folder.path()).unwrap();
-        let ids: Vec<_> = project.children("root").map(|n| &n.id[..]).collect();
-        assert_eq!(ids, ["b", "a"]);
+        let node = project.get(&id).unwrap();
+        assert_eq!((&node.title[..], &node.body[..]), ("Payments", "Text"));
+        let a = project.get("a").unwrap();
+        let last = a.edges.last().unwrap();
+        assert_eq!((&last.to, &last.kind[..], a.version), (&id, "needs", 2));
+        for wrong in [
+            new("X", Some(("nobody", "needs"))),
+            new("X", Some(("a", " "))),
+            new("  ", None),
+            NewNode {
+                kind: Kind::Agent,
+                ..new("An agent has no text yet", None)
+            },
+        ] {
+            assert!(create(wrong).is_err());
+        }
+        assert_eq!(Project::load(folder.path()).unwrap().nodes.len(), 4);
     }
 
     #[test]
-    fn a_created_node_is_saved_under_its_parent() {
-        let folder = sample(&[("root", "dir = \"~/shop\"\n"), ("a", "parent = \"root\"\n")]);
-        let id = Project::create(folder.path(), new("Payments", Some("a"))).unwrap();
+    fn the_most_used_kind_comes_first() {
+        let folder = sample(&[("a", "b needs, b groups, c needs"), ("b", ""), ("c", "")]);
         let project = Project::load(folder.path()).unwrap();
-        let node = project.get(&id).unwrap();
-        assert_eq!(node.parent.as_deref(), Some("a"));
-        assert_eq!((&node.title[..], &node.body[..]), ("Payments", "Text"));
-        assert!(Project::create(folder.path(), new("X", Some("nobody"))).is_err());
-        assert!(Project::create(folder.path(), new("  ", None)).is_err());
+        assert_eq!(project.edge_kinds(), ["needs", "groups"]);
+    }
+
+    #[test]
+    fn a_reader_never_sees_half_a_change() {
+        let folder = sample(&[("a", "")]);
+        let path = folder.path();
+        std::thread::scope(|s| {
+            let writer = s.spawn(|| {
+                for n in 0..20 {
+                    Project::create(path, new(&n.to_string(), Some(("a", "needs")))).unwrap();
+                }
+            });
+            while !writer.is_finished() {
+                let project = Project::load(path).unwrap();
+                let edges = project.get("a").unwrap().edges.len();
+                assert!(edges == 0 || edges == project.nodes.len() - 1);
+            }
+        });
     }
 
     #[test]
     fn many_writers_lose_nothing() {
-        let folder = sample(&[("root", "")]);
+        let folder = sample(&[("a", "")]);
         std::thread::scope(|s| {
             for n in 0..8 {
                 let path = folder.path();
                 s.spawn(move || {
                     for m in 0..5 {
-                        Project::create(path, new(&format!("{n}-{m}"), None)).unwrap();
+                        let title = format!("{n}-{m}");
+                        Project::create(path, new(&title, Some(("a", "needs")))).unwrap();
                     }
                 });
             }
         });
         let project = Project::load(folder.path()).unwrap();
         assert_eq!(project.nodes.len(), 41);
-        let orders: HashSet<_> = project.children("root").map(|n| n.order).collect();
-        assert_eq!(orders.len(), 40);
+        assert_eq!(project.get("a").unwrap().edges.len(), 40);
     }
 
     #[test]
     fn broken_projects_say_why() {
-        for (files, reason) in [
-            (
-                vec![("a", "parent = \"b\"\n"), ("root", "")],
-                "no node \"b\"",
-            ),
-            (
-                vec![
-                    ("root", ""),
-                    ("a", "parent = \"b\"\n"),
-                    ("b", "parent = \"a\"\n"),
-                ],
-                "inside itself",
-            ),
-            (vec![("a", ""), ("b", "")], "this one has 2"),
+        for (edges, reason) in [
+            ("x needs", "a.md: there is no node \"x\""),
+            ("a needs", "a.md: an edge can't lead to its own node"),
+            ("b needs, b needs", "a.md: \"needs\" leads to \"b\" twice"),
         ] {
-            let folder = sample(&files);
+            let folder = sample(&[("a", edges), ("b", "")]);
             let error = format!("{:#}", Project::load(folder.path()).unwrap_err());
             assert!(error.contains(reason), "{error}");
         }
+    }
+
+    #[test]
+    fn nodes_can_go_round_in_a_loop_or_have_several_sources() {
+        let folder = sample(&[
+            ("a", "b needs"),
+            ("b", "a needs, c needs"),
+            ("c", "b needs"),
+        ]);
+        let project = Project::load(folder.path()).unwrap();
+        assert_eq!(project.incoming("b").count(), 2);
     }
 }

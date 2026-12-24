@@ -88,6 +88,12 @@ export component Map inherits Rectangle {
     changed height => {
         root.refit();
     }
+    // Another kind of edge makes another map.
+    private property <string> followed: Teia.followed.name;
+    changed followed => {
+        root.touched = false;
+        root.refit();
+    }
     function refit() {
         if (!root.touched && root.width > 0 && Teia.map-width > 0) {
             root.fit();

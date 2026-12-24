@@ -4,16 +4,21 @@ use crate::{
     model::Model,
     programs::Doing,
     text,
-    ui::{self, Card, NodeInfo, Status, TextBlock, TreeRow},
+    ui::{self, Card, EdgeKind, NodeInfo, Status, TextBlock, TreeRow},
 };
 use std::path::PathBuf;
 use teia_core::{
-    Kind, Node,
-    layout::{self, Lines},
+    Graph, Kind, Node,
+    layout::{self, Lines, Row},
 };
 
 pub struct Shown {
+    /// The kinds of edge to choose from, and the one that's followed.
+    pub kinds: Vec<EdgeKind>,
+    pub followed: EdgeKind,
     pub rows: Vec<TreeRow>,
+    /// Nodes without an edge of that kind.
+    pub loose: Vec<TreeRow>,
     pub map: Map,
     /// How many nodes need the user.
     pub needing: usize,
@@ -42,12 +47,23 @@ pub enum Focus {
 
 pub fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
+    let graph = model.graph();
     Shown {
-        rows: rows(model),
-        map: map(model),
+        kinds: kinds(model),
+        followed: edge_kind(&model.followed),
+        rows: layout::rows(&graph, &model.collapsed)
+            .iter()
+            .map(|row| tree_row(model, &graph, row))
+            .collect(),
+        loose: graph
+            .loose
+            .iter()
+            .map(|node| tree_row(model, &graph, &Row { node, depth: 0 }))
+            .collect(),
+        map: map(model, &graph),
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
         problem: model.problems.worst().unwrap_or_default().into(),
-        selected: model.selected().map(|node| info(model, node)),
+        selected: model.selected().map(|node| info(model, &graph, node)),
         focus: model
             .selected()
             .filter(|_| model.focus)
@@ -55,47 +71,57 @@ pub fn view(model: &Model) -> Shown {
     }
 }
 
-fn rows(model: &Model) -> Vec<TreeRow> {
-    layout::tree(&model.project, &model.collapsed)
-        .into_iter()
-        .map(|row| TreeRow {
-            node: info(model, row.node),
-            depth: row.depth as i32,
-            inside: count_inside(model, row.node),
-            collapsed: model.collapsed.contains(&row.node.id),
-            selected: model.is_selected(row.node),
-        })
-        .collect()
+/// The followed kind is there too when its last edge is gone.
+fn kinds(model: &Model) -> Vec<EdgeKind> {
+    let used = model.project.edge_kinds();
+    let gone = Some(&model.followed[..]).filter(|kind| !used.contains(kind));
+    used.iter().copied().chain(gone).map(edge_kind).collect()
 }
 
-fn map(model: &Model) -> Map {
-    let map = layout::map(&model.project, &model.collapsed);
+fn edge_kind(name: &str) -> EdgeKind {
+    let mut rest = name.chars();
+    let first = rest.next().into_iter().flat_map(char::to_uppercase);
+    EdgeKind {
+        name: name.into(),
+        label: first.chain(rest.clone()).collect::<String>().into(),
+    }
+}
+
+fn tree_row(model: &Model, graph: &Graph, row: &Row) -> TreeRow {
+    TreeRow {
+        node: info(model, graph, row.node),
+        depth: row.depth as i32,
+        inside: graph.inside(row.node).len() as i32,
+        collapsed: model.collapsed.contains(&row.node.id),
+        selected: model.is_selected(row.node),
+    }
+}
+
+fn map(model: &Model, graph: &Graph) -> Map {
+    let map = layout::map(graph, &model.collapsed);
+    let selected = model.selected.as_deref();
     Map {
         width: map.width,
         height: map.height,
-        lines: layout::lines(&model.project, &map, model.selected.as_deref()),
+        lines: layout::lines(graph, &map, &model.collapsed, selected),
         cards: map
             .cards
             .iter()
-            .filter_map(|place| Some(card(model, model.project.get(&place.id)?, place)))
+            .filter_map(|place| Some(card(model, graph, model.project.get(&place.id)?, place)))
             .collect(),
     }
 }
 
-fn card(model: &Model, node: &Node, place: &layout::Card) -> Card {
+fn card(model: &Model, graph: &Graph, node: &Node, place: &layout::Card) -> Card {
     Card {
-        node: info(model, node),
+        node: info(model, graph, node),
         x: place.x,
         y: place.y,
         leftward: place.leftward,
-        inside: count_inside(model, node),
+        inside: graph.inside(node).len() as i32,
         collapsed: model.collapsed.contains(&node.id),
         selected: model.is_selected(node),
     }
-}
-
-fn count_inside(model: &Model, node: &Node) -> i32 {
-    model.project.inside(&node.id).len() as i32
 }
 
 fn focus(model: &Model, node: &Node) -> Focus {
@@ -110,7 +136,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
     }
 }
 
-fn info(model: &Model, node: &Node) -> NodeInfo {
+fn info(model: &Model, graph: &Graph, node: &Node) -> NodeInfo {
     let doing = model.doing(node);
     NodeInfo {
         id: node.id.as_str().into(),
@@ -118,7 +144,7 @@ fn info(model: &Model, node: &Node) -> NodeInfo {
         title: node.title.as_str().into(),
         status: status(node.kind, doing),
         tip: tip(node, doing).into(),
-        attention: attention(model, node).into(),
+        attention: attention(model, graph, node).into(),
     }
 }
 
@@ -133,8 +159,7 @@ fn kind(kind: Kind) -> ui::Kind {
 fn status(kind: Kind, doing: Option<&Doing>) -> Status {
     match (kind, doing) {
         (Kind::Note, _) => Status::None,
-        (Kind::Agent, None | Some(Doing::Ended)) => Status::Asleep,
-        (Kind::Terminal, None | Some(Doing::Ended)) => Status::Off,
+        (_, None | Some(Doing::Ended)) => Status::Resting,
         (_, Some(Doing::Idle)) => Status::Idle,
         (_, Some(Doing::Working)) => Status::Working,
         (_, Some(Doing::NeedsYou(_))) => Status::NeedsYou,
@@ -144,8 +169,8 @@ fn status(kind: Kind, doing: Option<&Doing>) -> Status {
 fn status_name(kind: Kind, status: Status) -> &'static str {
     match status {
         Status::None => "",
-        Status::Asleep => "Asleep",
-        Status::Off => "Off",
+        Status::Resting if kind == Kind::Terminal => "Off",
+        Status::Resting => "Asleep",
         Status::Idle => "Idle",
         Status::Working if kind == Kind::Terminal => "Running",
         Status::Working => "Working",
@@ -168,10 +193,13 @@ fn tip(node: &Node, doing: Option<&Doing>) -> String {
 }
 
 /// Hidden nodes are counted on the one that hides them.
-fn attention(model: &Model, node: &Node) -> String {
+fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
     let hidden = if model.collapsed.contains(&node.id) {
-        let inside = model.project.inside(&node.id);
-        inside.into_iter().filter(|n| model.needs_you(n)).count()
+        let inside = graph.inside(node).into_iter();
+        inside
+            .filter_map(|id| model.project.get(id))
+            .filter(|n| model.needs_you(n))
+            .count()
     } else {
         0
     };
@@ -212,6 +240,27 @@ mod tests {
         assert_eq!(closed.needing, 3);
         assert_eq!(row(&closed, "pay").attention, "2 need you");
         assert_eq!(row(&closed, "dev").attention, "Needs you");
+    }
+
+    #[test]
+    fn each_kind_of_edge_makes_its_own_tree() {
+        let mut model = sample();
+        let labels = |shown: &Shown| -> Vec<String> {
+            shown.kinds.iter().map(|k| k.label.to_string()).collect()
+        };
+        let branches = view(&model);
+        assert_eq!(labels(&branches), ["Branches", "Depends on", "Groups"]);
+        assert_eq!((branches.rows.len(), branches.loose.len()), (22, 0));
+
+        update(&mut model, Message::Follow("groups".into()));
+        let groups = view(&model);
+        let mail = |rows: &[TreeRow]| rows.iter().filter(|r| r.node.id == "mail").count();
+        assert_eq!((mail(&groups.rows), mail(&groups.loose)), (2, 0));
+        assert_eq!(groups.map.cards.len(), 22);
+
+        model.followed = "blocks".into();
+        assert_eq!(view(&model).loose.len(), 22);
+        assert_eq!(labels(&view(&model)).last().unwrap(), "Blocks");
     }
 
     #[test]

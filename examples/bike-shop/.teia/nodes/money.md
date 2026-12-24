@@ -1,13 +1,10 @@
 +++
-id = "money"
 kind = "note"
 title = "Payments"
-parent = "root"
-order = 21
 edges = [
-  { to = "pay", kind = "group" },
-  { to = "card", kind = "group" },
-  { to = "mail", kind = "group" },
+  { to = "pay", kind = "groups" },
+  { to = "card", kind = "groups" },
+  { to = "mail", kind = "groups" },
 ]
 +++
 Everything that touches a customer's money.

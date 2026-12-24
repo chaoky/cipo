@@ -2,7 +2,13 @@ import { Theme } from "theme.slint";
 
 export enum Kind { agent, note, terminal }
 
-export enum Status { none, asleep, off, idle, working, needs-you }
+export enum Status { none, resting, idle, working, needs-you }
+
+// A kind of edge. The name is what the files say.
+export struct EdgeKind {
+    name: string,
+    label: string,
+}
 
 export struct NodeInfo {
     id: string,
@@ -45,7 +51,12 @@ export struct TextBlock {
 
 // What the window shows, and what it asks for. The `app` crate fills this in.
 export global Teia {
+    // The kinds of edge, and the one that the tree and the map follow.
+    in property <[EdgeKind]> kinds;
+    in property <EdgeKind> followed;
     in property <[TreeRow]> rows;
+    // Nodes without an edge of that kind.
+    in property <[TreeRow]> loose;
 
     in property <[Card]> cards;
     in property <length> card-width;
@@ -73,9 +84,12 @@ export global Teia {
     callback toggle(id: string);
     callback switch-view();
     callback next-needing();
-    // An empty parent is the root.
-    callback create(kind: Kind, parent: string);
-    callback follow(link: string);
+    // The node whose edge leads to the new one, or an empty text for none.
+    callback create(kind: Kind, from: string);
+    // Another kind of edge, by name.
+    callback follow(kind: string);
+    // Where a link in a text leads.
+    callback go-to(link: string);
 
     // Focus: either a terminal or text.
     in property <bool> terminal;

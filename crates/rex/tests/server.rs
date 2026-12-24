@@ -38,16 +38,8 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     let again = client.open_session("teia").await?;
     assert_eq!(session, again, "the session is reused");
 
-    let mut spawn = plain_shell();
-    spawn.typed = "echo typed-$((1+1))".into();
-    let block = client.spawn(&session, &spawn).await?;
+    let block = client.spawn(&session, &plain_shell()).await?;
     assert_eq!(client.blocks(&session).await?, std::slice::from_ref(&block));
-
-    // The start command is typed, not run.
-    let text = text_when(&client, &block, |t| t.contains("echo typed")).await?;
-    assert!(!text.contains("typed-2"), "{text}");
-    type_line(&client, &block, "").await?;
-    text_when(&client, &block, |t| t.contains("typed-2")).await?;
 
     type_line(&client, &block, "echo \"ação A $((40+2))\"").await?;
     text_when(&client, &block, |t| t.contains("ação A 42")).await?;

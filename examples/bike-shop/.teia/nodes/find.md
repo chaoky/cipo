@@ -1,12 +1,9 @@
 +++
-id = "find"
 kind = "agent"
 title = "Search ranking"
-parent = "root"
-order = 19
-summary = "current"
 edges = [
-  { to = "content", kind = "needs" },
+  { to = "keys", kind = "branches" },
+  { to = "content", kind = "depends on" },
 ]
 +++
 ## About

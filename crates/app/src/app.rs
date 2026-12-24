@@ -42,7 +42,7 @@ impl App {
     /// Builds the window without showing it.
     pub fn new(config: Config) -> Result<Rc<Self>> {
         let model = Model::new(Project::load(&config.project)?);
-        let window = Window::new(&model.project.root().title)?;
+        let window = Window::new(&model.project.name())?;
         let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
             post(|app| app.send(Message::News(news)));
         });

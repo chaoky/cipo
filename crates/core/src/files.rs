@@ -8,11 +8,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Everything teia keeps is in here, so the rest of the project's folder is the user's.
+pub fn teia_folder(project: &Path) -> PathBuf {
+    project.join(".teia")
+}
+
 /// Held while changing the project's files. Released when dropped.
 pub fn lock(project: &Path) -> Result<File> {
     let file = File::create(local_folder(project)?.join("lock"))?;
     file.lock()?;
     Ok(file)
+}
+
+/// Waits for a change that's being made, and holds off the next one. Without a lock file, nothing has
+/// ever changed the project.
+pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
+    let Ok(file) = File::open(teia_folder(project).join(".local/lock")) else {
+        return Ok(None);
+    };
+    file.lock_shared()?;
+    Ok(Some(file))
 }
 
 /// Replaces a file in one step, so nobody reads half of it.
@@ -33,7 +48,7 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
 /// The folder for what only means something on this computer. It keeps itself out of git, whatever
 /// the project's own rules say.
 pub fn local_folder(project: &Path) -> Result<PathBuf> {
-    let local = project.join(".local");
+    let local = teia_folder(project).join(".local");
     fs::create_dir_all(&local)?;
     let ignore = local.join(".gitignore");
     if !ignore.exists() {

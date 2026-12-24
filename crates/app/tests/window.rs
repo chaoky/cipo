@@ -17,9 +17,9 @@ use std::{fs, path::Path, rc::Rc, time::Duration};
 fn open() -> (tempfile::TempDir, Rc<App>) {
     init_no_event_loop();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join("nodes");
-    fs::create_dir(&nodes).unwrap();
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop/nodes");
+    let nodes = folder.path().join(".teia/nodes");
+    fs::create_dir_all(&nodes).unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop/.teia/nodes");
     for file in fs::read_dir(sample).unwrap() {
         let file = file.unwrap();
         fs::copy(file.path(), nodes.join(file.file_name())).unwrap();
@@ -103,7 +103,7 @@ fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
     let teia = app.window().global::<Teia>();
     app.send(Message::Open("mail".into()));
     assert!(teia.get_focus() && !teia.get_terminal());
-    teia.invoke_follow("node:paynote".into());
+    teia.invoke_go_to("node:paynote".into());
     assert_eq!(selected(&app), "Payment decisions");
     app.send(Message::Open("pay".into()));
     assert!(
@@ -121,6 +121,23 @@ fn a_selection_inside_something_collapsed_opens_it() {
 }
 
 #[test]
+fn the_tree_and_the_map_follow_the_chosen_kind() {
+    let (_folder, app) = open();
+    let teia = app.window().global::<Teia>();
+    press(app.window(), "Edges: Branches");
+    mock_elapsed_time(Duration::from_millis(16));
+    press(app.window(), "Groups");
+    assert_eq!(teia.get_followed().label, "Groups");
+    assert_eq!(
+        titles(&app)[..3],
+        ["Holiday sale", "Stock sync", "Email receipts"]
+    );
+    assert_eq!(teia.get_cards().row_count(), 22);
+    let found = ElementHandle::find_by_accessible_label(app.window(), "No edges");
+    assert_eq!(found.count(), 1);
+}
+
+#[test]
 fn new_nodes_are_files() {
     let (folder, app) = open();
     press(app.window(), "New node");
@@ -131,14 +148,24 @@ fn new_nodes_are_files() {
     teia.invoke_create(Kind::Terminal, "sale".into());
     let project = teia_core::Project::load(folder.path()).unwrap();
     assert_eq!(project.nodes.len(), 24);
-    let child = project.children("sale").next().unwrap();
-    assert_eq!(child.title, "New terminal");
+    let title = |id: &str| project.get(id).unwrap().title.clone();
+    let edge = project.get("sale").unwrap().edges.last().unwrap();
+    assert_eq!(
+        (&title(&edge.to)[..], &edge.kind[..]),
+        ("New terminal", "branches")
+    );
+    let alone = project
+        .nodes
+        .iter()
+        .find(|n| n.title == "New note")
+        .unwrap();
+    assert_eq!(project.incoming(&alone.id).count(), 0);
 }
 
 #[test]
 fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
     let (folder, app) = open();
-    let file = folder.path().join("nodes/pay.md");
+    let file = folder.path().join(".teia/nodes/pay.md");
     let good = fs::read_to_string(&file).unwrap();
     fs::write(&file, good.replace("agent", "agnet")).unwrap();
     app.reload();

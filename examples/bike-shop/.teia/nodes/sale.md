@@ -1,13 +1,10 @@
 +++
-id = "sale"
 kind = "note"
 title = "Holiday sale"
-parent = "root"
-order = 20
 edges = [
-  { to = "stock", kind = "group" },
-  { to = "mail", kind = "group" },
-  { to = "hours", kind = "group" },
+  { to = "stock", kind = "groups" },
+  { to = "mail", kind = "groups" },
+  { to = "hours", kind = "groups" },
 ]
 +++
 Runs from 26 December to 6 January.

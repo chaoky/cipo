@@ -9,8 +9,6 @@ pub struct Spawn {
     pub program: Program,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
-    /// Typed in once the program is ready.
-    pub typed: String,
     pub size: Option<Size>,
     pub theme: Option<Theme>,
 }
@@ -48,10 +46,9 @@ impl Spawn {
             // Keeps the last output on screen when the program ends.
             "exit": { "on_completion": false },
         });
-        let typed = (!self.typed.is_empty()).then(|| json!({ "initial_input": self.typed }));
         let size = self.size.map(|size| json!({ "size": size.json() }));
         let theme = self.theme.map(|theme| json!({ "theme": theme.json() }));
-        merge([Some(always), Some(self.program.json()), typed, size, theme])
+        merge([Some(always), Some(self.program.json()), size, theme])
     }
 }
 
@@ -99,14 +96,7 @@ mod tests {
     #[test]
     fn leaves_out_what_keeps_its_default() {
         let options = Spawn::default().options();
-        for name in [
-            "command",
-            "shell",
-            "login",
-            "initial_input",
-            "size",
-            "theme",
-        ] {
+        for name in ["command", "shell", "login", "size", "theme"] {
             assert!(options.get(name).is_none(), "{name}");
         }
     }

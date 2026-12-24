@@ -1,12 +1,8 @@
 +++
-id = "mail"
 kind = "agent"
 title = "Email receipts"
-parent = "pay"
-order = 4
-summary = "current"
 edges = [
-  { to = "card", kind = "needs" },
+  { to = "card", kind = "depends on" },
 ]
 +++
 ## About
