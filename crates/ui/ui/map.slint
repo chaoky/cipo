@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Card, Teia } from "types.slint";
+import { Card, Keyboard, Teia } from "types.slint";
 import { Press } from "parts.slint";
 import { CardView } from "card.slint";
 
@@ -30,6 +30,8 @@ component Lines inherits Rectangle {
 
 component ZoomButton inherits Press {
     in property <string> text;
+    part: Keyboard.map;
+    part-key: root.label;
     height: 44px;
     min-width: 44px;
     preferred-width: words.preferred-width + 28px;

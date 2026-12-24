@@ -61,6 +61,7 @@ fn in_the_bar(window: &AppWindow) -> Vec<(f32, f32)> {
         "Hide tree",
         "Show tree",
         "Focus on this node",
+        "Actions",
     ];
     let mut places: Vec<_> = labels
         .iter()
@@ -167,7 +168,7 @@ fn everything_in_the_bar_fits_the_smallest_window() {
             .set_size(slint::LogicalSize::new(width, 320.));
         mock_elapsed_time(Duration::from_millis(16));
         let places = in_the_bar(window);
-        assert_eq!(places.len(), 5, "{places:?}");
+        assert_eq!(places.len(), 6, "{places:?}");
         let left = if sidebar { 264. } else { 0. };
         assert!(places[0].0 >= left, "{width}: {places:?}");
         assert!(places.iter().all(|p| p.1 <= width), "{width}: {places:?}");

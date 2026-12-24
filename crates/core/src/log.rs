@@ -1,6 +1,6 @@
 //! The changes made to a project on this computer, one JSON object per line and the oldest first.
 
-use crate::files::{local_folder, without_link};
+use crate::files::{inside, local_folder, remove, teia_folder, without_link};
 use anyhow::Result;
 use std::{
     fs::{self, File, OpenOptions},
@@ -10,11 +10,31 @@ use std::{
 
 const NAME: &str = "log.jsonl";
 const OLD: &str = "log.old.jsonl";
+/// There while the latest change isn't in the log, so that nobody takes the one before it for the latest.
+const BEHIND: &str = ".local/log.behind";
 /// When it's this long, the next change starts a new one. The one before it is kept.
 pub const FULL: u64 = 8 * 1024 * 1024;
+/// How much of its end is read first. Most changes are shorter.
+const CHUNK: u64 = 32 * 1024;
 
-/// Adds a line, unless it's the last one already.
+/// Adds a line, unless it's the last one already. With it, the log is up to date.
 pub fn append(project: &Path, line: &str, full: u64) -> Result<()> {
+    add(project, line, full)?;
+    remove(&inside(project, BEHIND)?)
+}
+
+/// Notes that the latest change couldn't be added.
+pub fn fall_behind(project: &Path) -> Result<()> {
+    File::create(inside(project, BEHIND)?)?;
+    Ok(())
+}
+
+fn is_behind(project: &Path) -> bool {
+    let note = teia_folder(project).join(BEHIND);
+    note.symlink_metadata().is_ok()
+}
+
+fn add(project: &Path, line: &str, full: u64) -> Result<()> {
     let folder = local_folder(project)?;
     let path = folder.join(NAME);
     // Only a project from somebody else has a link here, and it could lead to any file.
@@ -33,6 +53,32 @@ pub fn append(project: &Path, line: &str, full: u64) -> Result<()> {
     log.write_all(line.as_bytes())?;
     log.sync_all()?;
     Ok(())
+}
+
+/// The line of the latest change, if it was written, and whole.
+pub fn last(project: &Path) -> Result<Option<String>> {
+    let path = teia_folder(project).join(".local").join(NAME);
+    if is_behind(project) || !path.symlink_metadata().is_ok_and(|about| about.is_file()) {
+        return Ok(None);
+    }
+    let mut log = File::open(path)?;
+    let length = log.metadata()?.len();
+    let mut size = CHUNK;
+    loop {
+        let start = length.saturating_sub(size);
+        let mut end = vec![];
+        log.seek(SeekFrom::Start(start))?;
+        log.read_to_end(&mut end)?;
+        if end.pop() != Some(b'\n') {
+            return Ok(None);
+        }
+        let before = end.iter().rposition(|byte| *byte == b'\n');
+        if before.is_some() || start == 0 {
+            let line = end.split_off(before.map_or(0, |at| at + 1));
+            return Ok(Some(String::from_utf8(line)?));
+        }
+        size *= 8;
+    }
 }
 
 fn open(path: &Path) -> Result<File> {
@@ -86,6 +132,24 @@ mod tests {
             fs::write(&path, torn).unwrap();
             append("three");
             assert_eq!(read(folder, NAME), whole);
+        }
+    }
+
+    #[test]
+    fn the_last_line_is_found_unless_it_is_torn() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let last = || last(folder).unwrap();
+        assert_eq!(last(), None);
+        for size in [1, CHUNK - 1, CHUNK, 20 * CHUNK] {
+            let line = "x".repeat(size as usize);
+            append(folder, &line, FULL).unwrap();
+            assert_eq!(last(), Some(line));
+        }
+        let path = folder.join(".teia/.local").join(NAME);
+        for (text, line) in [("", None), ("one\ntw", None), ("one\n", Some("one"))] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(last().as_deref(), line);
         }
     }
 

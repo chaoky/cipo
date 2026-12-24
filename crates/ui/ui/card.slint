@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Card, Kind, Status, Teia } from "types.slint";
+import { Card, Keyboard, Kind, Status, Teia } from "types.slint";
 import { KindIcon, Press } from "parts.slint";
 
 // Slint's own borders can't be dashed.
@@ -35,6 +35,10 @@ component Badge inherits Press {
     height: self.size;
     border-radius: self.size / 2;
     background: Theme.pink;
+    got-keyboard => {
+        Teia.keyboard-key = root.card.node.id;
+        Teia.keyboard = Keyboard.card;
+    }
     clicked => {
         Teia.toggle(root.card.node.id);
     }
@@ -94,6 +98,8 @@ export component CardView inherits Rectangle {
         more: root.card.node.tip;
         border-radius: root.radius;
         ring-radius: root.radius;
+        part: Keyboard.card;
+        part-key: root.card.node.id;
         border-width: root.dashed ? 0px : root.thickness;
         border-color: root.outline;
         background: root.surface(self.hovered);

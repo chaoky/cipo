@@ -69,6 +69,8 @@ component Checkbox inherits VerticalLayout {
         width: 18px;
         height: 18px;
         border-radius: 4px;
+        part: Keyboard.task;
+        part-key: root.block.line;
         label: root.block.plain;
         tip: root.done ? "Untick" : "Tick";
         accessible-role: checkbox;

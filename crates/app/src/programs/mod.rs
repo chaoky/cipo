@@ -9,6 +9,7 @@ mod limit;
 mod start;
 
 pub use agent::{follow_session, start_agent};
+use close::{close_deleted, note_started};
 pub use close::{ask_program, close_terminal};
 pub use connection::{Ask, News, View, start};
 pub use doing::{Doing, Seen};
@@ -19,7 +20,7 @@ use anyhow::{Result, bail, ensure};
 use claude::Conversation;
 use rex::{Block, Client, Event, Input, Session, Size, Spawn, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Kind, Local, Project, Running, Terminal};
+use teia_core::{Kind, Local, Running, Terminal, store};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
@@ -79,39 +80,18 @@ impl<'a> Programs<'a> {
 
     /// Ends the program of a node that was deleted, unless the node is back.
     async fn close(&mut self, terminal: &Terminal) -> Result<()> {
-        if !self.settle_returned()?.contains(terminal) {
-            return Ok(());
+        let closed = close_deleted(self.config, &self.client, &self.session, terminal).await;
+        self.reload()?;
+        if !self.local.terminals().any(|left| left == terminal) {
+            self.seen.retain(|_, seen| seen.terminal != *terminal);
         }
-        let closed = close::close(&self.client, &self.session, terminal).await;
-        match &closed {
-            Ok(()) => return self.closed(terminal),
-            Err(_) if self.client.is_closed() => {}
-            Err(error) => (self.news)(News::StillOpen(format!("{error:#}"))),
+        self.report();
+        if let Err(error) = &closed
+            && !self.client.is_closed()
+        {
+            (self.news)(News::StillOpen(format!("{error:#}")));
         }
         self.unless_lost(closed).map(drop)
-    }
-
-    /// Forgets that the terminals of nodes that are back should be closed. Returns the others. If the
-    /// nodes can't be read, nobody knows, and all of them wait.
-    fn settle_returned(&mut self) -> Result<Vec<Terminal>> {
-        self.reload()?;
-        if self.local.closing.is_empty() {
-            return Ok(vec![]);
-        }
-        let Ok(project) = Project::load(&self.config.project) else {
-            return Ok(vec![]);
-        };
-        self.change(|local| local.closing = local.to_close(&project))?;
-        Ok(self.local.closing.clone())
-    }
-
-    fn closed(&mut self, terminal: &Terminal) -> Result<()> {
-        let node = node_of(&self.local, &terminal.block);
-        self.change(|local| local.closed(terminal))?;
-        if node.is_some_and(|node| self.seen.remove(&node).is_some()) {
-            self.report();
-        }
-        Ok(())
     }
 
     /// Connects a node's terminal to a screen, starting its program if there is none.
@@ -130,13 +110,7 @@ impl<'a> Programs<'a> {
     }
 
     async fn try_show(&mut self, view: &View) -> Result<Stream> {
-        let closing = self.settle_returned()?;
-        let own = self.local.nodes.get(&view.node.id);
-        let own = own.and_then(|running| running.terminal.as_ref());
-        ensure!(
-            !own.is_some_and(|own| closing.contains(own)),
-            "it was deleted"
-        );
+        self.settle(&view.node.id)?;
         let block = match self.running(&view.node.id) {
             Some(block) => block,
             None => self.start(view).await?,
@@ -151,17 +125,27 @@ impl<'a> Programs<'a> {
         Ok(stream)
     }
 
+    /// Makes sure that a node's terminal isn't about to be closed. If the nodes can't be read, nobody
+    /// closes any.
+    fn settle(&mut self, node: &str) -> Result<()> {
+        let Ok(loaded) = store::settle(&self.config.project) else {
+            return self.reload();
+        };
+        ensure!(loaded.project.get(node).is_some(), "it was deleted");
+        self.local = loaded.local;
+        Ok(())
+    }
+
     /// Rex ends a stream that fell behind. If the terminal is still there, this starts over.
     async fn show_again(&mut self, view: &View) -> Result<Option<Stream>> {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let blocks = self.client.blocks(&self.session).await?;
         match self.block(&view.node.id) {
-            Some(block) if blocks.contains(&block) => self.show(view).await,
-            _ => {
-                self.forget(&view.node.id)?;
-                Ok(None)
-            }
+            Some(block) if blocks.contains(&block) => return self.show(view).await,
+            Some(block) => self.closed(&block.id)?,
+            None => {}
         }
+        Ok(None)
     }
 
     async fn start(&mut self, view: &View) -> Result<Block> {
@@ -187,9 +171,8 @@ impl<'a> Programs<'a> {
             claude_session: conversation.map(|c| c.id().to_owned()),
             messaged: None,
         };
-        self.change(|local| {
-            local.nodes.insert(node.id.clone(), running);
-        })?;
+        note_started(self.config, &self.client, &self.session, &node.id, running).await?;
+        self.reload()?;
         Ok(block)
     }
 
@@ -216,7 +199,10 @@ impl<'a> Programs<'a> {
 
     /// Takes in what Rex says has happened. `view` is what's on the screen.
     async fn follow(&mut self, event: &Event, view: Option<&View>) -> Result<()> {
-        let (Event::Changed(block) | Event::Closed(block)) = event;
+        let block = match event {
+            Event::Changed(block) => block,
+            Event::Closed(block) => return self.closed(block),
+        };
         if node_of(&self.local, block).is_none() {
             // It may be an agent that `teia mcp` has started.
             self.reload()?;
@@ -224,9 +210,6 @@ impl<'a> Programs<'a> {
         let Some(node) = node_of(&self.local, block) else {
             return Ok(());
         };
-        if let Event::Closed(_) = event {
-            return self.forget(&node);
-        }
         let before = self.seen.get(&node).cloned();
         self.look(&node).await?;
         let now = self.seen.get(&node);
@@ -261,13 +244,18 @@ impl<'a> Programs<'a> {
         Ok(())
     }
 
-    fn forget(&mut self, node: &str) -> Result<()> {
-        self.change(|local| {
-            if let Some(running) = local.nodes.get_mut(node) {
-                running.terminal = None;
-            }
-        })?;
-        if self.seen.remove(node).is_some() {
+    /// Forgets a terminal that's gone. Its node can have another one by now, from a second window or
+    /// `teia mcp`, so nothing here goes by the node.
+    fn closed(&mut self, block: &str) -> Result<()> {
+        self.reload()?;
+        let saved = self.local.terminals().filter(|t| t.block == block);
+        let saved: Vec<_> = saved.cloned().collect();
+        if !saved.is_empty() {
+            self.change(|local| saved.iter().for_each(|terminal| local.closed(terminal)))?;
+        }
+        let before = self.seen.len();
+        self.seen.retain(|_, seen| seen.terminal.block != block);
+        if !saved.is_empty() || self.seen.len() != before {
             self.report();
         }
         Ok(())

@@ -1,6 +1,6 @@
 //! Starts an agent without the window, for `teia mcp`. Rex keeps it running.
 
-use super::{SESSION, settle, start, to_saved};
+use super::{SESSION, close::note_started, start, to_saved};
 use crate::Config;
 use anyhow::{Context, Result, bail};
 use claude::Conversation;
@@ -27,10 +27,7 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
         claude_session: Some(conversation.id().into()),
         messaged: None,
     };
-    Local::update(&config.project, |local| {
-        settle(local, &session.server, &[]);
-        local.nodes.insert(id.into(), running);
-    })?;
+    note_started(config, &client, &session, id, running).await?;
 
     let answer = first_answer(&client, &mut events, &block);
     Ok(Started {

@@ -2,8 +2,9 @@ import { Theme } from "theme.slint";
 
 export enum Kind { agent, note, terminal }
 
-// Who has the keyboard: a name or a tree row, what's open in Focus, a toast's button, or something else.
-export enum Keyboard { other, name, row, content, toast }
+// Who has the keyboard: a name, a tree row, a card, a button beside the tree or on the map, what's open in
+// Focus or a task's box in it, a part of the bar, a button in the toast, or something else that's always there.
+export enum Keyboard { other, name, row, sidebar, card, map, content, task, title, actions, problem, needing, choice, undo }
 
 export enum Status { none, resting, idle, working, needs-you }
 
@@ -68,6 +69,24 @@ export struct Conflict {
     drop: string,
 }
 
+// What can be done with a node, from its menu.
+export enum Verb { delete }
+
+export struct NodeAction {
+    verb: Verb,
+    label: string,
+    // Why it can't be done now. Empty when it can.
+    refused: string,
+}
+
+// Something that has happened.
+export struct Toast {
+    // The node it's about.
+    node: string,
+    text: string,
+    can-undo: bool,
+}
+
 // What the window shows, and what it asks for. The `app` crate fills this in.
 export global Teia {
     // The kinds of edge, and the one that the tree and the map follow.
@@ -90,6 +109,8 @@ export global Teia {
 
     in property <bool> has-selection;
     in property <NodeInfo> selected;
+    // What the menu of the selected node holds.
+    in property <[NodeAction]> actions;
     // Whether the selected node is shown at full size, instead of the map.
     in property <bool> focus;
     in property <int> needing;
@@ -109,6 +130,10 @@ export global Teia {
     callback next-needing();
     // The node whose edge leads to the new one, or an empty text for none.
     callback create(kind: Kind, from: string);
+    // Does something with the node that has this ID.
+    callback act(verb: Verb, node: string);
+    // Takes back the latest change, if it can be.
+    callback undo();
     // Another kind of edge, by name.
     callback follow(kind: string);
     // Where a link in a text leads.
@@ -148,8 +173,8 @@ export global Teia {
     // what the user types must not end up somewhere else. `give-keyboard` hands it on. Only what the user
     // has just opened in Focus takes it unasked, after a new node's name.
     in-out property <Keyboard> keyboard;
-    // The key of the row, if a row has it.
-    in-out property <string> keyboard-row;
+    // Which row, by its key, which card, by the ID of its node, or which task, by its line.
+    in-out property <string> keyboard-key;
     in-out property <int> keyboard-turn;
     // Who had it before the toast.
     in-out property <Keyboard> before-toast;
@@ -161,6 +186,38 @@ export global Teia {
         return root.naming && !root.naming-stuck && root.keyboard == Keyboard.name;
     }
 
+    // The key of the first row of the selected node.
+    in property <string> selected-row;
+    pure callback has-row(key: string) -> bool;
+    pure callback has-card(id: string) -> bool;
+    pure callback has-task(line: string) -> bool;
+
+    // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
+    out property <bool> keyboard-lost: root.is-gone(root.keyboard);
+    pure function is-gone(part: Keyboard) -> bool {
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo));
+    }
+
+    // Hands it to what's next in line, if there's anything.
+    public function pass-keyboard-on() {
+        if (root.keyboard == Keyboard.choice || root.keyboard == Keyboard.undo) {
+            root.give-keyboard(root.before-toast);
+        }
+        if (root.focus && (root.keyboard == Keyboard.card || root.keyboard == Keyboard.map || (root.keyboard == Keyboard.task && root.is-gone(Keyboard.task)))) {
+            root.give-keyboard(Keyboard.content);
+        } else if (root.keyboard == Keyboard.card && root.is-gone(Keyboard.card) && root.has-selection) {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(Keyboard.card);
+        } else if (root.keyboard == Keyboard.row && root.is-gone(Keyboard.row) && root.selected-row != "") {
+            root.keyboard-key = root.selected-row;
+            root.give-keyboard(Keyboard.row);
+        }
+        if (root.is-gone(root.keyboard)) {
+            root.give-keyboard(Keyboard.other);
+        }
+    }
+
+    in property <Toast> toast;
     in property <Conflict> conflict;
     callback keep-mine(node: string);
     callback use-theirs(node: string);

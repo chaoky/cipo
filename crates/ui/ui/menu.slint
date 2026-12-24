@@ -3,6 +3,7 @@ import { Icon, Press } from "parts.slint";
 
 component MenuItem inherits Press {
     in property <image> icon;
+    in property <bool> has-icon;
     in property <string> refused;
     in property <bool> current;
     height: 42px;
@@ -16,7 +17,7 @@ component MenuItem inherits Press {
         spacing: 10px;
         opacity: root.enabled ? 1 : 0.5;
 
-        Icon {
+        if root.has-icon: Icon {
             source: root.icon;
             width: 18px;
             color: Theme.card-asleep;
@@ -38,16 +39,27 @@ export component Menu inherits TouchArea {
     in property <length> place-y;
     in property <int> count;
     pure callback label(index: int) -> string;
+    // Whether there's room for icons. An item can still go without.
+    in property <bool> icons: true;
     pure callback icon(index: int) -> image;
     // Why an item can't be chosen now. Empty when it can.
     pure callback refused(index: int) -> string;
     callback chosen(index: int);
     callback dismissed();
     private property <int> current;
+    // An item has just become another one, so the user can't have read it yet.
+    private property <bool> unread;
+    reading := Timer {
+        interval: 500ms;
+        running: root.unread;
+        triggered => {
+            root.unread = false;
+        }
+    }
 
     // A click on an item that's greyed out leaves the menu open, so that the reason can be read.
     function choose(index: int) {
-        if (index < root.count && root.refused(index) == "") {
+        if (!root.unread && index < root.count && root.refused(index) == "") {
             root.chosen(index);
         }
     }
@@ -99,8 +111,13 @@ export component Menu inherits TouchArea {
             for index in root.count: MenuItem {
                 label: root.label(index);
                 icon: root.icon(index);
+                has-icon: root.icons;
                 refused: root.refused(index);
                 current: index == root.current;
+                changed label => {
+                    root.unread = true;
+                    reading.restart();
+                }
                 changed hovered => {
                     if (self.hovered) {
                         root.current = index;

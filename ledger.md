@@ -46,6 +46,14 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
     (20 kB: 57 to 27 ms, measured with software drawing). At 100 kB it's still slow, about 110 ms.
 14b. **Retry a save that failed?** Done: yes, every 10 seconds, for texts. An unsaved name keeps its field open instead.
 
+14c. **Your typing can end the offer to undo Claude's deletion**, because saving the note is a newer change and undo only covers
+    the latest. Done: kept, as `idea.md` says "until the next change". The deleted file is still in the trash folder.
+    If it annoys you, text saves could stop counting.
+14d. **The undo toast lies over Focus** for 8 seconds instead of shrinking the terminal, so it can cover part of a prompt.
+
+14e. **Ctrl+Z undoes whatever changed last**, even if Claude changed something just before you pressed it. Done: kept, as
+    `idea.md` defines it. The toast says what was undone.
+
 ### Edges
 15. **A shortcut for the edges table?** `idea.md` has none. Done: Ctrl+Shift+E, so it can be reached from a terminal.
 16. **Colours in `teia.toml`: names or hex?** Done: seven names, because hex would allow unreadable colours.
@@ -107,3 +115,5 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 - Comments in edges written by hand as `[[edges]]` tables may be lost when edges change. Seen in the code, not tested.
 - If the row with the keyboard disappears, shortcuts may stop until the next click.
 - Dead keys and input methods haven't been tried with a real keyboard. Please type `ã`, `ç` and `é` in a note.
+- Deleting a node and undoing that in the instant its program starts may show "it was deleted" although it's back.
+  Found by reading, not reproduced.

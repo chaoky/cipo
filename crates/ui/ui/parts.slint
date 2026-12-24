@@ -54,6 +54,9 @@ export component Press inherits Rectangle {
     in property <bool> enabled: true;
     // Leaves what's being typed open.
     in property <bool> keeps-typing;
+    // For something that can go away while it has the keyboard, or be made anew: what it is, and which one.
+    in property <Keyboard> part;
+    in property <string> part-key;
     in property <color> ring: Theme.yellow;
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
@@ -71,6 +74,28 @@ export component Press inherits Rectangle {
 
     public function take-keyboard() {
         scope.focus();
+    }
+
+    function take-back() {
+        if (root.part != Keyboard.other && Teia.keyboard == root.part && (root.part-key == "" || Teia.keyboard-key == root.part-key)) {
+            root.take-keyboard();
+        }
+    }
+
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        root.take-back();
+    }
+    init => {
+        root.take-back();
+    }
+    changed part-key => {
+        // The same element is about something else now, and still has the keyboard.
+        if (scope.has-focus) {
+            Teia.keyboard-key = root.part-key;
+        } else {
+            root.take-back();
+        }
     }
 
     accessible-role: button;
@@ -99,6 +124,8 @@ export component Press inherits Rectangle {
         focus-gained(reason) => {
             if (!root.keeps-typing) {
                 Teia.took-keyboard();
+                Teia.keyboard-key = root.part-key;
+                Teia.keyboard = root.part;
             }
             root.got-keyboard();
         }
@@ -216,7 +243,7 @@ export component NameField inherits TextInput {
         if (Teia.naming-new && Teia.focus) {
             Teia.give-keyboard(Keyboard.content);
         } else if (row != "") {
-            Teia.keyboard-row = row;
+            Teia.keyboard-key = row;
             Teia.give-keyboard(Keyboard.row);
         } else {
             root.left();

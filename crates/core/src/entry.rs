@@ -61,6 +61,17 @@ pub enum State {
 }
 
 impl FileChange {
+    /// From how the file is now.
+    pub fn to(project: &Path, path: Place, after: Option<String>) -> Result<Self> {
+        let file = path.find(project)?;
+        let before = read_bytes(&file)?.map(String::from_utf8).transpose();
+        Ok(Self {
+            path,
+            before: before.with_context(|| file.display().to_string())?,
+            after,
+        })
+    }
+
     pub fn state(&self, project: &Path) -> Result<State> {
         let now = read_bytes(&self.path.find(project)?)?;
         let is = |text: &Option<String>| now.as_deref() == text.as_deref().map(str::as_bytes);

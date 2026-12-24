@@ -211,7 +211,8 @@ impl Tools {
     /// Delete a node and the edges that lead to it. Nodes it leads to stay.
     ///
     /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
-    /// closed, and a working one is refused. You can't delete your own node.
+    /// closed, and a working one is refused. You can't delete your own node. undo brings it back, until
+    /// the next change to the map.
     #[tool(annotations(destructive_hint = true))]
     async fn delete_node(
         &self,
@@ -233,6 +234,30 @@ impl Tools {
             // The node is gone either way, so this is a part of the answer.
             let reason = format!("{error:#}. teia closes it the next time it connects");
             answer["still_open"] = reason.into();
+        }
+        Ok(answer.to_string())
+    }
+
+    /// Take back your last change to the map, if nobody has changed anything since. Only deleting can be
+    /// undone so far.
+    ///
+    /// The node comes back with its edges. Its program isn't started again, but an agent keeps its
+    /// conversation. You can't undo what the user or another agent did.
+    #[tool(annotations(destructive_hint = false))]
+    fn undo(&self) -> Result<String, String> {
+        let latest = store::load(&self.project).map_err(explain)?.undo;
+        let latest = latest.ok_or_else(|| format!("There's nothing to undo. {UNDOABLE}"))?;
+        let actor = Actor::Agent(self.node.clone());
+        let done = store::undo(&self.project, &latest, &actor)
+            .map_err(explain)?
+            .map_err(explain_refusal)?;
+        let mut answer = json!({
+            "undone": latest.did,
+            "node": latest.node,
+            "title": latest.title,
+        });
+        if let Some(warning) = done.warning {
+            answer["warning"] = warning.into();
         }
         Ok(answer.to_string())
     }
@@ -274,6 +299,8 @@ impl Tools {
     }
 }
 
+const UNDOABLE: &str = "Only deleting can be undone so far, and only until the next change.";
+
 fn read_version(text: &str) -> Result<Version, String> {
     let version = text.parse();
     version.map_err(|error: anyhow::Error| format!("{error:#}. read_node gives the current one."))
@@ -290,7 +317,13 @@ fn explain_refusal(refusal: Refusal) -> String {
             "\"{title}\" has changed since you read it. Nothing was changed. Read it again with \
              read_node, and use its new version."
         ),
-        Refusal::Own | Refusal::Unknown { .. } | Refusal::Wrong(_) => refusal.to_string(),
+        Refusal::Late => format!("{refusal} {UNDOABLE}"),
+        Refusal::Own
+        | Refusal::Unknown { .. }
+        | Refusal::NotYours
+        | Refusal::Moved { .. }
+        | Refusal::LeadsNowhere { .. }
+        | Refusal::Wrong(_) => refusal.to_string(),
     }
 }
 
@@ -371,7 +404,7 @@ impl ServerHandler for Tools {
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. edit_node needs \
                  the version you read, and is refused if the user has changed the node since: read \
-                 it again, and keep what they wrote. \
+                 it again, and keep what they wrote. undo takes back your last deletion. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \
                  work, send it a message only if you can't do it, with the reason. Say nothing back \
@@ -492,6 +525,32 @@ mod tests {
         assert!(still_open.starts_with("Rex isn't running. teia closes it"));
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
         assert_eq!(Local::load(folder.path()).unwrap().closing.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn takes_back_its_own_deletion_and_nobody_elses() {
+        let (folder, mut tools) = tools();
+        tools.node = "root".into();
+        let nothing = tools.undo().unwrap_err();
+        assert!(nothing.starts_with("There's nothing to undo. Only deleting"));
+
+        delete(&tools, "pay", None).await.unwrap();
+        let undone = json(tools.undo());
+        let expected = json!({ "undone": "delete", "node": "pay", "title": "Checkout" });
+        assert_eq!(undone, expected);
+        let project = tools.load().unwrap();
+        assert_eq!(project.incoming("pay").count(), 1);
+        assert!(tools.undo().unwrap_err().starts_with("There's nothing"));
+
+        let (node, seen) = ("pay".into(), None);
+        let command = Command::Delete { node, seen };
+        let done = store::change(folder.path(), command, &Actor::User, &Programs::new());
+        done.unwrap().unwrap();
+        assert_eq!(
+            tools.undo().unwrap_err(),
+            "The last change wasn't yours, so you can't undo it."
+        );
+        assert_eq!(tools.load().unwrap().nodes.len(), 1);
     }
 
     #[tokio::test]

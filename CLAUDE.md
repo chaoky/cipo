@@ -34,7 +34,8 @@ Write for the reader: the flow of data should be clear at a glance.
 - `typing.rs` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
   preceded by `StopTyping`, which saves. Never drop a draft before its file has it.
 - `Teia.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
-  that names it, or letters would end up in the wrong place.
+  that names it, or letters would end up in the wrong place. Something that can disappear while it has the
+  keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.
 - `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
@@ -45,6 +46,10 @@ Write for the reader: the flow of data should be clear at a glance.
   `Local::update`.
 - **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
   in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
+  `store::undo` takes back the last one in the log. Before closing a deleted node's terminal, ask
+  `store::start_closing`, because the node may be back.
+- After starting a program, save its terminal with `programs::close::note_started`: the node may have been
+  deleted meanwhile, and nobody else would close it.
 
 ## Resource limits
 

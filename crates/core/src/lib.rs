@@ -13,6 +13,7 @@ mod node;
 mod project;
 mod settings;
 pub mod store;
+mod undo;
 
 pub use command::{
     Action, Actor, Command, Edit, Effect, NewNode, Now, Program, Programs, Refusal, Source, Verb,
@@ -24,3 +25,4 @@ pub use node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, Project};
 pub use settings::Settings;
 pub use store::{Done, Loaded};
+pub use undo::Undoable;

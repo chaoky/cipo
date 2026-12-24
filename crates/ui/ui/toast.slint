@@ -3,11 +3,33 @@ import { Keyboard, Teia } from "types.slint";
 import { Press } from "parts.slint";
 
 export component ToastButton inherits Press {
+    in property <Keyboard> holds;
+    // What it does something about. Just after that has changed, the user can't have read it yet, and meant
+    // what was there before.
+    in property <string> about;
+    callback chosen();
+    private property <bool> unread;
+    changed about => {
+        root.unread = true;
+        reading.restart();
+    }
+    reading := Timer {
+        interval: 500ms;
+        running: root.unread;
+        triggered => {
+            root.unread = false;
+        }
+    }
+    clicked => {
+        if (!root.unread) {
+            root.chosen();
+        }
+    }
     keeps-typing: true;
     got-keyboard => {
-        if (Teia.keyboard != Keyboard.toast) {
+        if (Teia.keyboard != root.holds) {
             Teia.before-toast = Teia.keyboard;
-            Teia.keyboard = Keyboard.toast;
+            Teia.keyboard = root.holds;
         }
     }
     ring: Theme.ink-soft;
@@ -25,8 +47,9 @@ export component ToastButton inherits Press {
 }
 
 // Something that has happened, with buttons for what to do about it.
-export component Toast inherits Rectangle {
+export component ToastView inherits Rectangle {
     in property <string> text;
+    height: 52px;
     background: Theme.paper;
     border-radius: 12px;
     drop-shadow-blur: 24px;

@@ -3,11 +3,19 @@ use crate::{
     typing::Typing,
 };
 use std::collections::BTreeMap;
-use teia_core::{Collapsed, DEFAULT_EDGE, Graph, Kind, Node, Programs, Project};
+use teia_core::{
+    Action, Actor, Collapsed, DEFAULT_EDGE, Graph, Kind, Loaded, Local, Node, Now, Programs, Project,
+    Undoable, available,
+};
 
 /// Everything the window depends on.
 pub struct Model {
     pub project: Project,
+    /// Which terminals belong to the nodes. It can be a little old, and only decides what's greyed out.
+    pub local: Local,
+    /// The latest change, while it can be taken back.
+    pub undo: Option<Undoable>,
+    pub notice: Option<Notice>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, Seen>,
@@ -19,6 +27,15 @@ pub struct Model {
     pub focus: bool,
     pub typing: Typing,
     pub closing: Closing,
+}
+
+/// Something that has happened, shown for a moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// It can still be undone.
+    Offer(Undoable),
+    /// The title of a node that's there again.
+    BroughtBack(String),
 }
 
 /// Whether the window may close.
@@ -52,7 +69,13 @@ pub struct Unopened {
 }
 
 impl Model {
-    pub fn new(project: Project) -> Self {
+    /// What was changed before the window opened can be undone, but it's no news.
+    pub fn new(loaded: Loaded) -> Self {
+        let Loaded {
+            project,
+            local,
+            undo,
+        } = loaded;
         let followed = project.edge_kinds().first().copied();
         Self {
             followed: followed.unwrap_or(DEFAULT_EDGE).into(),
@@ -61,6 +84,9 @@ impl Model {
                 ..Default::default()
             },
             project,
+            local,
+            undo,
+            notice: None,
             programs: BTreeMap::new(),
             collapsed: Collapsed::new(),
             selected: None,
@@ -101,6 +127,16 @@ impl Model {
             .filter_map(|node| self.seen(node))
             .map(|seen| (seen.terminal.clone(), (&seen.doing).into()))
             .collect()
+    }
+
+    /// Everything the user can do with a node, and why not.
+    pub fn actions(&self, node: &Node) -> Vec<Action> {
+        let now = Now {
+            project: &self.project,
+            local: &self.local,
+            programs: &self.known_programs(),
+        };
+        available(&now, node, &Actor::User)
     }
 
     /// How many agents are at work. Idle ones, and those that wait for the user, aren't.

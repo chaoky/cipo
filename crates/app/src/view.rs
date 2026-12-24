@@ -1,15 +1,17 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
-    model::Model,
+    model::{Model, Notice},
     programs::Doing,
     text,
     typing::DraftState,
-    ui::{self, Card, Conflict, EdgeKind, NodeInfo, Status, TextBlock, TreeRow},
+    ui::{
+        self, Card, Conflict, EdgeKind, NodeAction, NodeInfo, Status, TextBlock, Toast, TreeRow,
+    },
 };
 use std::path::PathBuf;
 use teia_core::{
-    Graph, Kind, Node,
+    Actor, Graph, Kind, Node, Undoable, Verb,
     layout::{self, Lines, Row},
 };
 
@@ -31,8 +33,12 @@ pub struct Shown {
     pub problems: String,
     /// Something typed that the user has to choose about.
     pub conflict: Option<Conflict>,
+    /// Something that has happened, for as long as it's news.
+    pub toast: Option<Toast>,
     pub naming: Option<Name>,
     pub selected: Option<NodeInfo>,
+    /// What the menu of the selected node holds.
+    pub actions: Vec<NodeAction>,
     /// What's open at full size, if anything is.
     pub focus: Option<Focus>,
 }
@@ -102,7 +108,9 @@ pub fn view(model: &Model) -> Shown {
         problem: summary(&problems),
         problems: problems.join("\n\n"),
         conflict: conflict(model),
+        toast: model.notice.as_ref().map(|notice| toast(model, notice)),
         selected: model.selected().map(|node| info(model, &graph, node)),
+        actions: model.selected().map(|node| actions(model, node)).unwrap_or_default(),
         focus: editor(model).or_else(|| {
             let node = model.selected().filter(|_| model.focus);
             node.map(|node| focus(model, node))
@@ -138,6 +146,56 @@ fn conflict(model: &Model) -> Option<Conflict> {
     })
 }
 
+fn toast(model: &Model, notice: &Notice) -> Toast {
+    match notice {
+        Notice::Offer(change) => Toast {
+            node: change.node.as_str().into(),
+            text: what_happened(model, change).into(),
+            can_undo: true,
+        },
+        Notice::BroughtBack(title) => Toast {
+            node: "".into(),
+            text: format!("Brought back \"{title}\"").into(),
+            can_undo: false,
+        },
+    }
+}
+
+fn what_happened(model: &Model, change: &Undoable) -> String {
+    let done = match change.did {
+        Verb::Create => "created",
+        Verb::Edit => "changed",
+        Verb::Delete => "deleted",
+        Verb::Undo => "brought back",
+    };
+    let what = format!("{done} \"{}\"", change.title);
+    match &change.by {
+        Actor::User => capitalized(&what),
+        Actor::Agent(id) => match model.project.get(id) {
+            Some(agent) => format!("\"{}\" {what}", agent.title),
+            None => format!("An agent {what}"),
+        },
+    }
+}
+
+/// Creating has a button of its own, and editing happens in place.
+fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
+    let actions = model.actions(node).into_iter();
+    let named = actions.filter_map(|action| {
+        let (verb, label) = match action.verb {
+            Verb::Delete => (ui::Verb::Delete, "Delete"),
+            Verb::Create | Verb::Edit | Verb::Undo => return None,
+        };
+        let refused = action.refused.map(|refusal| refusal.to_string());
+        Some(NodeAction {
+            verb,
+            label: label.into(),
+            refused: refused.unwrap_or_default().into(),
+        })
+    });
+    named.collect()
+}
+
 /// Also for a note that was deleted while the user typed.
 fn editor(model: &Model) -> Option<Focus> {
     let (editing, draft) = model.typing.open_draft().filter(|_| model.focus)?;
@@ -165,12 +223,16 @@ fn kinds(model: &Model) -> Vec<EdgeKind> {
 }
 
 fn edge_kind(name: &str) -> EdgeKind {
-    let mut rest = name.chars();
-    let first = rest.next().into_iter().flat_map(char::to_uppercase);
     EdgeKind {
         name: name.into(),
-        label: first.chain(rest.clone()).collect::<String>().into(),
+        label: capitalized(name).into(),
     }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(rest.clone()).collect()
 }
 
 fn tree_row(model: &Model, graph: &Graph, row: &Row) -> TreeRow {
@@ -313,11 +375,15 @@ fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::update::{
-        Message,
-        tests::{ask, sample, says},
-        update,
+    use crate::{
+        programs::News,
+        update::{
+            Message,
+            tests::{ask, sample, says, terminal_of},
+            update,
+        },
     };
+    use teia_core::{Local, Running};
 
     fn row<'a>(shown: &'a Shown, id: &str) -> &'a NodeInfo {
         let row = shown.rows.iter().find(|row| row.node.id == id);
@@ -389,6 +455,63 @@ mod tests {
         model.followed = "blocks".into();
         assert_eq!(view(&model).loose.len(), 22);
         assert_eq!(labels(&view(&model)).last().unwrap(), "Blocks");
+    }
+
+    #[test]
+    fn an_action_that_is_impossible_says_why() {
+        let mut model = sample();
+        let refused = |model: &Model| {
+            let shown = view(model);
+            let labels: Vec<_> = shown.actions.iter().map(|a| a.label.as_str()).collect();
+            assert_eq!(labels, ["Delete"]);
+            shown.actions[0].refused.to_string()
+        };
+        assert!(view(&model).actions.is_empty(), "nothing is selected");
+        update(&mut model, Message::Select("card".into()));
+        assert_eq!(refused(&model), "");
+
+        let running = Running {
+            terminal: Some(terminal_of("card")),
+            ..Default::default()
+        };
+        let local = Local {
+            nodes: [("card".into(), running)].into(),
+            ..Default::default()
+        };
+        update(&mut model, Message::Local(local));
+        assert!(refused(&model).starts_with("Rex isn't answering"));
+        update(&mut model, says([("card", Doing::Working)]));
+        assert!(refused(&model).starts_with("\"Card provider setup\" is working"));
+        update(&mut model, says([("card", Doing::Idle)]));
+        assert_eq!(refused(&model), "");
+        update(&mut model, Message::News(News::Offline("gone".into())));
+        assert!(refused(&model).starts_with("Rex isn't answering"));
+    }
+
+    #[test]
+    fn a_toast_says_who_did_it() {
+        let mut model = sample();
+        for (by, text) in [
+            (Actor::User, "Deleted \"Email receipts\""),
+            (
+                Actor::Agent("pay".into()),
+                "\"Checkout\" deleted \"Email receipts\"",
+            ),
+            (
+                Actor::Agent("gone".into()),
+                "An agent deleted \"Email receipts\"",
+            ),
+        ] {
+            model.notice = Some(Notice::Offer(Undoable {
+                at: 1,
+                by,
+                did: Verb::Delete,
+                node: "mail".into(),
+                title: "Email receipts".into(),
+            }));
+            let toast = view(&model).toast.unwrap();
+            assert_eq!((&toast.text[..], toast.can_undo), (text, true));
+        }
     }
 
     #[test]

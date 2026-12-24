@@ -133,7 +133,10 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 - `available(node)` lists the commands that are valid now. Menus and MCP replies are built from it.
 - `apply(command, actor)` checks again, then returns the new state and the effects to run, or a refusal with a reason. It records who did it.
 - What Rex reports comes in as events. They always win, because they have already happened.
-- **Undo** covers moving, archiving, deleting and removing an edge. It takes back the latest of these, and is offered until the next change to the project. Status changes don't count, and undo leaves them alone. Claude can only undo its own change.
+- **Undo** covers moving, archiving, deleting and removing an edge. It takes back the latest of these, and is offered until the next change to the project. Status changes don't count, and undo leaves them alone. Making or editing a node can't be undone, and ends the offer. The user can undo anyone's change, Claude only its own. There's no redo. So far, only deleting can be undone.
+  - It's refused if one of the files was changed since by hand or with git, or if the node would lead to one that's gone.
+  - It reads the last line of the change log, so it also works after a restart. A missing or damaged log offers nothing.
+  - If a node comes back before its terminal is closed, it keeps the terminal. Once closing has begun, it comes back without. If a node is deleted while its program starts, the program is closed as soon as it has started.
 - **Deleting** removes the node and its edges, and closes its process. Nodes that were only inside it become roots or loose. Undo brings an agent back asleep.
 
 ### Saved scrollback
@@ -179,8 +182,9 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
 - **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, and only in notes.
+- **`undo`** takes back the agent's own latest change, and answers with the node that's back. Its program isn't started again.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
-- **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. Until there's undo, the trash is how to get it back.
+- **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. `undo` brings it back until the next change, and after that only the trash has it.
 - **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
@@ -212,6 +216,8 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **Focus holds only content.** No banners, buttons or separate input box. The user types straight into the terminal, including answers to Claude's prompts.
 - **One bar** for both views: the title, the `…` menu, a pill that fills up as agents work (`4/9`, and yellow past the limit, as in `11/9`), a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
 - **Problems** show in the bar as one line, worst first, such as Rex not running or a node that didn't start. Clicking it, or Enter on it, opens all of them in full. A problem with a node stays until that node opens or is deleted.
+- **The `…` menu** is right after the title. Delete doesn't ask first, because it can be undone: it goes to the map and selects the node that led there. The menu is about the node it was opened for, and closes when another one gets selected.
+- **A toast** at the bottom left tells about a change that can be undone, also one by Claude, with an Undo button. It goes after 8 seconds, but Ctrl+Z works until the next change. In a text field or a terminal, Ctrl+Z is theirs. Undo selects the node on the map, and doesn't open it. When a toast's text changes, its buttons do nothing for half a second, so that a click meant for the old one doesn't land on the new. The same goes for a menu whose items change.
 - **In a narrow window** the bar has two rows, with the title and problems in the second, and the counter shows only its number.
 
 ### Edges table
@@ -248,7 +254,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 - **Hover tips instead of subtitles.** Cards, rows and the bar show the icon and name, and the icon's colour shows the status. The tip adds the status and the next step or latest output. Tips also open on keyboard focus. Only `Needs you` and the count on a collapsed node stay visible as text; in a row, they give way to its buttons on hover or when selected.
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
-- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus.
+- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
 
 ## Storage
 
@@ -260,8 +266,8 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 - There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
 - `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
 - **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion is then taken back whole, so that no edge leads to a missing node and no program of a node that stays is closed. teia only accepts the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
-- **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts.
-- Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. A program is never closed only because its node's file is missing: git may have switched to another branch.
+- **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts. If a change can't be added, the user is told, and `.local/log.behind` is there until the next one is: meanwhile nothing can be undone, because the last one in the log isn't the latest.
+- Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
 
 ## Stack
@@ -321,8 +327,8 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 
 ### Left out of the minimal version
 
-- The `…` menu, deleting in the window, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
-- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node` and `delete_node`.
+- Everything in the `…` menu but Delete, undoing anything but a deletion, dragging, archive, search, pins, the edges table, and the line patterns of edge kinds.
+- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node` and `undo`.
 
 ### Still to test
 

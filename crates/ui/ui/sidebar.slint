@@ -18,6 +18,8 @@ component Row inherits Rectangle {
         more: root.item.node.tip;
         border-radius: 8px;
         ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
+        part: Keyboard.row;
+        part-key: root.item.key;
         clicked => {
             Teia.select(root.item.node.id);
         }
@@ -38,28 +40,16 @@ component Row inherits Rectangle {
             }
             return reject;
         }
-        got-keyboard => {
-            Teia.keyboard-row = root.item.key;
-            Teia.keyboard = Keyboard.row;
-        }
     }
 
     function rename() {
         Teia.rename(root.item.node.id, root.item.key);
     }
 
-    function take-keyboard() {
-        if (Teia.keyboard == Keyboard.row && Teia.keyboard-row == root.item.key) {
-            press.take-keyboard();
-        }
-    }
-
-    property <int> turn: Teia.keyboard-turn;
-    changed turn => {
-        root.take-keyboard();
-    }
-    init => {
-        root.take-keyboard();
+    // One of its buttons has the keyboard, and goes with it.
+    function hold-keyboard() {
+        Teia.keyboard-key = root.item.key;
+        Teia.keyboard = Keyboard.row;
     }
 
     HorizontalLayout {
@@ -76,6 +66,9 @@ component Row inherits Rectangle {
                 label: (root.item.collapsed ? "Expand " : "Collapse ") + root.item.node.title;
                 more: root.item.inside + " inside";
                 border-radius: 8px;
+                got-keyboard => {
+                    root.hold-keyboard();
+                }
                 clicked => {
                     Teia.toggle(root.item.node.id);
                 }
@@ -140,6 +133,9 @@ component Row inherits Rectangle {
         add-child := Press {
             label: "New child of " + root.item.node.title;
             border-radius: 8px;
+            got-keyboard => {
+                root.hold-keyboard();
+            }
             clicked => {
                 root.add(self.absolute-position.x, self.absolute-position.y + self.height);
             }
@@ -169,6 +165,8 @@ export component Sidebar inherits Rectangle {
 
         kind := Press {
             height: 40px;
+            part: Keyboard.sidebar;
+            part-key: "kind";
             label: "Edges: " + Teia.followed.label;
             more: "The kind that the tree and the map follow";
             border-radius: 20px;
@@ -202,6 +200,8 @@ export component Sidebar inherits Rectangle {
 
         new := Press {
             height: 36px;
+            part: Keyboard.sidebar;
+            part-key: "new";
             label: "New node";
             border-radius: 8px;
             background: self.hovered ? Theme.hover : transparent;

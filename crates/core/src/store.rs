@@ -5,12 +5,14 @@
 //! next finishes one that was interrupted, so teia never sees half of it.
 
 use crate::{
-    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Terminal, Verb,
+    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Running, Terminal,
+    Verb,
     command::{Change, Write, apply},
     entry::{Entry, FileChange, Place, State},
     files::{self, local_folder, read_bytes, sync_folder, teia_folder},
     log,
     project::Texts,
+    undo::{self, Undoable},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -26,6 +28,8 @@ const PENDING: &str = "pending.json";
 pub struct Loaded {
     pub project: Project,
     pub local: Local,
+    /// The latest change, while it can be taken back.
+    pub undo: Option<Undoable>,
 }
 
 /// A change that was made.
@@ -51,6 +55,7 @@ pub fn load(folder: &Path) -> Result<Loaded> {
     Ok(Loaded {
         project: Project::read(folder)?,
         local: Local::load(folder).unwrap_or_default(),
+        undo: undo::undoable(folder),
     })
 }
 
@@ -68,6 +73,132 @@ pub fn change(
         Ok(plan) if plan.entry.is_empty() => Ok(Ok(plan.done(folder, None))),
         Ok(plan) => plan.carry_out(folder),
         Err(refusal) => Ok(Err(refusal)),
+    }
+}
+
+/// Takes back the latest change. `offer` says which one that was for whoever asks.
+pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Done, Refusal>> {
+    let _lock = lock(folder)?;
+    let plan = match plan_undo(folder, offer, actor)? {
+        Ok(plan) => plan,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let done = plan.carry_out(folder)?;
+    Ok(done.map_err(|refusal| match refusal {
+        Refusal::Changed { title } => Refusal::Moved { title },
+        other => other,
+    }))
+}
+
+fn plan_undo(
+    folder: &Path,
+    offer: &Undoable,
+    actor: &Actor,
+) -> Result<Result<Plan, Refusal>> {
+    let latest = match undo::allowed(folder, offer, actor) {
+        Ok(latest) => latest,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let before = Project::read(folder)?;
+    if let Some(id) = undo::moved(folder, &latest)? {
+        let title = before.get(&id).map_or(latest.title, |node| node.title.clone());
+        return Ok(Err(Refusal::Moved { title }));
+    }
+    let files = undo::reversed(folder, &latest)?;
+    if let Some(refusal) = undo::leads_nowhere(&before, &files)? {
+        return Ok(Err(refusal));
+    }
+    let after = with_changes(&before, &files)?;
+    let entry = Entry {
+        at: now(),
+        by: actor.clone(),
+        did: Verb::Undo,
+        files,
+        close: vec![],
+        ..latest
+    };
+    Ok(Ok(Plan {
+        entry,
+        before,
+        after,
+        effects: vec![],
+    }))
+}
+
+/// Everything as it is. The terminals of nodes that are back are no longer to be closed.
+pub fn settle(folder: &Path) -> Result<Loaded> {
+    let _lock = lock(folder)?;
+    let project = Project::read(folder)?;
+    let local = settle_locked(folder, &project)?;
+    Ok(Loaded {
+        project,
+        local,
+        undo: undo::undoable(folder),
+    })
+}
+
+fn settle_locked(folder: &Path, project: &Project) -> Result<Local> {
+    let local = Local::load(folder)?;
+    let closing = local.to_close(project);
+    if closing == local.closing {
+        return Ok(local);
+    }
+    Local::update_locked(folder, |local| local.closing = closing)
+}
+
+/// Notes a program that was just started for a node. `false` if the node was deleted meanwhile: then its
+/// terminal is to be closed, as if the deletion had come after this.
+pub fn note_started(
+    folder: &Path,
+    id: &str,
+    running: Running,
+    prepare: impl FnOnce(&mut Local),
+) -> Result<bool> {
+    let _lock = lock(folder)?;
+    // While the nodes can't be read, nobody knows, and nobody closes anything.
+    let is_there = Project::read(folder).map_or(true, |project| project.get(id).is_some());
+    Local::update_locked(folder, |local| {
+        prepare(local);
+        if !is_there {
+            local.closing.extend(running.terminal.clone());
+        }
+        local.nodes.insert(id.into(), running);
+    })?;
+    Ok(is_there)
+}
+
+/// A deleted node's terminal that's being closed, taken from the node.
+#[derive(Debug)]
+pub struct Closing {
+    pub terminal: Terminal,
+    node: Option<String>,
+}
+
+/// Decides in one step that a terminal goes, so that undo either comes first and keeps it, or brings the
+/// node back without it. `None` if its node is there. While the nodes can't be read, nobody knows.
+pub fn start_closing(folder: &Path, terminal: &Terminal) -> Result<Option<Closing>> {
+    let _lock = lock(folder)?;
+    let Ok(project) = Project::read(folder) else {
+        return Ok(None);
+    };
+    if !settle_locked(folder, &project)?.closing.contains(terminal) {
+        return Ok(None);
+    }
+    let mut node = None;
+    Local::update_locked(folder, |local| node = local.release(terminal))?;
+    let terminal = terminal.clone();
+    Ok(Some(Closing { terminal, node }))
+}
+
+impl Closing {
+    /// Notes how it went. A terminal that's still open belongs to its node again, if that comes back.
+    pub fn end(self, folder: &Path, is_closed: bool) -> Result<()> {
+        let change = |local: &mut Local| match self.node {
+            _ if is_closed => local.closed(&self.terminal),
+            Some(node) => local.give_back(&node, &self.terminal),
+            None => {}
+        };
+        Local::update(folder, change).map(drop)
     }
 }
 
@@ -121,7 +252,8 @@ impl Plan {
             Ending::Made { warning } => warning,
             Ending::TakenBack { edited } => {
                 let node = self.before.get(&edited);
-                let title = node.map_or(edited.clone(), |node| node.title.clone());
+                // Undo can only have been about a node that isn't there.
+                let title = node.map_or(self.entry.title, |node| node.title.clone());
                 return Ok(Err(Refusal::Changed { title }));
             }
         };
@@ -133,6 +265,7 @@ impl Plan {
             loaded: Loaded {
                 project: self.after,
                 local: Local::load(folder).unwrap_or_default(),
+                undo: undo::undoable(folder),
             },
             before: self.before,
             verb: self.entry.did,
@@ -242,6 +375,8 @@ enum Step<'a> {
     Log(&'a Entry),
     /// Notes the terminals to close, so that none is forgotten.
     Close(&'a [Terminal]),
+    /// Keeps the terminals of nodes that are back, if they aren't closed yet.
+    Settle,
     /// Takes away the note that the change is still to be made.
     Forget,
 }
@@ -249,11 +384,15 @@ enum Step<'a> {
 fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
     // Without files, only the terminals were left to note.
     let log = (!entry.files.is_empty()).then_some(Step::Log(entry));
+    let terminals = match entry.did {
+        Verb::Undo => Step::Settle,
+        _ => Step::Close(&entry.close),
+    };
     let files = entry.files.iter().map(Step::File);
     files
         .chain([Step::Sync])
         .chain(log)
-        .chain([Step::Close(&entry.close), Step::Forget])
+        .chain([terminals, Step::Forget])
 }
 
 fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
@@ -278,6 +417,9 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
             (Step::Log(_), Err(error)) => {
                 let text = format!("This worked, but it isn't in the change log: {error:#}");
                 warning = Some(text);
+                // Where even this can't be written, the older change is only offered while its files are
+                // as it left them.
+                let _ = log::fall_behind(folder);
             }
             (Step::Close(_), Err(error)) => {
                 let text = format!("Deleted, but closing its terminal can't be noted: {error:#}");
@@ -286,6 +428,8 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
                     warning: Some(text),
                 });
             }
+            // Whoever closes or opens a terminal does it too.
+            (Step::Settle, Err(_)) => {}
             (_, Err(error)) => return Err(error),
         }
     }
@@ -321,6 +465,7 @@ impl Step<'_> {
             Self::Log(entry) => log::append(folder, &serde_json::to_string(entry)?, log::FULL)?,
             Self::Close([]) => {}
             Self::Close(terminals) => note_terminals(folder, terminals)?,
+            Self::Settle => settle_locked(folder, &Project::read(folder)?).map(drop)?,
             Self::Forget => files::remove(&pending_file(folder))?,
         }
         Ok(State::Before)
@@ -354,9 +499,8 @@ fn entry(
     files: Vec<FileChange>,
 ) -> Entry {
     let node = after.get(&change.node).or(before.get(&change.node));
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
     Entry {
-        at: since.unwrap_or_default().as_secs(),
+        at: now(),
         by: actor.clone(),
         did: change.verb,
         node: change.node.clone(),
@@ -368,6 +512,12 @@ fn entry(
             .map(|Effect::Close(terminal)| terminal.clone())
             .collect(),
     }
+}
+
+/// In seconds since 1970.
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.unwrap_or_default().as_secs()
 }
 
 /// `texts` is what the change was decided on. A file that's different by now counts as edited.
@@ -394,23 +544,12 @@ fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<Fi
         Write::Remove(id) => {
             let removed = node_file(id, None)?;
             Ok(vec![
-                into_trash(folder, id, removed.before.clone())?,
+                FileChange::to(folder, Place::Trash(id.clone()), removed.before.clone())?,
                 removed,
             ])
         }
     });
     Ok(changes.collect::<Result<Vec<_>>>()?.concat())
-}
-
-fn into_trash(folder: &Path, id: &str, text: Option<String>) -> Result<FileChange> {
-    let path = Place::Trash(id.into());
-    let file = path.find(folder)?;
-    let before = read_bytes(&file)?.map(String::from_utf8).transpose();
-    Ok(FileChange {
-        path,
-        before: before.with_context(|| file.display().to_string())?,
-        after: text,
-    })
 }
 
 /// The project as those files make it. Reads their texts, so that a mistake is found before it's saved.
@@ -436,7 +575,11 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
 mod tests {
     use super::*;
     use crate::{Kind, NewNode, Program, Settings, Source, project::tests::sample};
-    use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
+    use std::{
+        collections::BTreeMap,
+        fs::{self, Permissions},
+        os::unix::fs::{PermissionsExt, symlink},
+    };
 
     fn new(title: &str, from: Option<&str>) -> Command {
         Command::Create(NewNode {
@@ -646,6 +789,31 @@ mod tests {
         }
     }
 
+    /// Also a terminal that isn't closed yet is the node's again.
+    #[test]
+    fn an_interrupted_undo_is_finished_by_whoever_comes_next() {
+        for stop in 0.. {
+            let folder = sample(&[("a", "b needs"), ("b", "c needs"), ("c", "")]);
+            let folder = folder.path();
+            give_terminal(folder, "b");
+            let deleted = change(folder, delete("b"), &Actor::User, &resting(folder));
+            let offer = deleted.unwrap().unwrap().loaded.undo.unwrap();
+            let plan = plan_undo(folder, &offer, &Actor::User).unwrap().unwrap();
+            write_down(folder, &plan.entry).unwrap();
+            if stop > steps(&plan.entry).count() {
+                break;
+            }
+            for step in steps(&plan.entry).take(stop) {
+                step.take(folder).unwrap();
+            }
+            let loaded = load(folder).unwrap();
+            assert_eq!(loaded.project.nodes, plan.after.nodes, "stopped after {stop}");
+            assert_eq!((loaded.undo, loaded.local.closing), (None, vec![]));
+            assert_eq!(log(folder).last(), Some(&plan.entry));
+            assert!(!pending_file(folder).exists() && !trash_file(folder, "b").exists());
+        }
+    }
+
     #[test]
     fn an_edit_made_since_the_interruption_survives() {
         let folder = sample(&[("a", ""), ("b", "")]);
@@ -763,6 +931,55 @@ mod tests {
             assert!(warning.starts_with("This worked, but it isn't in the change log"));
         }
         assert_eq!(load(folder).unwrap().project.nodes.len(), 3);
+    }
+
+    #[test]
+    fn a_change_that_is_not_in_the_log_ends_the_offer_to_undo_the_one_before() {
+        let folder = sample(&[("a", ""), ("b", ""), ("c", "")]);
+        let folder = folder.path();
+        let offer = by_user(folder, delete("a")).unwrap().loaded.undo.unwrap();
+        let path = folder.join(".teia/.local/log.jsonl");
+        let allow = |mode| fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+        allow(0o444);
+        let done = by_user(folder, delete("b")).unwrap();
+        assert!(done.warning.is_some());
+        allow(0o644);
+        assert_eq!((done.loaded.undo, load(folder).unwrap().undo), (None, None));
+        let late = undo(folder, &offer, &Actor::User).unwrap().unwrap_err();
+        assert_eq!(late, Refusal::Late);
+
+        // The next change is in the log, so that one can be undone.
+        let offer = by_user(folder, delete("c")).unwrap().loaded.undo.unwrap();
+        undo(folder, &offer, &Actor::User).unwrap().unwrap();
+        assert_eq!(load(folder).unwrap().project.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_program_started_for_a_node_that_was_deleted_meanwhile_is_to_be_closed() {
+        let folder = sample(&[("a", ""), ("b", "")]);
+        let folder = folder.path();
+        let start = |id: &str| {
+            let running = Running {
+                terminal: Some(terminal(id)),
+                ..Default::default()
+            };
+            note_started(folder, id, running, |local| local.rex = "one".into()).unwrap()
+        };
+        assert!(start("a"));
+        assert_eq!(load(folder).unwrap().local.closing, []);
+
+        let offer = by_user(folder, delete("b")).unwrap().loaded.undo.unwrap();
+        assert!(!start("b"));
+        let local = load(folder).unwrap().local;
+        assert_eq!((&local.rex[..], &local.closing), ("one", &vec![terminal("b")]));
+        // Undo still gives it to the node, if it's quicker.
+        undo(folder, &offer, &Actor::User).unwrap().unwrap();
+        let local = load(folder).unwrap().local;
+        assert!(local.closing.is_empty());
+        assert_eq!(local.nodes["b"].terminal, Some(terminal("b")));
+
+        fs::write(folder.join(".teia/nodes/b.md"), "?").unwrap();
+        assert!(start("b"), "nobody knows");
     }
 
     #[test]

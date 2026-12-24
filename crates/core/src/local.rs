@@ -110,6 +110,23 @@ impl Local {
         left.cloned().collect()
     }
 
+    /// Takes a terminal from its node, which is returned. A node that comes back from now on starts anew,
+    /// instead of getting a terminal that's about to close.
+    pub fn release(&mut self, terminal: &Terminal) -> Option<String> {
+        let mut nodes = self.nodes.iter_mut();
+        nodes.find_map(|(id, running)| {
+            let taken = running.terminal.take_if(|own| own == terminal);
+            taken.map(|_| id.clone())
+        })
+    }
+
+    /// The opposite, for a terminal that couldn't be closed. The node may have got another one since.
+    pub fn give_back(&mut self, node: &str, terminal: &Terminal) {
+        if let Some(running) = self.nodes.get_mut(node) {
+            running.terminal.get_or_insert_with(|| terminal.clone());
+        }
+    }
+
     /// Forgets a terminal that's gone. The node's conversation is kept.
     pub fn closed(&mut self, terminal: &Terminal) {
         self.closing.retain(|closing| closing != terminal);

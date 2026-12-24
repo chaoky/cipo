@@ -7,11 +7,14 @@ import {
     EdgeKind,
     Keyboard,
     Kind,
+    NodeAction,
     NodeInfo,
     Status,
     Teia,
     TextBlock,
+    Toast,
     TreeRow,
+    Verb,
 } from "types.slint";
 import { Bar } from "bar.slint";
 import { Focus } from "focus.slint";
@@ -19,7 +22,7 @@ import { Map } from "map.slint";
 import { Menu } from "menu.slint";
 import { Problems } from "problems.slint";
 import { Sidebar } from "sidebar.slint";
-import { Toast, ToastButton } from "toast.slint";
+import { ToastButton, ToastView } from "toast.slint";
 
 export {
     BlockKind,
@@ -28,14 +31,17 @@ export {
     EdgeKind,
     Keyboard,
     Kind,
+    NodeAction,
     NodeInfo,
     Status,
     Teia,
     TextBlock,
     Theme,
+    Toast,
     TreeRow,
+    Verb,
 }
-enum Open { nothing, new-node, edge-kinds, problems }
+enum Open { nothing, new-node, edge-kinds, actions, problems }
 
 export component AppWindow inherits Window {
     in property <string> name: "teia";
@@ -68,21 +74,25 @@ export component AppWindow inherits Window {
 
     private property <length> sidebar-width: 264px;
     private property <Open> menu: Open.nothing;
-    // The node whose edge will lead to the new one.
-    private property <string> menu-from;
+    // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
+    private property <string> menu-node;
     private property <length> menu-x;
     private property <length> menu-y;
+    // Who had the keyboard before the menu.
+    private property <Keyboard> before-menu;
 
     function open(menu: Open, x: length, y: length) {
         root.menu-x = x;
         root.menu-y = y;
         root.menu = menu;
+        root.before-menu = Teia.keyboard;
         shortcuts.focus();
     }
 
     function close-menu() {
         root.menu = Open.nothing;
         shortcuts.focus();
+        Teia.give-keyboard(root.before-menu);
     }
 
     private property <bool> solved: Teia.problem == "";
@@ -92,17 +102,22 @@ export component AppWindow inherits Window {
         }
     }
 
-    // The shortcuts only work while something here has the keyboard. When what has it goes away, nothing does.
-    private property <bool> lost: (Teia.keyboard == Keyboard.name && !Teia.naming) || (Teia.keyboard == Keyboard.content && !Teia.focus) || (Teia.keyboard == Keyboard.toast && Teia.conflict.text == "");
+    // Its items are about the selected node.
+    private property <bool> other-node: !Teia.has-selection || Teia.selected.id != root.menu-node;
+    changed other-node => {
+        if (root.other-node && root.menu == Open.actions) {
+            root.close-menu();
+        }
+    }
+
+    // The shortcuts only work while something here has the keyboard.
+    private property <bool> lost: Teia.keyboard-lost;
     changed lost => {
-        if (!root.lost) {
-            return;
-        }
-        if (Teia.keyboard == Keyboard.toast) {
-            Teia.give-keyboard(Teia.before-toast);
-        }
-        if (root.lost || Teia.keyboard == Keyboard.other) {
-            shortcuts.focus();
+        if (root.lost) {
+            Teia.pass-keyboard-on();
+            if (Teia.keyboard == Keyboard.other) {
+                shortcuts.focus();
+            }
         }
     }
 
@@ -134,6 +149,13 @@ export component AppWindow inherits Window {
                 Teia.rename(Teia.selected.id, "");
                 return accept;
             }
+            // A field and a terminal keep it for themselves.
+            if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && root.menu == Open.nothing) {
+                if (!event.repeat) {
+                    Teia.undo();
+                }
+                return accept;
+            }
             return reject;
         }
         focus-gained(reason) => {
@@ -144,7 +166,7 @@ export component AppWindow inherits Window {
             if Teia.sidebar: Sidebar {
                 width: root.sidebar-width;
                 add(from, x, y) => {
-                    root.menu-from = from;
+                    root.menu-node = from;
                     root.open(Open.new-node, x, y);
                 }
                 choose-kind(x, y) => {
@@ -158,7 +180,11 @@ export component AppWindow inherits Window {
                 bar := Bar {
                     narrow: root.width - (Teia.sidebar ? root.sidebar-width : 0px) < 480px;
                     show-problems => {
-                        root.menu = Open.problems;
+                        root.open(Open.problems, 0, 0);
+                    }
+                    show-actions(x, y) => {
+                        root.menu-node = Teia.selected.id;
+                        root.open(Open.actions, x, y);
                     }
                 }
 
@@ -169,29 +195,47 @@ export component AppWindow inherits Window {
                         visible: !Teia.focus;
                     }
 
+                    // It makes room for a question, but not for what soon goes away: programs in a terminal
+                    // draw everything anew for each size.
                     if Teia.focus: Focus {
                         y: 0;
-                        height: parent.height - (toast.visible ? toast.height + 12px : 0px);
+                        height: parent.height - (toast.choice ? toast.height + 12px : 0px);
                     }
 
-                    toast := Toast {
-                        visible: Teia.conflict.text != "";
+                    // What the user has to choose about comes before what's only news.
+                    toast := ToastView {
+                        property <bool> choice: Teia.conflict.text != "";
+                        visible: self.text != "";
                         x: 12px;
                         y: parent.height - self.height - 12px;
                         width: min(self.preferred-width, parent.width - 24px);
-                        text: Teia.conflict.text;
+                        text: self.choice ? Teia.conflict.text : Teia.toast.text;
 
-                        ToastButton {
+                        if toast.choice: ToastButton {
                             label: Teia.conflict.keep;
-                            clicked => {
+                            about: Teia.conflict.node + Teia.conflict.text;
+                            holds: Keyboard.choice;
+                            chosen => {
                                 Teia.keep-mine(Teia.conflict.node);
                             }
                         }
 
-                        ToastButton {
+                        if toast.choice: ToastButton {
                             label: Teia.conflict.drop;
-                            clicked => {
+                            about: Teia.conflict.node + Teia.conflict.text;
+                            holds: Keyboard.choice;
+                            chosen => {
                                 Teia.use-theirs(Teia.conflict.node);
+                            }
+                        }
+
+                        if !toast.choice && Teia.toast.can-undo: ToastButton {
+                            label: "Undo";
+                            more: "Ctrl+Z";
+                            about: Teia.toast.node + Teia.toast.text;
+                            holds: Keyboard.undo;
+                            chosen => {
+                                Teia.undo();
                             }
                         }
                     }
@@ -219,7 +263,31 @@ export component AppWindow inherits Window {
             }
             chosen(index) => {
                 root.close-menu();
-                Teia.create(self.kinds[index].kind, root.menu-from);
+                Teia.create(self.kinds[index].kind, root.menu-node);
+            }
+        }
+
+        if root.menu == Open.actions: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Teia.actions.length;
+            icons: false;
+            label(index) => {
+                return Teia.actions[index].label;
+            }
+            refused(index) => {
+                return Teia.actions[index].refused;
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let verb = Teia.actions[index].verb;
+                let is-same = !root.other-node;
+                root.close-menu();
+                if (is-same) {
+                    Teia.act(verb, root.menu-node);
+                }
             }
         }
 

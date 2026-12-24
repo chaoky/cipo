@@ -16,7 +16,7 @@ use std::{
     rc::{Rc, Weak},
     time::Duration,
 };
-use teia_core::{Actor, Command, Done, Project, store};
+use teia_core::{Actor, Command, Done, Local, Refusal, store};
 use term::Event;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -29,6 +29,9 @@ const SAVE_AFTER: Duration = Duration::from_secs(2);
 
 /// When to try again after a save has failed.
 const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
+
+/// How long a toast stays.
+const HIDE_AFTER: Duration = Duration::from_secs(8);
 
 thread_local! {
     /// Other threads can only reach the app through the event loop, which passes nothing along.
@@ -56,15 +59,17 @@ pub struct App {
     ask: UnboundedSender<Ask>,
     /// Runs while there's typed text to save.
     save: Timer,
+    /// Runs while there's a toast that goes by itself.
+    hide: Timer,
 }
 
 impl App {
     /// Builds the window without showing it.
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        let model = Model::new(Project::load(&config.project)?);
+        let model = Model::new(store::load(&config.project)?);
         let window = Window::new(&model.project.name())?;
         let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
-            post(|app| app.send(Message::News(news)));
+            post(|app| app.hear(news));
         });
         let pane = Pane::new(window.ui.as_weak(), ask.clone(), |event| {
             post(|app| app.terminal_event(event));
@@ -76,6 +81,7 @@ impl App {
             pane,
             ask,
             save: Timer::default(),
+            hide: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -95,6 +101,16 @@ impl App {
         self.take(message);
     }
 
+    /// What Rex tells often goes with a change to `.local/`, which isn't watched.
+    fn hear(&self, news: News) {
+        if let News::Doing(_) = news
+            && let Ok(local) = Local::load(&self.config.project)
+        {
+            self.send(Message::Local(local));
+        }
+        self.send(Message::News(news));
+    }
+
     fn take(&self, message: Message) {
         let effects = update(&mut self.model.borrow_mut(), message);
         self.show();
@@ -107,6 +123,15 @@ impl App {
             Effect::Apply(command) => {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
+            }
+            Effect::Undo(change) => {
+                let undone = self.finish(store::undo(&self.config.project, &change, &Actor::User));
+                self.send(Message::Applied(undone));
+            }
+            Effect::HideNoticeSoon => {
+                self.hide.start(TimerMode::SingleShot, HIDE_AFTER, || {
+                    with_current(|app| app.send(Message::HideNotice));
+                });
             }
             Effect::Save(save) => {
                 let saved = self.apply(match &save {
@@ -167,18 +192,17 @@ impl App {
     }
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {
-        let applied = self.try_apply(command);
-        if let Err(Failed::Refused(_)) = applied {
+        let programs = self.model.borrow().known_programs();
+        let project = &self.config.project;
+        self.finish(store::change(project, command, &Actor::User, &programs))
+    }
+
+    fn finish(&self, done: Result<Result<Done, Refusal>>) -> Result<Done, Failed> {
+        if let Ok(Err(_)) = done {
             // The rules saw newer files than the user does.
             self.reload();
         }
-        applied
-    }
-
-    fn try_apply(&self, command: Command) -> Result<Done, Failed> {
-        let programs = self.model.borrow().known_programs();
-        store::change(&self.config.project, command, &Actor::User, &programs)
-            .map_err(|error| Failed::Broken(format!("{error:#}")))?
+        done.map_err(|error| Failed::Broken(format!("{error:#}")))?
             .map_err(Failed::Refused)
     }
 

@@ -62,10 +62,22 @@ pub enum Verb {
     Create,
     Edit,
     Delete,
+    /// Of the latest change, whatever node it was about.
+    Undo,
 }
 
 impl Verb {
+    /// What can be done to a node.
     const ALL: [Self; 3] = [Self::Create, Self::Edit, Self::Delete];
+
+    /// Undo goes back one step only. Making or editing something is undone by deleting it or editing it
+    /// again.
+    pub fn can_be_undone(self) -> bool {
+        match self {
+            Self::Delete => true,
+            Self::Create | Self::Edit | Self::Undo => false,
+        }
+    }
 }
 
 /// What Rex last said about a node's program.
@@ -113,6 +125,18 @@ pub enum Refusal {
     Changed {
         title: String,
     },
+    /// Another change has been made since the one they want to undo.
+    Late,
+    /// An agent asks to undo somebody else's change.
+    NotYours,
+    /// Somebody has edited it since the change they want to undo.
+    Moved {
+        title: String,
+    },
+    /// It would come back with an edge to a node that isn't there.
+    LeadsNowhere {
+        title: String,
+    },
     /// The request makes no sense, for this reason.
     Wrong(String),
 }
@@ -135,6 +159,18 @@ impl fmt::Display for Refusal {
             Self::Changed { title } => write!(
                 f,
                 "\"{title}\" has changed since you opened it. Nothing was saved over it."
+            ),
+            Self::Late => {
+                f.write_str("Something else has changed since, so this can't be undone.")
+            }
+            Self::NotYours => f.write_str("The last change wasn't yours, so you can't undo it."),
+            Self::Moved { title } => write!(
+                f,
+                "\"{title}\" has changed since, so this can't be undone."
+            ),
+            Self::LeadsNowhere { title } => write!(
+                f,
+                "\"{title}\" leads to a node that's gone, so this can't be undone."
             ),
             Self::Wrong(reason) => f.write_str(reason),
         }
@@ -186,7 +222,7 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
 fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
     match verb {
         // Also while its program works, and an agent may edit its own node.
-        Verb::Create | Verb::Edit => None,
+        Verb::Create | Verb::Edit | Verb::Undo => None,
         Verb::Delete => own(node, actor).or_else(|| busy(now, node)),
     }
 }
@@ -469,6 +505,7 @@ mod tests {
                     ..nothing_new(node)
                 }),
                 Verb::Delete => delete("a"),
+                Verb::Undo => unreachable!("it isn't about a node"),
             };
             assert_eq!(apply(&now, command, actor).err(), refused);
         }

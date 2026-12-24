@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Keyboard, Teia } from "types.slint";
 import { IconButton, KindIcon, NameField, Press } from "parts.slint";
 import { Meter } from "meter.slint";
 
@@ -7,6 +7,8 @@ import { Meter } from "meter.slint";
 export component Bar inherits Rectangle {
     in property <bool> narrow;
     callback show-problems();
+    // Asks for the menu of the selected node, below this place in the window.
+    callback show-actions(x: length, y: length);
     private property <bool> naming: Teia.naming && (Teia.naming-row == "" || !Teia.sidebar);
 
     height: root.narrow ? 100px : 56px;
@@ -29,8 +31,11 @@ export component Bar inherits Rectangle {
         if Teia.has-selection || root.naming: title := Press {
             label: Teia.selected.title;
             more: "Double-click or press F2 to rename";
-            horizontal-stretch: 1;
+            part: Keyboard.title;
+            horizontal-stretch: root.naming ? 1 : 0;
             min-width: 0;
+            preferred-width: root.naming ? 280px : words.preferred-width;
+            max-width: root.naming ? 100000px : words.preferred-width;
             border-radius: 8px;
             double-clicked => {
                 self.activated();
@@ -50,7 +55,8 @@ export component Bar inherits Rectangle {
                 }
             }
 
-            if !root.naming: Text {
+            words := Text {
+                visible: !root.naming;
                 width: 100%;
                 height: 100%;
                 text: Teia.selected.title;
@@ -62,14 +68,35 @@ export component Bar inherits Rectangle {
             }
         }
 
-        if !Teia.has-selection && !root.naming: Rectangle {
+        if Teia.has-selection: actions := Press {
+            label: "Actions";
+            part: Keyboard.actions;
+            width: 36px;
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.show-actions(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+            }
+
+            Text {
+                y: 0;
+                height: parent.height - 6px;
+                text: "…";
+                vertical-alignment: center;
+                font-size: 22px;
+                color: Theme.accent;
+            }
+        }
+
+        if !root.naming: Rectangle {
             horizontal-stretch: 1;
         }
 
         if Teia.problem != "": Press {
             label: "Problem";
+            part: Keyboard.problem;
             more: Teia.problems;
-            min-width: 0;
+            min-width: min(96px, problem.preferred-width + 20px);
             preferred-width: self.max-width;
             max-width: min(420px, problem.preferred-width + 20px);
             border-radius: 20px;
@@ -106,6 +133,7 @@ export component Bar inherits Rectangle {
             property <string> words: Teia.needing + (Teia.needing == 1 ? " needs you" : " need you");
             label: self.words;
             more: "Go to the next one";
+            part: Keyboard.needing;
             width: count.preferred-width + 28px;
             border-radius: 20px;
             border-width: 1.5px;

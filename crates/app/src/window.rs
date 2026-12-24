@@ -8,9 +8,9 @@ use crate::{
     view::{Focus, Map, Name, Shown},
 };
 use anyhow::Result;
-use slint::{Color, Global, Model, ModelRc, SharedString, VecModel};
+use slint::{Color, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
-use teia_core::{Kind, layout};
+use teia_core::{Kind, Verb, layout};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
 /// Here, a key took about 30 ms.
@@ -23,6 +23,7 @@ pub struct Window {
     loose: Rc<VecModel<ui::TreeRow>>,
     cards: Rc<VecModel<ui::Card>>,
     text: Rc<VecModel<ui::TextBlock>>,
+    actions: Rc<VecModel<ui::NodeAction>>,
 }
 
 impl Window {
@@ -34,6 +35,7 @@ impl Window {
             loose: Rc::default(),
             cards: Rc::default(),
             text: Rc::default(),
+            actions: Rc::default(),
         };
         window.ui.set_name(format!("{project} - teia").into());
         Theme::get(&window.ui).set_mono(term::installed_font("monospace").into());
@@ -45,7 +47,32 @@ impl Window {
         teia.set_loose(ModelRc::from(window.loose.clone()));
         teia.set_cards(ModelRc::from(window.cards.clone()));
         teia.set_text(ModelRc::from(window.text.clone()));
+        teia.set_actions(ModelRc::from(window.actions.clone()));
+        window.tell_what_is_there();
         Ok(window)
+    }
+
+    /// Whether an element that had the keyboard is still there. Slint asks again when the models change.
+    fn tell_what_is_there(&self) {
+        let teia = self.teia();
+        let (rows, loose) = (self.rows.clone(), self.loose.clone());
+        teia.on_has_row(move |key| {
+            [&rows, &loose]
+                .iter()
+                .any(|rows| tracked(rows).any(|row| row.key == key))
+        });
+        let cards = self.cards.clone();
+        teia.on_has_card(move |id| tracked(&cards).any(|card| card.node.id == id));
+        let text = self.text.clone();
+        teia.on_has_task(move |line| {
+            // Blocks change in place, so their number says too little.
+            text.model_tracker().track_row_count_changes();
+            let mut blocks = (0..text.row_count()).filter_map(|row| text.row_data_tracked(row));
+            blocks.any(|block| {
+                let is_task = matches!(block.kind, ui::BlockKind::Task | ui::BlockKind::Done);
+                is_task && line == block.line.to_string()
+            })
+        });
     }
 
     fn teia(&self) -> Teia<'_> {
@@ -58,6 +85,9 @@ impl Window {
         teia.set_followed(shown.followed);
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
+        let rows = self.rows.iter().chain(self.loose.iter());
+        let selected = rows.into_iter().find(|row| row.selected);
+        teia.set_selected_row(selected.map(|row| row.key).unwrap_or_default());
         self.show_name(shown.naming);
         self.show_map(shown.map);
         teia.set_needing(shown.needing as i32);
@@ -68,7 +98,9 @@ impl Window {
         teia.set_has_selection(shown.selected.is_some());
         teia.set_selected(shown.selected.unwrap_or_default());
 
+        replace(&self.actions, shown.actions, |a, b| a.verb == b.verb);
         teia.set_conflict(shown.conflict.unwrap_or_default());
+        teia.set_toast(shown.toast.unwrap_or_default());
         self.show_focus(shown.focus);
     }
 
@@ -159,6 +191,14 @@ impl Window {
         teia.on_deselect(alone(|| Message::Deselect));
         teia.on_switch_view(alone(|| Message::SwitchView));
         teia.on_next_needing(alone(|| Message::NextNeeding));
+        teia.on_undo(alone(|| Message::Undo));
+        teia.on_act({
+            let send = send.clone();
+            move |action, node| {
+                let (verb, node) = (verb(action), node.into());
+                send(Message::Do { verb, node });
+            }
+        });
         teia.on_name_typed(with_text(Message::NameTyped));
         teia.on_name_done(alone(|| Message::NameDone));
         teia.on_name_cancelled(alone(|| Message::NameCancelled));
@@ -226,6 +266,18 @@ fn kind(kind: ui::Kind) -> Kind {
         ui::Kind::Note => Kind::Note,
         ui::Kind::Terminal => Kind::Terminal,
     }
+}
+
+fn verb(verb: ui::Verb) -> Verb {
+    match verb {
+        ui::Verb::Delete => Verb::Delete,
+    }
+}
+
+/// Every value, for something that has to be worked out again when their number changes.
+fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
+    model.model_tracker().track_row_count_changes();
+    model.iter()
 }
 
 fn rgb(color: Color) -> rex::Rgb {

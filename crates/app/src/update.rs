@@ -1,14 +1,14 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, Model, Unopened},
+    model::{Closing, Model, Notice, Unopened},
     programs::News,
     text,
     typing::{Leave, Naming, Save, TextProblem},
 };
 use teia_core::{
-    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, NewNode, Node, Project,
-    Refusal, Source, Terminal, Verb, layout,
+    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode, Node, Project,
+    Refusal, Source, Terminal, Undoable, Verb, layout,
 };
 use std::fmt;
 
@@ -27,6 +27,15 @@ pub enum Message {
         /// The node whose edge leads to it, of the kind that's followed. A node can do without.
         from: Option<String>,
     },
+    /// Does something with a node, from its menu.
+    Do {
+        verb: Verb,
+        node: String,
+    },
+    /// Takes back the latest change, whoever made it.
+    Undo,
+    /// The toast has been there for long enough.
+    HideNotice,
     /// Goes to the node that a link in a text names.
     GoTo(String),
     /// Shows another kind of edge in the tree and on the map.
@@ -60,6 +69,8 @@ pub enum Message {
     Closing,
     /// The project's files were read again.
     Loaded(Result<Loaded, String>),
+    /// What only this computer knows was read again.
+    Local(Local),
     /// What became of a command.
     Applied(Result<Done, Failed>),
     /// What became of something that was typed.
@@ -92,6 +103,10 @@ pub enum Failed {
 #[derive(Debug)]
 pub enum Effect {
     Apply(Command),
+    /// Take back this change, if it's still the latest.
+    Undo(Undoable),
+    /// Hide the toast in a moment, counted from now.
+    HideNoticeSoon,
     /// Save what was typed. The answer is `Message::Saved`.
     Save(Save),
     /// Save the texts in a moment, unless that's planned already.
@@ -136,6 +151,9 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
             });
             return vec![Effect::Apply(Command::Create(new_node(kind, from)))];
         }
+        Message::Do { verb, node } => return act(verb, node),
+        Message::Undo => return model.undo.clone().map(Effect::Undo).into_iter().collect(),
+        Message::HideNotice => model.notice = None,
         Message::GoTo(link) => {
             if let Some(id) = link.strip_prefix("node:") {
                 return select(model, id);
@@ -174,11 +192,13 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Loaded(Ok(loaded)) => {
             // Left by a program that deleted a node and was stopped before it could close them.
             let left = loaded.local.to_close(&loaded.project);
-            use_project(model, loaded.project);
+            let news = use_loaded(model, loaded);
             let again = model.typing.is_waiting().then_some(Effect::SaveSoon);
-            return left.into_iter().map(Effect::Close).chain(again).collect();
+            let left = left.into_iter().map(Effect::Close);
+            return left.chain(again).chain(news).collect();
         }
         Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
+        Message::Local(local) => model.local = local,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Applied(Err(Failed::Refused(refusal))) => {
             model.problems.refused = Some(refusal.to_string());
@@ -203,6 +223,7 @@ impl Message {
             | Self::SwitchView
             | Self::NextNeeding
             | Self::Create { .. }
+            | Self::Do { .. }
             | Self::GoTo(_)
             | Self::Follow(_)
             | Self::Rename { .. }
@@ -216,10 +237,14 @@ impl Message {
             | Self::TextTyped(_)
             | Self::TextDone
             | Self::StopTyping
+            // Saving first would be a later change, and end the offer.
+            | Self::Undo
+            | Self::HideNotice
             | Self::Save
             | Self::KeepMine(_)
             | Self::UseTheirs(_)
             | Self::Loaded(_)
+            | Self::Local(_)
             | Self::Applied(_)
             | Self::Saved(..)
             | Self::News(_)
@@ -231,25 +256,71 @@ impl Message {
     fn is_next_step(&self) -> bool {
         let answers = matches!(
             self,
-            Self::NameTyped(_) | Self::TextTyped(_) | Self::KeepMine(_) | Self::UseTheirs(_)
+            Self::NameTyped(_)
+                | Self::TextTyped(_)
+                | Self::KeepMine(_)
+                | Self::UseTheirs(_)
+                | Self::Undo
         );
         answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
 }
 
+/// What a menu does with a node.
+fn act(verb: Verb, node: String) -> Vec<Effect> {
+    match verb {
+        // It can be undone, so nobody is asked. Its text was saved just now, so its version isn't what
+        // the user saw.
+        Verb::Delete => vec![Effect::Apply(Command::Delete { node, seen: None })],
+        Verb::Create | Verb::Edit | Verb::Undo => vec![],
+    }
+}
+
 fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
-    use_project(model, done.loaded.project);
-    model.problems.refused = done.warning;
-    let outside = done.effects.into_iter();
+    let Done { verb, node, .. } = &done;
+    let (verb, node) = (*verb, node.clone());
+    let source = source_of(model, &done.before, &node);
+    let outside = done.effects.iter().cloned();
     let mut effects: Vec<_> = outside
         .map(|Outside::Close(terminal)| Effect::Close(terminal))
         .collect();
-    if done.verb == Verb::Create {
-        effects.extend(select(model, &done.node));
-        let row = first_row(model, &done.node);
-        start_naming(model, &done.node, row, true);
+    if verb == Verb::Delete {
+        // A name that couldn't be saved goes with its node.
+        model.typing.naming.take_if(|naming| naming.node == node);
+    }
+    effects.extend(use_done(model, done));
+    match verb {
+        Verb::Create => {
+            effects.extend(select(model, &node));
+            let row = first_row(model, &node);
+            start_naming(model, &node, row, true);
+        }
+        Verb::Delete => effects.extend(show_on_map(model, source.as_deref())),
+        Verb::Undo => {
+            effects.extend(stop_typing(model));
+            effects.extend(show_on_map(model, Some(&node)));
+            let node = model.project.get(&node);
+            model.notice = node.map(|node| Notice::BroughtBack(node.title.clone()));
+            effects.push(Effect::HideNoticeSoon);
+        }
+        Verb::Edit => {}
     }
     effects
+}
+
+/// The node that the tree has this one under.
+fn source_of(model: &Model, project: &Project, id: &str) -> Option<String> {
+    let graph = Graph::new(project, &model.followed);
+    let way = graph.way_to(id, &model.collapsed);
+    let way = way.or_else(|| graph.way_to(id, &Collapsed::new()))?;
+    let source = way.iter().rev().nth(1)?;
+    Some(source.id.clone())
+}
+
+/// Not in Focus, because that would start its program.
+fn show_on_map(model: &mut Model, id: Option<&str>) -> Vec<Effect> {
+    deselect(model);
+    id.map_or(vec![], |id| select(model, id))
 }
 
 /// A node can have several rows, and only one gets the field.
@@ -368,19 +439,18 @@ fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Eff
     match (save, result) {
         (Save::Edit(edit), Ok(done)) => {
             model.typing.saved(&edit);
-            use_saved(model, done);
-            vec![]
+            use_done(model, done)
         }
         (Save::New { lost, .. }, Ok(done)) => {
             model.typing.drafts.remove(&lost);
             let was_open = model.typing.editing.take_if(|open| open.node == lost);
             let id = done.node.clone();
-            use_saved(model, done);
+            let mut effects = use_done(model, done);
             if model.typing.editing.is_some() {
                 // The user is writing in another note.
-                return vec![];
+                return effects;
             }
-            let effects = select(model, &id);
+            effects.extend(select(model, &id));
             if was_open.is_some() {
                 model.focus = true;
                 edit_text(model, None);
@@ -408,9 +478,10 @@ fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Eff
     }
 }
 
-fn use_saved(model: &mut Model, done: Done) {
-    use_project(model, done.loaded.project);
+fn use_done(model: &mut Model, done: Done) -> Vec<Effect> {
+    let effects = use_loaded(model, done.loaded);
     model.problems.refused = done.warning;
+    effects
 }
 
 /// Whether the node isn't as it was for this edit.
@@ -488,6 +559,25 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
     }
 }
 
+fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
+    use_project(model, loaded.project);
+    model.local = loaded.local;
+    offer(model, loaded.undo).into_iter().collect()
+}
+
+/// Tells about a change that can be undone, once. The offer ends with the next change.
+fn offer(model: &mut Model, undo: Option<Undoable>) -> Option<Effect> {
+    if undo == model.undo {
+        return None;
+    }
+    let ended = matches!(model.notice, Some(Notice::Offer(_)));
+    model.undo = undo.clone();
+    if undo.is_some() || ended {
+        model.notice = undo.clone().map(Notice::Offer);
+    }
+    undo.map(|_| Effect::HideNoticeSoon)
+}
+
 fn use_project(model: &mut Model, mut project: Project) {
     let problems = &mut model.problems;
     problems.settings = project.settings_problem.clone();
@@ -546,16 +636,19 @@ pub mod tests {
     use super::*;
     use crate::programs::{Doing, Seen};
     use std::path::Path;
-    use teia_core::{Local, Program, Running};
+    use teia_core::{Actor, Program, Running};
 
     pub fn sample() -> Model {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
-        Model::new(Project::load(&folder).unwrap())
+        Model::new(loaded(Project::load(&folder).unwrap()))
     }
 
     fn loaded(project: Project) -> Loaded {
-        let local = Local::default();
-        Loaded { project, local }
+        Loaded {
+            project,
+            local: Local::default(),
+            undo: None,
+        }
     }
 
     fn done(verb: Verb, node: &str, project: Project) -> Message {
@@ -576,7 +669,7 @@ pub mod tests {
         update(model, says(asks));
     }
 
-    fn terminal_of(node: &str) -> Terminal {
+    pub fn terminal_of(node: &str) -> Terminal {
         ("s".to_owned(), format!("of {node}")).into()
     }
 
@@ -743,9 +836,129 @@ pub mod tests {
             warning: Some("no log".into()),
         };
         let effects = update(&mut model, Message::Applied(Ok(deleted)));
-        assert!(matches!(&effects[..], [Effect::Close(t)] if *t == terminal));
-        assert!(model.selected.is_none() && !model.focus);
+        assert!(matches!(&effects[..], [Effect::Close(t), Effect::Reveal] if *t == terminal));
+        assert!(model.selected.as_deref() != Some("dev") && !model.focus);
         assert_eq!(model.problems.all(&[]), ["no log"]);
+    }
+
+    /// What the window hears once a node is gone.
+    fn without(model: &Model, id: &str, by: Actor) -> Loaded {
+        let title = model.project.get(id).unwrap().title.clone();
+        let mut project = model.project.clone();
+        project.nodes.retain(|node| node.id != id);
+        for node in &mut project.nodes {
+            node.edges.retain(|edge| edge.to != id);
+        }
+        let offer = Undoable {
+            at: 1,
+            by,
+            did: Verb::Delete,
+            node: id.into(),
+            title,
+        };
+        Loaded {
+            undo: Some(offer),
+            ..loaded(project)
+        }
+    }
+
+    fn made(model: &Model, verb: Verb, node: &str, loaded: Loaded) -> Message {
+        Message::Applied(Ok(Done {
+            loaded,
+            verb,
+            node: node.into(),
+            effects: vec![],
+            before: model.project.clone(),
+            warning: None,
+        }))
+    }
+
+    fn delete(model: &mut Model, id: &str) -> Vec<Effect> {
+        let loaded = without(model, id, Actor::User);
+        let deleted = made(model, Verb::Delete, id, loaded);
+        update(model, deleted)
+    }
+
+    #[test]
+    fn deleting_goes_to_what_led_there_on_the_map() {
+        let mut model = sample();
+        update(&mut model, Message::Open("card".into()));
+        let message = Message::Do {
+            verb: Verb::Delete,
+            node: "card".into(),
+        };
+        assert!(message.ends_typing());
+        let asked = update(&mut model, message);
+        let [Effect::Apply(Command::Delete { node, seen: None })] = &asked[..] else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(node, "card");
+        delete(&mut model, "card");
+        assert_eq!(model.selected.as_deref(), Some("pay"));
+        assert!(!model.focus);
+
+        update(&mut model, Message::Select("root".into()));
+        delete(&mut model, "root");
+        assert_eq!(model.selected, None, "nothing led to it");
+    }
+
+    #[test]
+    fn a_change_that_can_be_undone_is_told_once() {
+        let mut model = sample();
+        let news = without(&model, "card", Actor::Agent("pay".into()));
+        let offer = news.undo.clone().unwrap();
+        assert!(update(&mut model, Message::Undo).is_empty());
+        let mut started = Model::new(news.clone());
+        assert_eq!(started.notice, None, "it's no news when the window opens");
+        let undo = update(&mut started, Message::Undo);
+        assert!(matches!(&undo[..], [Effect::Undo(change)] if *change == offer));
+
+        let effects = update(&mut model, Message::Loaded(Ok(news.clone())));
+        assert!(matches!(effects[..], [Effect::HideNoticeSoon]));
+        assert_eq!(model.notice, Some(Notice::Offer(offer)));
+        update(&mut model, Message::HideNotice);
+        assert!(update(&mut model, Message::Loaded(Ok(news.clone()))).is_empty());
+        assert_eq!(model.notice, None);
+        assert_eq!(update(&mut model, Message::Undo).len(), 1, "with the keyboard");
+
+        // The next change ends it.
+        update(&mut model, Message::Loaded(Ok(loaded(news.project))));
+        assert!(update(&mut model, Message::Undo).is_empty());
+    }
+
+    #[test]
+    fn a_later_change_takes_the_offer_away() {
+        let mut model = sample();
+        delete(&mut model, "card");
+        assert!(model.notice.is_some());
+        let project = model.project.clone();
+        update(&mut model, Message::Loaded(Ok(loaded(project))));
+        assert_eq!(model.notice, None);
+    }
+
+    #[test]
+    fn a_node_that_comes_back_is_selected_and_what_was_typed_is_saved_after_that() {
+        let mut model = sample();
+        let before = model.project.clone();
+        delete(&mut model, "card");
+        write(&mut model, "paynote", "Mine");
+        assert!(!Message::Undo.ends_typing(), "saving would end the offer");
+        let undone = made(&model, Verb::Undo, "card", loaded(before));
+        let effects = update(&mut model, undone);
+        assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
+        assert_eq!(model.selected.as_deref(), Some("card"));
+        assert!(!model.focus && model.typing.editing.is_none());
+        let title = "Card provider setup".into();
+        assert_eq!(model.notice, Some(Notice::BroughtBack(title)));
+    }
+
+    #[test]
+    fn a_name_that_could_not_be_saved_goes_with_its_node() {
+        let mut model = sample();
+        name(&mut model, "card", "Mine");
+        delete(&mut model, "card");
+        assert!(model.typing.naming.is_none());
+        assert!(model.problems.all(&[]).is_empty());
     }
 
     #[test]
@@ -762,7 +975,7 @@ pub mod tests {
             ..Default::default()
         };
         let project = model.project.clone();
-        let effects = update(&mut model, Message::Loaded(Ok(Loaded { project, local })));
+        let effects = update(&mut model, Message::Loaded(Ok(Loaded { local, ..loaded(project) })));
         assert!(matches!(&effects[..], [Effect::Close(t)] if *t == gone));
     }
 

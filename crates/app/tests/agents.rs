@@ -8,7 +8,7 @@ use mcp_client::Readiness;
 use rex::testing::Server;
 use slint::ComponentHandle;
 use std::{fs, time::Duration};
-use teia_core::{Local, Program, Programs};
+use teia_core::{Actor, Command, Local, Program, Programs, store};
 
 /// Reports a status as Claude Code does, and stays.
 fn agent_that_says(status: &str) -> Option<Vec<String>> {
@@ -109,6 +109,13 @@ fn the_window_follows_an_agent_it_did_not_start() {
     assert!(before.nodes["works"].terminal.is_some());
     let ends = before.nodes["ends"].terminal.clone().unwrap();
     let close = || runtime.block_on(close_terminal(&config, &ends));
+    close().unwrap();
+    let kept = says("ends", Program::Resting);
+    assert_eq!(program("ends"), kept, "its node is there");
+    let (node, seen) = ("ends".into(), None);
+    let delete = Command::Delete { node, seen };
+    let deleted = store::change(folder.path(), delete, &Actor::User, &kept);
+    deleted.unwrap().unwrap();
     close().unwrap();
     close().expect("one that's gone counts as closed");
     assert_eq!(program("ends"), Programs::new());

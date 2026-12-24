@@ -83,7 +83,8 @@ fn an_agent_can_look_around_and_leave_a_note() {
             "delete_node",
             "edit_node",
             "read_node",
-            "search_nodes"
+            "search_nodes",
+            "undo"
         ]
     );
 
@@ -107,15 +108,18 @@ fn an_agent_can_look_around_and_leave_a_note() {
     assert_eq!(edge.kind, "branches");
     let deleted = call(6, "delete_node", json!({"id": edge.to}));
     assert_ne!(deleted["isError"], true, "{deleted}");
-    let project = teia_core::Project::load(folder.path()).unwrap();
-    assert!(project.get("root").unwrap().edges.is_empty());
+    let load = || teia_core::Project::load(folder.path()).unwrap();
+    assert!(load().get("root").unwrap().edges.is_empty());
+    let undone = call(7, "undo", json!({}));
+    assert_ne!(undone["isError"], true, "{undone}");
+    assert_eq!(load().get("root").unwrap().edges, std::slice::from_ref(edge));
     let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
     let log: Vec<Value> = log
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     let did: Vec<_> = log.iter().map(|entry| &entry["did"]).collect();
-    assert_eq!(did, ["create", "delete"]);
+    assert_eq!(did, ["create", "delete", "undo"]);
     assert!(
         log.iter()
             .all(|entry| entry["by"] == json!({ "agent": "root" }))
