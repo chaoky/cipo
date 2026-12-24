@@ -182,6 +182,9 @@ impl App {
                     with_current(|app| app.send(Message::Settled));
                 });
             }
+            Effect::ShowMatch(node) => self.window.show_match(&node),
+            Effect::GoBack => self.window.go_back(),
+            Effect::StayAt(node) => self.window.stay_at(node.as_deref()),
             Effect::FocusField(field) => self.window.focus_field(field),
             Effect::FocusKind(row) => self.window.focus_kind(&row),
             Effect::ShowRow(row) => self.window.show_row(&row),

@@ -2,12 +2,13 @@ import { Theme } from "theme.slint";
 
 export enum Kind { agent, note, terminal }
 
-// Who has the keyboard: a name, a tree row, a card, a button beside the tree or on the map, what's open in
+// Who has the keyboard: a name, the search, a tree row, a card, a button beside the tree or on the map, what's open in
 // Focus or a task's box in it, a part of the bar, a button in the toast, a row in the table of edges or its last
 // one, which adds an edge, or something else that's always there.
 export enum Keyboard {
     other,
     name,
+    search,
     row,
     sidebar,
     card,
@@ -23,6 +24,10 @@ export enum Keyboard {
     edge,
     link,
 }
+
+// What a search does with the tree and the map: bring a match into view, go back to where they were before, or
+// stay where they are, with the selected node in view.
+export enum SearchStep { show, go-back, stay }
 
 export enum Status { none, resting, idle, working, needs-you }
 
@@ -75,6 +80,8 @@ export struct TreeRow {
     selected: bool,
     // Where a new edge leads.
     born: bool,
+    // The user searches for something else.
+    dim: bool,
 }
 
 // An edge of the selected node.
@@ -115,6 +122,8 @@ export struct Card {
     inside: int,
     collapsed: bool,
     selected: bool,
+    // The user searches for something else.
+    dim: bool,
 }
 
 export enum BlockKind { heading, paragraph, bullet, task, done, code }
@@ -166,6 +175,19 @@ export global Teia {
     in property <[TreeRow]> rows;
     // Nodes without an edge of that kind.
     in property <[TreeRow]> loose;
+
+    // What's typed in the search field.
+    in-out property <string> search;
+    in property <bool> no-matches;
+    // What the tree does next, each time that the number goes up. The row is counted through both lists, and
+    // it's -1 for none.
+    in property <SearchStep> search-step;
+    in property <int> search-row: -1;
+    in property <int> search-turn;
+    callback search-typed(text: string);
+    // Goes to the next node that matches, or to the one before.
+    callback next-match(back: bool);
+    callback clear-search();
 
     in property <[Card]> cards;
     in property <length> card-width;
@@ -313,7 +335,20 @@ export global Teia {
     }
     // Whether what opens in Focus leaves the keyboard where it is.
     public pure function other-comes-first() -> bool {
-        return (root.naming && !root.naming-stuck && root.keyboard == Keyboard.name) || (root.table && root.is-in-table());
+        return root.keyboard == Keyboard.search || (root.naming && !root.naming-stuck && root.keyboard == Keyboard.name) || (root.table && root.is-in-table());
+    }
+
+    // The field selects its text, so that typing replaces it.
+    public function enter-search() {
+        root.sidebar = true;
+        root.keyboard-key = "all";
+        root.give-keyboard(Keyboard.search);
+        root.end-typing();
+    }
+    // To what the user looks at.
+    public function leave-search() {
+        root.keyboard-key = root.selected.id;
+        root.give-keyboard(root.focus ? Keyboard.content : root.has-selected-card ? Keyboard.card : Keyboard.other);
     }
 
     // Who had it before the table of edges.
@@ -346,7 +381,7 @@ export global Teia {
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo)) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo)) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
     }
 
     function leave-table() {
@@ -373,6 +408,14 @@ export global Teia {
         // The user may still be typing, so not to another field, nor to anything that Enter does something with.
         if (root.keyboard == Keyboard.name && root.is-gone(Keyboard.name)) {
             root.give-keyboard(Keyboard.other);
+        }
+        if (root.keyboard == Keyboard.search && root.is-gone(Keyboard.search)) {
+            if (root.sidebar) {
+                root.keyboard-key = "";
+                root.give-keyboard(Keyboard.search);
+            } else {
+                root.leave-search();
+            }
         }
         if (root.is-in-table() && root.is-gone(root.keyboard)) {
             if (root.table) {

@@ -104,6 +104,8 @@ impl Window {
             .min_by_key(|row| row.repeated);
         teia.set_selected_row(selected.map(|row| row.key).unwrap_or_default());
         self.show_born();
+        teia.set_search(shown.search.into());
+        teia.set_no_matches(shown.no_matches);
         let renamed = shown.renamed.map(|kind| (kind.from.into(), kind.to.into()));
         let (from, to) = renamed.unwrap_or_default();
         teia.set_renamed_from(from);
@@ -211,6 +213,40 @@ impl Window {
         let teia = self.teia();
         teia.set_keyboard_key(key);
         teia.invoke_give_keyboard(to);
+    }
+
+    /// The keyboard stays in the search field.
+    pub fn show_match(&self, node: &str) {
+        self.step(ui::SearchStep::Show, Some(node));
+    }
+
+    /// To where the tree and the map were before the search.
+    pub fn go_back(&self) {
+        self.step(ui::SearchStep::GoBack, None);
+    }
+
+    pub fn stay_at(&self, node: Option<&str>) {
+        self.step(ui::SearchStep::Stay, node);
+    }
+
+    fn step(&self, step: ui::SearchStep, node: Option<&str>) {
+        let teia = self.teia();
+        let card = self
+            .cards
+            .iter()
+            .find(|card| Some(&card.node.id[..]) == node);
+        self.ui
+            .invoke_search_step(step, card.is_some(), card.unwrap_or_default());
+        teia.set_search_step(step);
+        teia.set_search_row(node.and_then(|node| self.main_row(node)).unwrap_or(-1));
+        teia.set_search_turn(teia.get_search_turn() + 1);
+    }
+
+    /// The place of the row that has what's inside this node, counted through the whole tree.
+    fn main_row(&self, node: &str) -> Option<i32> {
+        let mut rows = self.rows.iter().chain(self.loose.iter());
+        let at = rows.position(|row| row.node.id == node && !row.repeated)?;
+        Some(at as i32)
     }
 
     /// The keyboard goes there too, as after a click on that row.
@@ -325,6 +361,12 @@ impl Window {
         teia.on_deselect(alone(|| Message::Deselect));
         teia.on_switch_view(alone(|| Message::SwitchView));
         teia.on_next_needing(alone(|| Message::NextNeeding));
+        teia.on_search_typed(with_text(Message::Search));
+        teia.on_clear_search(alone(|| Message::ClearSearch));
+        teia.on_next_match({
+            let send = send.clone();
+            move |back| send(Message::NextMatch { back })
+        });
         teia.on_undo(alone(|| Message::Undo));
         on_table(&teia, send.clone());
         teia.on_act({

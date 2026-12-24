@@ -36,6 +36,7 @@ Write for the reader: the flow of data should be clear at a glance.
 - `Teia.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.
+- `search.rs` is the search in the sidebar. `Query` in `core` says what matches, for Claude's `search_nodes` too.
 - `table.rs` is the table of edges. Its rows go by the edge they show, never by their place, because Claude
   and git move them.
 - `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its

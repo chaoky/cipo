@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
 use teia_core::{
     Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, Link, NewEdge, NewNode, Node,
-    Other, Pattern, Programs, Project, Refusal, Source, Terminal, Version, Way, store,
+    Other, Pattern, Programs, Project, Query, Refusal, SearchText, Source, Terminal, Version, Way,
+    store,
 };
 
 pub struct Tools {
@@ -187,11 +188,11 @@ impl Tools {
     #[tool(annotations(read_only_hint = true))]
     fn search_nodes(&self, Parameters(search): Parameters<Search>) -> Result<String, String> {
         let project = self.load()?;
-        let query = search.query.to_lowercase();
+        let query = Query::new(&search.query);
         let found: Vec<_> = project
             .nodes
             .iter()
-            .filter(|node| has_words(node, &query))
+            .filter(|node| query.matches(&SearchText::of(node)))
             .map(brief)
             .collect();
         Ok(json!({ "nodes": found }).to_string())
@@ -596,11 +597,6 @@ fn why_not_started(node: &Node, error: anyhow::Error) -> String {
         (true, false) => explain(error),
         (false, _) => format!("\"{title}\" didn't start: {error:#}"),
     }
-}
-
-fn has_words(node: &Node, query: &str) -> bool {
-    let text = format!("{}\n{}", node.title, node.body).to_lowercase();
-    query.split_whitespace().all(|word| text.contains(word))
 }
 
 /// What the creator of an agent needs to talk to it.

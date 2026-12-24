@@ -3,6 +3,7 @@
 use crate::{
     model::{Closing, LostName, Model, Notice, RenamedKind, Unopened},
     programs::News,
+    search,
     table::{self, Field, TableMessage},
     text,
     typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
@@ -23,6 +24,13 @@ pub enum Message {
     SwitchView,
     /// Goes to the next node that needs the user.
     NextNeeding,
+    /// Looks for this text in every node.
+    Search(String),
+    /// Goes to the next node with that text, or to the one before.
+    NextMatch {
+        back: bool,
+    },
+    ClearSearch,
     Create {
         kind: Kind,
         /// The node whose edge leads to it, of the kind that's followed. A node can do without.
@@ -130,6 +138,12 @@ pub enum Effect {
     Sleep(String),
     /// Bring the selected node into view.
     Reveal,
+    /// Bring the node with this ID into view in the tree and on the map, for a search.
+    ShowMatch(String),
+    /// The search is over, and the tree and the map go back to where they were.
+    GoBack,
+    /// It's over, but they stay where they are, with this node in view.
+    StayAt(Option<String>),
     /// Bring the tree row with this key into view.
     ShowRow(String),
     /// Give the keyboard to a field for a new edge.
@@ -176,22 +190,31 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             open(model);
             return effects;
         }
-        Message::Toggle(id) => toggle(&mut model.collapsed, id),
+        Message::Toggle(id) => {
+            toggle(&mut model.collapsed, id.clone());
+            search::toggled(model, &id);
+        }
         Message::SwitchView => {
             model.focus = !model.focus && model.selected.is_some();
             open(model);
         }
         Message::NextNeeding => {
-            if let Some(id) = next_needing(model) {
+            if let Some(id) = search::next(model, false, |node| model.needs_you(node)) {
                 return select(model, &id);
             }
         }
+        Message::Search(text) => return search::typed(model, text),
+        Message::NextMatch { back } => return search::next_match(model, back),
+        Message::ClearSearch => return search::clear(model),
         Message::Create { kind, from } => {
             let from = from.map(|node| Source {
                 node,
                 kind: model.followed.clone(),
             });
-            return vec![Effect::Apply(Command::Create(new_node(kind, from)))];
+            // The new node wouldn't match, and be dim while the user types its name.
+            let mut effects = search::clear(model);
+            effects.push(Effect::Apply(Command::Create(new_node(kind, from))));
+            return effects;
         }
         Message::Do { verb, node } => return act(model, verb, node),
         Message::Undo => return model.undo.clone().map(Effect::Undo).into_iter().collect(),
@@ -208,6 +231,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             model.followed = kind;
             model.born = None;
             table::reset(model);
+            search::follow(model);
             show_selected(model);
         }
         Message::Rename { node, row } => return rename(model, &node, row),
@@ -274,6 +298,7 @@ impl Message {
             | Self::Toggle(_)
             | Self::SwitchView
             | Self::NextNeeding
+            | Self::NextMatch { .. }
             | Self::Create { .. }
             | Self::Do { .. }
             | Self::GoTo(_)
@@ -295,6 +320,9 @@ impl Message {
             | Self::Undo
             | Self::HideNotice
             | Self::Settled
+            // Its field ends typing as soon as it has the keyboard.
+            | Self::Search(_)
+            | Self::ClearSearch
             | Self::Save
             | Self::KeepMine(_)
             | Self::UseTheirs(_)
@@ -312,7 +340,14 @@ impl Message {
     pub fn needs_transcripts(&self) -> bool {
         matches!(
             self,
-            Self::Select(_) | Self::Open(_) | Self::SwitchView | Self::Do { .. }
+            Self::Select(_)
+                | Self::Open(_)
+                | Self::GoTo(_)
+                | Self::GoToMain(_)
+                | Self::NextNeeding
+                | Self::NextMatch { .. }
+                | Self::SwitchView
+                | Self::Do { .. }
         )
     }
 
@@ -411,7 +446,10 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
             model.notice = undone.map(Notice::Undone);
             effects.push(Effect::HideNoticeSoon);
         }
-        Verb::AddEdge => effects.extend(table::added(model, &before)),
+        Verb::AddEdge => {
+            search::added(model, &before);
+            effects.extend(table::added(model, &before));
+        }
         Verb::RemoveEdge | Verb::EditKind => {}
         // The last four aren't the window's commands.
         Verb::Edit | Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated => {}
@@ -700,7 +738,10 @@ impl fmt::Display for Failed {
 }
 
 /// Selects a node, or nothing when there is none with this ID.
-fn select(model: &mut Model, id: &str) -> Vec<Effect> {
+pub fn select(model: &mut Model, id: &str) -> Vec<Effect> {
+    if let Some(search) = &mut model.search {
+        search.go();
+    }
     let Some(node) = model.project.get(id) else {
         deselect(model);
         return vec![];
@@ -717,7 +758,7 @@ fn select(model: &mut Model, id: &str) -> Vec<Effect> {
 }
 
 /// Opens what hides the selected node, if nothing else leads to it.
-fn show_selected(model: &mut Model) {
+pub fn show_selected(model: &mut Model) {
     let Some(id) = &model.selected else { return };
     let graph = Graph::new(&model.project, &model.followed);
     if graph.way_to(id, &model.collapsed).is_none() {
@@ -737,17 +778,6 @@ fn toggle(collapsed: &mut Collapsed, id: String) {
     if !collapsed.remove(&id) {
         collapsed.insert(id);
     }
-}
-
-/// In the order of the tree, from the selected node on and round again.
-fn next_needing(model: &Model) -> Option<String> {
-    let nodes = model.graph().in_order();
-    let selected = nodes.iter().position(|node| model.is_selected(node));
-    let start = selected.map_or(0, |at| at + 1);
-    let mut round = nodes.iter().cycle().skip(start).take(nodes.len());
-    round
-        .find(|node| model.needs_you(node))
-        .map(|node| node.id.clone())
 }
 
 fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
@@ -815,6 +845,7 @@ fn use_project(model: &mut Model, mut project: Project) {
     }
     table::follow(model, &before);
     close_missing(model);
+    search::reload(model);
     if let Some(kind) = table::keep_name(model) {
         let reason = format!("The new name of \"{kind}\" isn't saved: its edge was removed.");
         model.problems.refused = Some(reason);
@@ -879,7 +910,7 @@ pub mod tests {
         Model::new(loaded(Project::load(&folder).unwrap()))
     }
 
-    fn loaded(project: Project) -> Loaded {
+    pub fn loaded(project: Project) -> Loaded {
         Loaded {
             project,
             local: Local::default(),
@@ -982,6 +1013,22 @@ pub mod tests {
         assert_eq!(with(rejected), 0, "it would only cost something again");
         update(&mut model, Message::Transcripts([].into()));
         assert_eq!(owed(&model), 0);
+    }
+
+    #[test]
+    fn going_to_a_node_looks_up_its_conversation() {
+        let id = || "mail".to_owned();
+        for message in [
+            Message::Select(id()),
+            Message::GoTo(id()),
+            Message::GoToMain(id()),
+            Message::NextNeeding,
+            Message::NextMatch { back: false },
+            Message::NextMatch { back: true },
+        ] {
+            assert!(message.needs_transcripts());
+        }
+        assert!(!Message::Search(id()).needs_transcripts(), "with every key");
     }
 
     #[test]

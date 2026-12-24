@@ -90,6 +90,8 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 25. **Ctrl+K while in a terminal** opens search, as `idea.md` says. **You may notice**: it takes "delete to end of line"
     away from the shell and Claude Code.
 26. **Should searching `acao` find `ação`?** Done: not yet. It's a small change if you want it.
+26a. **A second Escape after searching** goes to the selected card, where Enter opens it. The design said the map's shortcuts;
+     they work there too.
 27. **Save a sleeping agent's terminal output?** Done: no, as `idea.md` says; its conversation is kept anyway.
 28. **May Claude read a terminal's output?** Done: yes, through `read_node`, only when asked for and at most 500 lines.
 29. **Save the output of busy terminals that aren't on screen?** Done: every 5 minutes, and when a command ends.
@@ -141,3 +143,4 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 - Unsent text in an agent's prompt is recognised from how Claude Code 2.1.355 draws its screen. If a later version looks different,
   Sleep may close an agent without warning about unsent text.
 - A summary refused because someone changed its text meanwhile was paid for, and is still tried again at the next opening.
+- A line on the map can pass behind a card and look as if it starts there. Left as it is.

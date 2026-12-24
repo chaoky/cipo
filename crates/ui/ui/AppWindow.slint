@@ -15,6 +15,7 @@ import {
     NodeInfo,
     Offer,
     Pattern,
+    SearchStep,
     Status,
     Teia,
     TextBlock,
@@ -47,6 +48,7 @@ export {
     NodeInfo,
     Offer,
     Pattern,
+    SearchStep,
     Status,
     Teia,
     TextBlock,
@@ -71,6 +73,11 @@ export component AppWindow inherits Window {
 
     public function reveal(card: Card) {
         map.reveal(card);
+    }
+
+    // The card of the match or of the selected node, if it has one.
+    public function search-step(step: SearchStep, has-card: bool, card: Card) {
+        map.search-step(step, has-card, card);
     }
 
     // Brings a row of the table of edges into view.
@@ -120,6 +127,37 @@ export component AppWindow inherits Window {
             Teia.close-table();
         } else {
             Teia.enter-table();
+        }
+    }
+
+    function enter-search() {
+        if (root.menu != Open.nothing) {
+            root.close-menu();
+        }
+        Teia.enter-search();
+    }
+
+    // Nobody would know why the map is dim.
+    private property <bool> tree: Teia.sidebar;
+    changed tree => {
+        if (!root.tree && Teia.search != "") {
+            Teia.clear-search();
+        }
+    }
+
+    // What the user has just opened gets the keyboard from the search.
+    private property <string> opened: Teia.focus ? Teia.selected.id : "";
+    changed opened => {
+        if (root.opened != "" && Teia.keyboard == Keyboard.search) {
+            Teia.give-keyboard(Keyboard.content);
+        }
+    }
+
+    // Nothing else takes it back.
+    private property <int> keyboard-turn: Teia.keyboard-turn;
+    changed keyboard-turn => {
+        if (Teia.keyboard == Keyboard.other) {
+            shortcuts.focus();
         }
     }
 
@@ -175,6 +213,12 @@ export component AppWindow inherits Window {
             if (event.modifiers.control && event.modifiers.shift && event.text.to-lowercase() == "e") {
                 if (!event.repeat) {
                     root.switch-table();
+                }
+                return accept;
+            }
+            if (event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && event.text.to-lowercase() == "k") {
+                if (!event.repeat) {
+                    root.enter-search();
                 }
                 return accept;
             }

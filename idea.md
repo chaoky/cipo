@@ -213,7 +213,11 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 ### Sidebar
 
-- **Search** covers titles, notes and summaries. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
+- **Search** covers titles, notes and summaries. Every word has to be there, in any case and any order; accents count. Claude's `search_nodes` follows the same rules. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, Shift+Enter to the one before, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
+  - Typing brings the match that Enter goes to into view, and selects nothing. Enter selects it on the map, also from Focus, because opening each one would start its program. Ctrl+Shift+Space opens it.
+  - Clearing puts everything back: what was collapsed, and the places of the tree and the map, unless the user has moved them. Once something was selected, that stays in view instead. A second Escape leaves the field.
+  - All rows of a matching node stay bright, but Enter visits it once, at the row that lists what's inside it. The selected node never dims.
+  - The New node menu and hiding the sidebar end the search. A note made in the edges table keeps it on, and isn't dim until the text changes.
 - **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked.
 - **The archive toggle** swaps the tree for the archived nodes.
 - **Pinned nodes** lead the tree for every kind, newest first. The pin is at the right of the row and shows on hover, so any node can be pinned. A top-level node moves up with everything inside it. One inside another also keeps its place, so nothing looks incomplete. Pins only affect the order of rows.
@@ -272,7 +276,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 - **Hover tips instead of subtitles.** Cards, rows and the bar show the icon and name, and the icon's colour shows the status. The tip adds the status and the next step or latest output. Tips also open on keyboard focus. Only `Needs you` and the count on a collapsed node stay visible as text; in a row, they give way to its buttons on hover or when selected.
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
-- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
+- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, also from a terminal, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
 
 ## Storage
 
@@ -345,7 +349,7 @@ Automatic sleep could lose unsent text or background tasks. Both can be detected
 
 ### Left out of the minimal version
 
-- Archive and Fork in the `…` menu, dragging, archive, search and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
+- Archive and Fork in the `…` menu, dragging, archive, searching the archive, and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
 - Name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
 
 ### Still to test

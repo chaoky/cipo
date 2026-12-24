@@ -3,6 +3,7 @@
 use crate::{
     model::{Model, Notice, RenamedKind},
     programs::Doing,
+    search::{self, Search},
     table::{self, Field, Pick},
     text,
     typing::{DraftState, Named},
@@ -25,6 +26,9 @@ pub struct Shown {
     /// The kinds of edge to choose from, and the one that's followed.
     pub kinds: Vec<EdgeKind>,
     pub followed: EdgeKind,
+    /// What's typed in the search field.
+    pub search: String,
+    pub no_matches: bool,
     pub rows: Vec<TreeRow>,
     /// Nodes without an edge of that kind.
     pub loose: Vec<TreeRow>,
@@ -126,6 +130,7 @@ pub enum Focus {
 pub fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
     let graph = model.graph();
+    let search = model.search.as_ref();
     let unsaved = model.typing.problems(&model.project);
     let problems = model.problems.all(&unsaved);
     let inside = Inside::new(model, &graph);
@@ -140,6 +145,8 @@ pub fn view(model: &Model) -> Shown {
     Shown {
         kinds,
         followed: followed.unwrap_or_default(),
+        search: search.map(|search| search.text.clone()).unwrap_or_default(),
+        no_matches: search.is_some_and(Search::finds_nothing),
         naming: name(model, &rows, &loose),
         rows: rows
             .iter()
@@ -520,6 +527,8 @@ fn tree_row(model: &Model, inside: &Inside, rows: &[Row], row: &Row) -> TreeRow 
     } else {
         node
     };
+    let born = model.born.as_ref();
+    let born = born.is_some_and(|born| is_row_of(born, &row.key));
     TreeRow {
         key: row.key.as_str().into(),
         node,
@@ -537,10 +546,8 @@ fn tree_row(model: &Model, inside: &Inside, rows: &[Row], row: &Row) -> TreeRow 
         repeated: row.repeated,
         collapsed: model.collapsed.contains(&row.node.id),
         selected: model.is_selected(row.node),
-        born: model
-            .born
-            .as_ref()
-            .is_some_and(|born| is_row_of(born, &row.key)),
+        born,
+        dim: !born && search::is_dim(model, row.node),
     }
 }
 
@@ -607,6 +614,7 @@ fn card(model: &Model, inside: &Inside, node: &Node, place: &layout::Card) -> Ca
         inside: inside.of(node).count() as i32,
         collapsed: model.collapsed.contains(&node.id),
         selected: model.is_selected(node),
+        dim: search::is_dim(model, node),
     }
 }
 

@@ -1,5 +1,13 @@
 import { Theme } from "theme.slint";
-import { Card, EdgeRow, Keyboard, MapLine, Pattern, Teia } from "types.slint";
+import {
+    Card,
+    EdgeRow,
+    Keyboard,
+    MapLine,
+    Pattern,
+    SearchStep,
+    Teia,
+} from "types.slint";
 import { Press } from "parts.slint";
 import { CardView } from "card.slint";
 import { PatternLine } from "lines.slint";
@@ -89,9 +97,11 @@ component ZoomButton inherits Press {
 
 export component Map inherits Rectangle {
     private property <float> zoom: 1;
-    // Where the map's corner is in the view.
-    private property <length> pan-x;
-    private property <length> pan-y;
+    // Where the map's corner is in the view, and where it's going to be once it has moved there.
+    private property <length> pan-x: root.to-x;
+    private property <length> pan-y: root.to-y;
+    private property <length> to-x;
+    private property <length> to-y;
     // Set while the view moves by itself, so that dragging stays immediate.
     private property <bool> gliding;
 
@@ -104,8 +114,8 @@ export component Map inherits Rectangle {
     function centre(x: length, y: length) {
         root.touched = true;
         root.gliding = true;
-        root.pan-x = root.width / 2 - x * root.zoom;
-        root.pan-y = root.height / 2 - y * root.zoom;
+        root.to-x = root.width / 2 - x * root.zoom;
+        root.to-y = root.height / 2 - y * root.zoom;
     }
 
     // Moves the map only if the card isn't fully in view.
@@ -115,12 +125,64 @@ export component Map inherits Rectangle {
         }
     }
 
+    // Where the map was before a search moved it. Once the user moves it, it stays.
+    private property <bool> has-before;
+    private property <bool> before-touched;
+    private property <float> before-zoom;
+    private property <length> before-x;
+    private property <length> before-y;
+
+    public function search-step(step: SearchStep, has-card: bool, card: Card) {
+        if (step == SearchStep.show && !root.has-before) {
+            root.has-before = true;
+            root.before-touched = root.touched;
+            root.before-zoom = root.zoom;
+            root.before-x = root.to-x;
+            root.before-y = root.to-y;
+        }
+        if (step == SearchStep.go-back && root.has-before) {
+            root.go-back();
+        }
+        if (step != SearchStep.show) {
+            root.has-before = false;
+        }
+        if (has-card) {
+            root.reveal(card);
+        }
+    }
+
+    function go-back() {
+        if (root.before-touched) {
+            root.gliding = true;
+            root.zoom = root.before-zoom;
+            root.to-x = root.before-x;
+            root.to-y = root.before-y;
+        } else {
+            root.touched = false;
+            root.fit();
+        }
+    }
+
+    function stop() {
+        let x = root.pan-x;
+        let y = root.pan-y;
+        root.gliding = false;
+        root.to-x = x;
+        root.to-y = y;
+    }
+
+    function by-hand() {
+        root.touched = true;
+        root.stop();
+        root.has-before = false;
+    }
+
     pure function sees-across(card: Card) -> bool {
-        return root.pan-x + card.x * root.zoom >= 0 && root.pan-x + (card.x + Teia.card-width) * root.zoom <= root.width;
+        return root.to-x + card.x * root.zoom >= 0 && root.to-x + (card.x + Teia.card-width) * root.zoom <= root.width;
     }
 
     pure function sees-down(card: Card) -> bool {
-        return root.pan-y + card.y * root.zoom >= 0 && root.pan-y + (card.y + Teia.card-height) * root.zoom <= root.height;
+        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Teia.card-height) * root.zoom <= root.height;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -142,6 +204,7 @@ export component Map inherits Rectangle {
     private property <string> followed: Teia.followed.name;
     changed followed => {
         root.touched = false;
+        root.has-before = false;
         root.refit();
     }
     function refit() {
@@ -155,17 +218,16 @@ export component Map inherits Rectangle {
         let across = root.width / max(1px, Teia.map-width);
         let down = root.height / max(1px, Teia.map-height);
         root.zoom = clamp(min(across, down), 0.25, 1);
-        root.pan-x = (root.width - Teia.map-width * root.zoom) / 2;
-        root.pan-y = (root.height - Teia.map-height * root.zoom) / 2;
+        root.to-x = (root.width - Teia.map-width * root.zoom) / 2;
+        root.to-y = (root.height - Teia.map-height * root.zoom) / 2;
     }
 
     // Zooms and keeps the place under (x, y) where it is.
     function zoom-to(target: float, x: length, y: length) {
-        root.touched = true;
-        root.gliding = false;
+        root.by-hand();
         let zoom = clamp(target, 0.25, 1.5);
-        root.pan-x = x - (x - root.pan-x) * (zoom / root.zoom);
-        root.pan-y = y - (y - root.pan-y) * (zoom / root.zoom);
+        root.to-x = x - (x - root.to-x) * (zoom / root.zoom);
+        root.to-y = y - (y - root.to-y) * (zoom / root.zoom);
         root.zoom = zoom;
     }
 
@@ -191,9 +253,9 @@ export component Map inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 Teia.end-typing();
-                root.gliding = false;
-                self.from-x = root.pan-x;
-                self.from-y = root.pan-y;
+                root.stop();
+                self.from-x = root.to-x;
+                self.from-y = root.to-y;
                 self.dragged = false;
             }
         }
@@ -203,9 +265,9 @@ export component Map inherits Rectangle {
             // A hand is never quite still while it clicks.
             self.dragged = self.dragged || abs(x / 1px) + abs(y / 1px) > 4;
             if (self.dragged) {
-                root.touched = true;
-                root.pan-x = self.from-x + x;
-                root.pan-y = self.from-y + y;
+                root.by-hand();
+                root.to-x = self.from-x + x;
+                root.to-y = self.from-y + y;
             }
         }
         clicked => {
@@ -217,10 +279,9 @@ export component Map inherits Rectangle {
             if (event.modifiers.control) {
                 root.zoom-to(root.zoom * (event.delta-y > 0 ? 1.12 : 1 / 1.12), self.mouse-x, self.mouse-y);
             } else {
-                root.touched = true;
-                root.gliding = false;
-                root.pan-x += event.delta-x;
-                root.pan-y += event.delta-y;
+                root.by-hand();
+                root.to-x += event.delta-x;
+                root.to-y += event.delta-y;
             }
             return accept;
         }
@@ -268,6 +329,7 @@ export component Map inherits Rectangle {
             text: "Fit all";
             clicked => {
                 root.touched = false;
+                root.has-before = false;
                 root.fit();
             }
         }

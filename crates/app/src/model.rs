@@ -1,5 +1,6 @@
 use crate::{
     programs::{Doing, Seen},
+    search::Search,
     table::Table,
     typing::Typing,
 };
@@ -31,6 +32,8 @@ pub struct Model {
     /// The kind of edge that the tree and the map follow.
     pub followed: String,
     pub collapsed: Collapsed,
+    /// Only while something is typed there.
+    pub search: Option<Search>,
     pub selected: Option<String>,
     /// Whether the selected node is open at full size, instead of the map.
     pub focus: bool,
@@ -138,6 +141,7 @@ impl Model {
             programs: BTreeMap::new(),
             transcripts: BTreeSet::new(),
             collapsed: Collapsed::new(),
+            search: None,
             selected: None,
             focus: false,
             opening: None,

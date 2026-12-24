@@ -3,6 +3,7 @@
 
 use crate::{
     model::{Model, RenamedKind},
+    search,
     typing::{NameProblem, Named, Naming},
     update::{Effect, leave_kind},
 };
@@ -480,8 +481,10 @@ pub fn added(model: &mut Model, before: &Project) -> Vec<Effect> {
     let way = graph
         .way_to(&new.from, &Default::default())
         .unwrap_or_default();
-    for node in way {
-        model.collapsed.remove(&node.id);
+    let way: Vec<_> = way.into_iter().map(|node| node.id.clone()).collect();
+    for id in way {
+        model.collapsed.remove(&id);
+        search::toggled(model, &id);
     }
     model.born = Some(new);
     vec![show, Effect::SettleSoon]

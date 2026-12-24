@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Keyboard, Status, Teia, TreeRow } from "types.slint";
-import { Icon, KindIcon, NameField, Press } from "parts.slint";
+import { Keyboard, SearchStep, Status, Teia, TreeRow } from "types.slint";
+import { Icon, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
@@ -10,6 +10,7 @@ component Row inherits Rectangle {
     private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered;
 
     height: 40px;
+    opacity: root.item.dim && !root.naming ? Theme.dim : 1;
     border-radius: 8px;
     background: root.item.selected ? Theme.pink : root.item.born ? Theme.ink-soft : root.hovered ? Theme.hover : transparent;
 
@@ -168,6 +169,145 @@ component Row inherits Rectangle {
     }
 }
 
+component SearchBox inherits Rectangle {
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1.5px;
+    border-color: input.has-focus ? Theme.yellow : Theme.outline;
+
+    function take-keyboard() {
+        if (Teia.keyboard != Keyboard.search || Teia.keyboard-key == "clear") {
+            return;
+        }
+        input.focus();
+        if (Teia.keyboard-key == "all") {
+            input.select-all();
+            Teia.keyboard-key = "";
+        }
+    }
+
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        root.take-keyboard();
+    }
+    init => {
+        root.take-keyboard();
+    }
+
+    function key(event: KeyEvent) -> EventResult {
+        if (event.text == Key.Return) {
+            Teia.next-match(event.modifiers.shift);
+            return accept;
+        }
+        if (event.text == Key.Escape) {
+            if (Teia.search != "") {
+                Teia.clear-search();
+            } else if (!event.repeat) {
+                Teia.leave-search();
+            }
+            return accept;
+        }
+        // There's no typing to undo here.
+        if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && Teia.search == "") {
+            if (!event.repeat) {
+                Teia.undo();
+            }
+            return accept;
+        }
+        return reject;
+    }
+
+    field := FocusScope {
+        width: parent.width - (Teia.search == "" ? 0px : 40px);
+        x: 0;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            return root.key(event);
+        }
+
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 18px;
+            height: 100%;
+            text <=> Teia.search;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.ink;
+            accessible-role: text-input;
+            accessible-label: "Search nodes";
+            accessible-description: "Titles, notes and summaries. Ctrl+K";
+            accessible-placeholder-text: "Search";
+            accessible-value: self.text;
+            accessible-action-set-value(text) => {
+                self.text = text;
+                Teia.search-typed(text);
+            }
+            accessible-action-default => {
+                Teia.enter-search();
+            }
+            edited => {
+                Teia.search-typed(self.text);
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    Teia.took-keyboard();
+                    Teia.keyboard-key = "";
+                    Teia.keyboard = Keyboard.search;
+                }
+            }
+        }
+
+        if input.text == "" && input.preedit-text == "": Text {
+            x: 14px;
+            height: 100%;
+            text: "Search";
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.resting;
+        }
+
+        // Once the field has the keyboard, a click places the cursor.
+        if !input.has-focus: TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                Teia.enter-search();
+            }
+
+            Tooltip {
+                Tip {
+                    name: "Search titles, notes and summaries";
+                    more: "Ctrl+K";
+                }
+            }
+        }
+    }
+
+    if Teia.search != "": Press {
+        x: parent.width - self.width - 4px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: self.hovered ? Theme.hover : transparent;
+        label: "Clear search";
+        more: "Escape";
+        part: Keyboard.search;
+        part-key: "clear";
+        clicked => {
+            Teia.clear-search();
+            Teia.enter-search();
+        }
+
+        Text {
+            text: "×";
+            font-size: 20px;
+            color: Theme.accent;
+        }
+    }
+}
+
 export component Sidebar inherits Rectangle {
     // Both ask for a menu below a place in the window. The new node gets an edge from `from`, unless
     // it's empty.
@@ -180,6 +320,20 @@ export component Sidebar inherits Rectangle {
         padding: 6px;
         padding-top: 8px;
         spacing: 2px;
+
+        SearchBox { }
+
+        if Teia.no-matches: Text {
+            height: 28px;
+            text: "No matches";
+            accessible-role: text;
+            accessible-label: self.text;
+            accessible-live-region: polite;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 13px;
+            color: Theme.resting;
+        }
 
         kind := Press {
             height: 40px;
@@ -256,13 +410,39 @@ export component Sidebar inherits Rectangle {
             changed turn => {
                 self.show(Teia.shown-row);
             }
+            // Where it was before a search moved it.
+            property <bool> has-before;
+            property <length> before;
+            property <int> search-turn: Teia.search-turn;
+            changed search-turn => {
+                if (Teia.search-step == SearchStep.show && !self.has-before) {
+                    self.has-before = true;
+                    self.before = self.content-y;
+                }
+                if (Teia.search-step == SearchStep.go-back && self.has-before) {
+                    self.content-y = self.before;
+                }
+                if (Teia.search-step != SearchStep.show) {
+                    self.has-before = false;
+                }
+                self.show(Teia.search-row);
+            }
+            property <string> followed: Teia.followed.name;
+            changed followed => {
+                self.has-before = false;
+            }
+            // Counted through both lists.
             function show(row: int) {
-                let top = row * 40px;
+                let top = row * 40px + (row >= Teia.rows.length ? 36px : 0px);
                 if (row >= 0 && top + self.content-y < 0) {
                     self.content-y = -top;
                 } else if (row >= 0 && top + 40px + self.content-y > self.height) {
                     self.content-y = self.height - top - 40px;
                 }
+            }
+            // Only by the user, who then stays there.
+            scrolled => {
+                self.has-before = false;
             }
             horizontal-scrollbar-policy: always-off;
 
