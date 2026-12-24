@@ -20,6 +20,9 @@ pub struct Running {
     pub terminal: Option<Terminal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_session: Option<String>,
+    /// When another agent last sent it a message, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messaged: Option<u64>,
 }
 
 /// Where a terminal is in Rex. Saved as a pair.

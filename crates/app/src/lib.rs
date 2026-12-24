@@ -23,7 +23,7 @@ use teia_core::Project;
 
 pub use app::App;
 pub use config::Config;
-pub use programs::{follow_session, start_agent, stop};
+pub use programs::{check_message, follow_session, start_agent, stop};
 pub use teia_ui as ui;
 pub use update::Message;
 

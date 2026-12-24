@@ -106,7 +106,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **An agent that can't start** shows its summary, with Resume greyed out and the reason.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory, with its saved output above.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
-- **Limit:** `max_running_agents`, 9 by default. At the limit, starting an agent isn't available to the user or Claude. Lowering it never stops a running agent.
+- **Limit:** `max_working_agents`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. An agent starts to work when it's given a message, so at the limit Claude can't send one to an agent that isn't working yet, and is told why. Agents can still be started, and the user can always type.
 - **Closing teia** stops nothing. Rex keeps agents and terminals running, and teia reconnects when it opens again.
 
 ### Ways to start an agent
@@ -178,6 +178,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. The file moves to `.local/trash/`, and the answer says what the node was. Until there's undo, that's how to get it back.
 - **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
+- **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
 - **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
 - `start_node` does what opening a node does. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
 - **Messages** go to agents only. They wait in the receiver's inbox, labelled with the sender, and a hook adds them to its next prompt. So a sleeping or idle agent gets them when it's next used. They appear only in the receiver's transcript, not on the map, tree or menus.
@@ -312,6 +313,7 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 ### Left out of the minimal version
 
 - Editing, renaming, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
+- A settings file. The limit is fixed at 9 for now.
 - Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node` and `delete_node`.
 
 ### Still to test

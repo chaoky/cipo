@@ -1,6 +1,6 @@
 //! How to start Claude Code for a node. Only builds the command; Rex runs it.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -15,6 +15,8 @@ pub const SOCKET: &str = "TEIA_REX_SOCKET";
 
 /// The subcommand of `teia` that takes in what Claude Code says as a conversation starts.
 pub const SESSION_COMMAND: &str = "session";
+/// The one that's asked before an agent sends a message.
+pub const MESSAGE_COMMAND: &str = "message";
 
 /// Everything needed to start an agent.
 pub struct Agent<'a> {
@@ -104,15 +106,21 @@ impl Agent<'_> {
     }
 }
 
-/// The files of a Claude Code plugin, by their place in its folder. Its hook runs `teia session` when
-/// a conversation starts. `/clear` starts one with another ID, for example.
+/// The files of a Claude Code plugin, by their place in its folder. Its hooks run `teia session` when a
+/// conversation starts, as `/clear` does with another ID, and `teia message` before a message is sent.
 ///
 /// A plugin, because the user's own `claude` may already be given a `--settings`.
 pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
-    let command = format!("{} {SESSION_COMMAND}", quoted(&teia.to_string_lossy()));
-    let hook = json!({ "type": "command", "command": command, "timeout": 10 });
-    let hooks = json!({ "hooks": { "SessionStart": [{ "hooks": [hook] }] } });
-    let about = json!({ "name": "teia", "description": "Tells teia which conversation is open" });
+    let teia = quoted(&teia.to_string_lossy());
+    let run = |command| {
+        let command = format!("{teia} {command}");
+        json!([{ "type": "command", "command": command, "timeout": 10 }])
+    };
+    let hooks = json!({ "hooks": {
+        "SessionStart": [{ "hooks": run(SESSION_COMMAND) }],
+        "PreToolUse": [{ "matcher": "SendMessage", "hooks": run(MESSAGE_COMMAND) }],
+    }});
+    let about = json!({ "name": "teia", "description": "Keeps teia's map up to date" });
     [
         (".claude-plugin/plugin.json", about.to_string()),
         ("hooks/hooks.json", hooks.to_string()),
@@ -126,8 +134,24 @@ fn quoted(text: &str) -> String {
 
 /// The conversation's ID, from what Claude Code tells a hook.
 pub fn session_of(hook_input: &str) -> Option<String> {
-    let input: serde_json::Value = serde_json::from_str(hook_input).ok()?;
+    let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(input["session_id"].as_str()?.to_owned())
+}
+
+/// The name that a message is about to go to, from the same.
+pub fn receiver_of(hook_input: &str) -> Option<String> {
+    let input: Value = serde_json::from_str(hook_input).ok()?;
+    Some(input["tool_input"]["to"].as_str()?.to_owned())
+}
+
+/// A hook's answer that stops a tool. Claude reads the reason.
+pub fn refusal(reason: &str) -> String {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }})
+    .to_string()
 }
 
 fn config_folder() -> Option<PathBuf> {
@@ -203,6 +227,8 @@ mod tests {
         let input = r#"{"session_id":"0-1","source":"clear"}"#;
         assert_eq!(session_of(input).as_deref(), Some("0-1"));
         assert_eq!(session_of("{}"), None);
+        let input = r#"{"tool_name":"SendMessage","tool_input":{"to":"Checkout"}}"#;
+        assert_eq!(receiver_of(input).as_deref(), Some("Checkout"));
     }
 
     #[test]

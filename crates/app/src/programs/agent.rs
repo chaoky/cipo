@@ -25,6 +25,7 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
     let running = Running {
         terminal: Some(to_saved(&block)),
         claude_session: Some(conversation.id().into()),
+        messaged: None,
     };
     Local::update(&config.project, |local| {
         settle(local, &session.server, &[]);

@@ -1,6 +1,6 @@
 //! Agents that `teia mcp` starts while the window is open.
 
-use app::{App, Config, Message, start_agent, stop, ui::Teia};
+use app::{App, Config, Message, check_message, start_agent, stop, ui::Teia};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use mcp_client::Readiness;
 use rex::testing::Server;
@@ -76,6 +76,24 @@ fn the_window_follows_an_agent_it_did_not_start() {
     assert!(error.contains("ended as soon as it started"), "{error}");
 
     start("works", agent_that_says("state=working")).unwrap();
+    let message = |to, max_working_agents| {
+        let config = Config {
+            max_working_agents,
+            ..config.clone()
+        };
+        let checked = runtime.block_on(check_message(&config, to));
+        checked.unwrap().is_ok()
+    };
+    // One agent is working. The idle one and the one with a question don't count.
+    assert!(!message("The ready", 1));
+    assert!(message("The works", 1), "it's working already");
+    assert!(message("Somebody else's session", 1));
+    assert!(message("The ready [4e194b]", 2));
+    assert!(
+        !message("The asks", 2),
+        "the last place was just given away"
+    );
+
     let stop = |id| runtime.block_on(stop(&config, id));
     assert!(stop("works").is_err(), "it's working");
     stop("dev").unwrap();

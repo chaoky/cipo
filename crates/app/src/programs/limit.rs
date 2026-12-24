@@ -1,0 +1,116 @@
+//! Keeps the number of agents that work at the same time within a limit. An agent starts to work when
+//! it gets a message, so that's when this is asked. What the user types is never held back.
+
+use super::{Doing, SESSION, from_saved};
+use crate::Config;
+use anyhow::Result;
+use rex::Client;
+use std::{
+    collections::BTreeSet,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use teia_core::{Kind, Local, Project};
+
+/// How long a message may take to show up as work. Until then, its receiver counts as working, so
+/// that many messages sent at once can't all slip through.
+const PENDING: Duration = Duration::from_secs(10);
+
+/// Whether a message may go to the session with this name. If not, says why.
+pub async fn check_message(config: &Config, name: &str) -> Result<Result<(), String>> {
+    let Some(receiver) = agent_named(&Project::load(&config.project)?, name) else {
+        return Ok(Ok(()));
+    };
+    let working = working(config).await?;
+    let mut admitted = false;
+    Local::update(&config.project, |local| {
+        admitted = admit(local, &working, &receiver, now(), config.max_working_agents);
+    })?;
+    Ok(admitted.then_some(()).ok_or_else(|| {
+        format!(
+            "Not sent. {} agents are already working, which is the most teia allows. Send it again \
+             when one of them is done, or tell the user.",
+            config.max_working_agents
+        )
+    }))
+}
+
+/// `SendMessage` also takes a name with a reference behind it, as in `Checkout [4e194b]`.
+fn agent_named(project: &Project, name: &str) -> Option<String> {
+    let bare = name.rsplit_once(" [").map_or(name, |(bare, _)| bare);
+    let mut agents = project.nodes.iter().filter(|n| n.kind == Kind::Agent);
+    agents
+        .find(|node| node.title == name || node.title == bare)
+        .map(|node| node.id.clone())
+}
+
+/// The agents that are at work now. Idle ones and those that wait for the user aren't.
+async fn working(config: &Config) -> Result<BTreeSet<String>> {
+    let local = Local::load(&config.project)?;
+    let (client, _events) = Client::connect(&config.socket).await?;
+    let session = client.open_session(SESSION).await?;
+    let mut working = BTreeSet::new();
+    if local.rex != session.server {
+        return Ok(working);
+    }
+    for (node, running) in &local.nodes {
+        let (Some(terminal), Some(_)) = (&running.terminal, &running.claude_session) else {
+            continue;
+        };
+        let block = from_saved(terminal);
+        // One that was closed a moment ago has no answer, and does no work.
+        if let Ok((status, activity)) =
+            tokio::try_join!(client.status(&block), client.activity(&block))
+            && Doing::from(status, activity, true) == Doing::Working
+        {
+            working.insert(node.clone());
+        }
+    }
+    Ok(working)
+}
+
+/// Notes the message if there's room for its receiver, which a working one already has.
+fn admit(
+    local: &mut Local,
+    working: &BTreeSet<String>,
+    receiver: &str,
+    now: u64,
+    limit: usize,
+) -> bool {
+    let pending = local
+        .nodes
+        .iter()
+        .filter(|(_, running)| {
+            running
+                .messaged
+                .is_some_and(|then| now.abs_diff(then) < PENDING.as_secs())
+        })
+        .map(|(node, _)| node);
+    let busy: BTreeSet<_> = working.iter().chain(pending).collect();
+    let admitted = busy.len() < limit || busy.contains(&receiver.to_owned());
+    if admitted {
+        local.nodes.entry(receiver.into()).or_default().messaged = Some(now);
+    }
+    admitted
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.unwrap_or_default().as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_work_counts_and_so_does_a_message_on_its_way() {
+        let mut local = Local::default();
+        let working = ["a".to_owned()].into();
+        assert!(admit(&mut local, &working, "b", 100, 2));
+        assert!(!admit(&mut local, &working, "c", 100, 2), "b has its place");
+        assert!(admit(&mut local, &working, "a", 100, 2), "at work already");
+        assert!(admit(&mut local, &working, "b", 100, 2));
+        // By then b would be working if it had anything to do.
+        assert!(admit(&mut local, &working, "c", 110, 2));
+    }
+}

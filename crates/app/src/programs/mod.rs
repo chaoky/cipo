@@ -4,12 +4,14 @@
 mod agent;
 mod connection;
 mod doing;
+mod limit;
 mod start;
 mod stop;
 
 pub use agent::{follow_session, start_agent};
 pub use connection::{Ask, News, View, start};
 pub use doing::Doing;
+pub use limit::check_message;
 pub use stop::stop;
 
 use crate::Config;
@@ -133,6 +135,7 @@ impl<'a> Programs<'a> {
         let running = Running {
             terminal: Some(to_saved(&block)),
             claude_session: conversation.map(|c| c.id().to_owned()),
+            messaged: None,
         };
         self.change(|local| {
             local.nodes.insert(node.id.clone(), running);
@@ -308,6 +311,7 @@ mod tests {
                 block: block.into(),
             }),
             claude_session: Some("talk".into()),
+            messaged: None,
         }
     }
 
