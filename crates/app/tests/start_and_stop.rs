@@ -231,7 +231,7 @@ async fn a_node_deleted_while_it_starts_leaves_no_program_behind() {
             close_terminal(&shop.config, &closing).await.unwrap();
         }
         assert!(shop.blocks().await.is_empty());
-        let offer = deleted.loaded.undo.unwrap();
+        let offer = deleted.loaded.undo[0].clone();
         store::undo(shop.path(), &offer, &Actor::User)
             .unwrap()
             .unwrap();

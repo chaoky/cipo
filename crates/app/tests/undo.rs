@@ -310,16 +310,119 @@ fn claudes_deletion_is_undone_from_the_middle_of_a_text() {
     assert_eq!(shop.selected(), "Beta");
     shop.assert_keys_arrive();
 
-    // What's saved after it is a later change.
+    // What's saved after it leaves the offer, and stays.
     shop.claude_deletes("b");
     shop.reload();
     shop.edit("t");
     shop.write("\nFour");
     mock_elapsed_time(SAVED);
+    assert!(shop.body("t").ends_with("Four"));
+    assert_eq!(shop.toast(), "\"Alpha\" deleted \"Beta\"");
+    shop.click_on("Undo");
+    assert!(shop.has("b") && shop.body("t").ends_with("Four"));
+}
+
+/// Claude deletes several at once, and the window hears of them together or one by one.
+#[test]
+fn several_deletions_are_undone_from_one_toast() {
+    let shop = open();
+    let before = shop.project();
+    shop.claude_deletes("b");
+    shop.claude_deletes("e");
+    shop.reload();
+    shop.claude_deletes("t");
+    shop.reload();
+    assert_eq!(shop.toast(), "\"Alpha\" deleted \"Tasks\"");
+    assert!(
+        shop.find("\"Alpha\" deleted \"Tasks\", and 2 more")
+            .is_some()
+    );
+    mock_elapsed_time(PAUSE);
+    for (id, title) in [("t", "Empty"), ("e", "Beta")] {
+        shop.click_on("Undo");
+        assert!(shop.has(id));
+        assert_eq!(shop.toast(), format!("\"Alpha\" deleted \"{title}\""));
+        // A double click would otherwise bring back one more.
+        shop.click_on("Undo");
+        assert!(!shop.has("b"));
+        mock_elapsed_time(PAUSE);
+    }
+    shop.click_on("Undo");
+    assert_eq!(shop.toast(), "Brought back \"Beta\"");
+    let edges = |project: &teia_core::Project| project.get("a").unwrap().edges.clone();
+    assert_eq!(shop.project().nodes.len(), 4);
+    assert_eq!(edges(&shop.project()), edges(&before));
+    assert_enter_opens_beta_from_its_card(&shop);
+}
+
+fn assert_enter_opens_beta_from_its_card(shop: &Shop) {
+    shop.tab_to(Keyboard::Card, "b");
+    assert_enter_opens_beta(shop);
+}
+
+/// Also with the keyboard alone, once the toast is gone.
+#[test]
+fn several_deletions_are_undone_with_the_shortcut() {
+    let shop = open();
+    for id in ["b", "e", "t"] {
+        shop.claude_deletes(id);
+    }
+    shop.reload();
+    mock_elapsed_time(TOAST);
+    assert_eq!(shop.toast(), "");
+    for id in ["t", "e", "b"] {
+        assert!(!shop.has(id));
+        shop.undo_keys();
+        assert!(shop.has(id), "{id}");
+        assert_eq!(shop.selected(), shop.title(id));
+    }
+    shop.undo_keys();
+    assert_eq!((shop.project().nodes.len(), shop.problem()), (4, "".into()));
+}
+
+#[test]
+fn what_claude_wrote_over_is_undone() {
+    let shop = open();
+    shop.claude_edits("b", None, Some("Theirs"));
+    shop.reload();
+    assert_eq!(shop.toast(), "An agent changed \"Beta\"");
+    shop.click_on("Undo");
+    assert_eq!(shop.body("b"), "First\n\nSecond");
+    shop.claude_edits("b", Some("Gamma"), None);
+    shop.reload();
+    assert_eq!(shop.toast(), "An agent renamed \"Beta\" to \"Gamma\"");
+    shop.click_on("Undo");
+    assert_eq!(shop.title("b"), "Beta");
+
+    // The user goes on from it, so it can't be undone without losing what they wrote.
+    mock_elapsed_time(PAUSE);
+    shop.claude_edits("b", None, Some("Theirs"));
+    shop.reload();
+    shop.edit("b");
+    shop.write(" and mine");
+    mock_elapsed_time(SAVED);
     assert_eq!(shop.toast(), "");
     shop.keys(&[Key::Escape]);
     shop.undo_keys();
-    assert!(!shop.has("b") && shop.body("t").ends_with("Four"));
+    assert_eq!(shop.body("b"), "Theirs and mine");
+}
+
+/// Another process undoes it while the toast is still there.
+#[test]
+fn what_somebody_else_has_undone_is_not_undone_twice() {
+    let shop = open();
+    shop.delete("e");
+    mock_elapsed_time(TOAST);
+    shop.claude_deletes("b");
+    shop.reload();
+    let offer = teia_core::store::own_latest(shop.folder.path(), "a").unwrap();
+    let claude = teia_core::Actor::Agent("a".into());
+    let undone = teia_core::store::undo(shop.folder.path(), &offer, &claude);
+    undone.unwrap().unwrap();
+    shop.click_on("Undo");
+    assert_eq!(shop.problem(), "This can't be undone any more.");
+    assert!(shop.has("b") && !shop.has("e"), "nothing older instead");
+    assert_eq!(shop.toast(), "");
 }
 
 #[test]
@@ -332,21 +435,35 @@ fn a_question_about_typed_text_comes_before_news() {
     assert!(shop.find("Drop it").is_some() && shop.find("Undo").is_none());
     shop.click_on("Drop it");
     assert!(shop.find("Drop it").is_none());
+
+    // The text can come back too, and then the note itself.
+    assert_eq!(shop.toast(), "Dropped your text of \"Beta\"");
     shop.click_on("Undo");
-    assert_eq!(shop.body("b"), "First\n\nSecond");
+    shop.click_on("Drop it");
+    shop.click_on("Undo");
+    assert!(!shop.conflict().is_empty() && !shop.has("b"));
+    shop.undo_keys();
+    assert!(shop.has("b") && shop.conflict().is_empty());
+    mock_elapsed_time(SAVED);
+    assert!(shop.body("b").contains("Mine"));
 }
 
 #[test]
 fn files_that_changed_since_are_not_overwritten() {
     let shop = open();
+    let text = fs::read_to_string(shop.file("b")).unwrap();
     shop.delete("b");
     shop.replace("a", "more of it", "more by hand");
     shop.click_on("Undo");
-    assert_eq!(
-        shop.problem(),
-        "\"Alpha\" has changed since, so this can't be undone."
-    );
-    assert!(!shop.has("b") && shop.body("a").ends_with("more by hand"));
+    assert!(shop.has("b") && shop.body("a").ends_with("more by hand"));
+
+    mock_elapsed_time(TOAST);
+    shop.delete("b");
+    fs::write(shop.file("b"), text.replace("First", "By hand")).unwrap();
+    shop.click_on("Undo");
+    let why = "\"Beta\" has changed since, so this can't be undone.";
+    assert_eq!((shop.problem(), shop.toast()), (why.into(), "".into()));
+    assert!(shop.body("b").starts_with("By hand"));
 }
 
 #[test]
@@ -355,12 +472,11 @@ fn a_change_that_the_window_has_not_heard_of_is_not_undone_instead() {
     shop.delete("b");
     shop.claude_deletes("e");
     shop.click_on("Undo");
-    assert_eq!(
-        shop.problem(),
-        "Something else has changed since, so this can't be undone."
-    );
-    assert!(!shop.has("b") && !shop.has("e"));
+    assert!(shop.has("b") && !shop.has("e"));
     assert_eq!(shop.toast(), "\"Alpha\" deleted \"Empty\"");
+    mock_elapsed_time(PAUSE);
+    shop.click_on("Undo");
+    assert!(shop.has("e"));
 }
 
 #[test]

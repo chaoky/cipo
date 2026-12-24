@@ -13,7 +13,7 @@ use crate::{
     kinds::settled,
     label, log,
     project::Texts,
-    undo::{self, Undoable},
+    undo::{self, Undoable, undoables},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -28,6 +28,8 @@ pub use summary::{
     SummaryJob, Try, begin_summary, drop_kept, end_summary, keep_summary, kept_summary,
 };
 
+pub use crate::undo::own_latest;
+
 const PENDING: &str = "pending.json";
 
 /// The project, and what only means something on this computer.
@@ -35,8 +37,8 @@ const PENDING: &str = "pending.json";
 pub struct Loaded {
     pub project: Project,
     pub local: Local,
-    /// The latest change, while it can be taken back.
-    pub undo: Option<Undoable>,
+    /// The changes that can be taken back one after the other, the latest first.
+    pub undo: Vec<Undoable>,
 }
 
 /// A change that was made.
@@ -59,10 +61,11 @@ pub struct Done {
 /// needed, and every change reads the file again.
 pub fn load(folder: &Path) -> Result<Loaded> {
     let _lock = lock_for_reading(folder)?;
+    let project = Project::read(folder)?;
     Ok(Loaded {
-        project: Project::read(folder)?,
         local: Local::load(folder).unwrap_or_default(),
-        undo: undo::undoable(folder),
+        undo: undoables(folder, &project),
+        project,
     })
 }
 
@@ -83,7 +86,7 @@ pub fn change(
     }
 }
 
-/// Takes back the latest change. `offer` says which one that was for whoever asks.
+/// Takes back a change. What came later stays as it is, or this is refused.
 pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Done, Refusal>> {
     let _lock = lock(folder)?;
     let plan = match plan_undo(folder, offer, actor)? {
@@ -98,27 +101,26 @@ pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Don
 }
 
 fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Plan, Refusal>> {
-    let latest = match undo::allowed(folder, offer, actor) {
-        Ok(latest) => latest,
+    let undone = match undo::allowed(folder, offer, actor) {
+        Ok(undone) => undone,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let before = Project::read(folder)?;
-    if let Some(place) = undo::moved(folder, &latest)? {
-        let title = title_of(&place, &before, latest.title);
-        return Ok(Err(Refusal::Moved { title }));
-    }
-    let files = undo::reversed(folder, &latest)?;
-    if let Some(refusal) = undo::leads_nowhere(&before, &files)? {
-        return Ok(Err(refusal));
-    }
+    let (before, texts) = Project::read_with_texts(folder)?;
+    let earlier = match undo::Draft::new(&before).without(&undone) {
+        Ok(earlier) => earlier,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let files = undo::files(folder, &undone, earlier, &before, &texts)?;
     let after = with_changes(&before, &files)?;
     let entry = Entry {
+        id: new_id(),
         at: clock::seconds(),
         by: actor.clone(),
         did: Verb::Undo,
+        undoes: Some(undone.id),
         files,
         close: vec![],
-        ..latest
+        ..undone
     };
     Ok(Ok(Plan {
         entry,
@@ -134,9 +136,9 @@ pub fn settle(folder: &Path) -> Result<Loaded> {
     let project = Project::read(folder)?;
     let local = settle_locked(folder, &project)?;
     Ok(Loaded {
+        undo: undoables(folder, &project),
         project,
         local,
-        undo: undo::undoable(folder),
     })
 }
 
@@ -304,9 +306,9 @@ impl Plan {
     fn done(self, folder: &Path, warning: Option<String>) -> Done {
         Done {
             loaded: Loaded {
+                undo: undoables(folder, &self.after),
                 project: self.after,
                 local: Local::load(folder).unwrap_or_default(),
-                undo: undo::undoable(folder),
             },
             before: self.before,
             verb: self.entry.did,
@@ -580,6 +582,12 @@ fn note_terminals(folder: &Path, terminals: &[Terminal]) -> Result<()> {
     .map(drop)
 }
 
+/// For a line in the log. Never 0, which stands for none.
+fn new_id() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(clock::milliseconds()).max(1)
+}
+
 fn entry(
     actor: &Actor,
     change: &Change,
@@ -589,6 +597,7 @@ fn entry(
 ) -> Entry {
     let node = after.get(&change.node).or(before.get(&change.node));
     Entry {
+        id: new_id(),
         at: clock::seconds(),
         by: actor.clone(),
         did: change.verb,
@@ -598,6 +607,7 @@ fn entry(
             None => node.map(|node| node.title.clone()).unwrap_or_default(),
         },
         detail: change.detail.clone(),
+        undoes: None,
         files,
         close: change
             .effects
@@ -918,31 +928,39 @@ mod tests {
         }
     }
 
-    /// Also a terminal that isn't closed yet is the node's again.
+    /// Also a terminal that isn't closed yet is the node's again, and what came after the deletion stays.
     #[test]
     fn an_interrupted_undo_is_finished_by_whoever_comes_next() {
-        for stop in 0.. {
-            let folder = sample(&[("a", "b needs"), ("b", "c needs"), ("c", "")]);
-            let folder = folder.path();
-            give_terminal(folder, "b");
-            let deleted = change(folder, delete("b"), &Actor::User, &resting(folder));
-            let offer = deleted.unwrap().unwrap().loaded.undo.unwrap();
-            let plan = plan_undo(folder, &offer, &Actor::User).unwrap().unwrap();
-            write_down(folder, &plan.entry).unwrap();
-            if stop > steps(&plan.entry).count() {
-                break;
+        for is_latest in [true, false] {
+            for stop in 0.. {
+                let folder = sample(&[("a", "b needs"), ("b", "c needs"), ("c", ""), ("d", "")]);
+                let folder = folder.path();
+                give_terminal(folder, "b");
+                let deleted = change(folder, delete("b"), &Actor::User, &resting(folder));
+                let offer = deleted.unwrap().unwrap().loaded.undo[0].clone();
+                if !is_latest {
+                    by_user(folder, new("e", Some("a"))).unwrap();
+                    by_user(folder, delete("d")).unwrap();
+                }
+                let plan = plan_undo(folder, &offer, &Actor::User).unwrap().unwrap();
+                write_down(folder, &plan.entry).unwrap();
+                if stop > steps(&plan.entry).count() {
+                    break;
+                }
+                for step in steps(&plan.entry).take(stop) {
+                    step.take(folder).unwrap();
+                }
+                let loaded = load(folder).unwrap();
+                assert_eq!(
+                    loaded.project.nodes, plan.after.nodes,
+                    "stopped after {stop}"
+                );
+                assert_eq!(loaded.project.nodes.len(), 4);
+                assert_eq!(loaded.undo.len(), usize::from(!is_latest));
+                assert_eq!(loaded.local.closing, []);
+                assert_eq!(log(folder).last(), Some(&plan.entry));
+                assert!(!pending_file(folder).exists() && !trash_file(folder, "b").exists());
             }
-            for step in steps(&plan.entry).take(stop) {
-                step.take(folder).unwrap();
-            }
-            let loaded = load(folder).unwrap();
-            assert_eq!(
-                loaded.project.nodes, plan.after.nodes,
-                "stopped after {stop}"
-            );
-            assert_eq!((loaded.undo, loaded.local.closing), (None, vec![]));
-            assert_eq!(log(folder).last(), Some(&plan.entry));
-            assert!(!pending_file(folder).exists() && !trash_file(folder, "b").exists());
         }
     }
 
@@ -1069,19 +1087,22 @@ mod tests {
     fn a_change_that_is_not_in_the_log_ends_the_offer_to_undo_the_one_before() {
         let folder = sample(&[("a", ""), ("b", ""), ("c", "")]);
         let folder = folder.path();
-        let offer = by_user(folder, delete("a")).unwrap().loaded.undo.unwrap();
+        let offer = by_user(folder, delete("a")).unwrap().loaded.undo[0].clone();
         let path = folder.join(".teia/.local/log.jsonl");
         let allow = |mode| fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
         allow(0o444);
         let done = by_user(folder, delete("b")).unwrap();
         assert!(done.warning.is_some());
         allow(0o644);
-        assert_eq!((done.loaded.undo, load(folder).unwrap().undo), (None, None));
+        assert_eq!(
+            (done.loaded.undo, load(folder).unwrap().undo),
+            (vec![], vec![])
+        );
         let late = undo(folder, &offer, &Actor::User).unwrap().unwrap_err();
         assert_eq!(late, Refusal::Late);
 
         // The next change is in the log, so that one can be undone.
-        let offer = by_user(folder, delete("c")).unwrap().loaded.undo.unwrap();
+        let offer = by_user(folder, delete("c")).unwrap().loaded.undo[0].clone();
         undo(folder, &offer, &Actor::User).unwrap().unwrap();
         assert_eq!(load(folder).unwrap().project.nodes.len(), 1);
     }
@@ -1101,7 +1122,7 @@ mod tests {
         assert!(start("a"));
         assert_eq!(load(folder).unwrap().local.closing, []);
 
-        let offer = by_user(folder, delete("b")).unwrap().loaded.undo.unwrap();
+        let offer = by_user(folder, delete("b")).unwrap().loaded.undo[0].clone();
         assert!(!start("b"));
         let local = load(folder).unwrap().local;
         assert_eq!(
@@ -1270,6 +1291,25 @@ mod tests {
         assert_eq!(project.nodes.len(), 41);
         assert_eq!(project.get("a").unwrap().edges.len(), 40);
         assert_eq!(log(folder.path()).len(), 40);
+    }
+
+    #[test]
+    fn only_one_of_many_undoes_a_change() {
+        let folder = sample(&[("a", "b needs, c needs"), ("b", ""), ("c", "")]);
+        let path = folder.path();
+        let offers = ["b", "c"].map(|id| by_user(path, delete(id)).unwrap().loaded.undo[0].clone());
+        let undone = std::thread::scope(|s| {
+            let undo = |offer| undo(path, offer, &Actor::User).unwrap().is_ok();
+            let tries = [0, 1, 0, 1, 0, 1].map(|at| (&offers[at], undo));
+            let tries = tries.map(|(offer, undo)| s.spawn(move || undo(offer)));
+            let tries = tries.map(|t| t.join().unwrap());
+            tries.iter().filter(|ok| **ok).count()
+        });
+        assert_eq!((undone, log(path).len()), (2, 4));
+        assert_eq!(
+            Project::load(path).unwrap().get("a").unwrap().edges.len(),
+            2
+        );
     }
 
     #[test]

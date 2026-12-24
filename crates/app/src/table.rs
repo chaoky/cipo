@@ -645,7 +645,7 @@ mod tests {
         Loaded {
             project,
             local: Local::default(),
-            undo: None,
+            undo: vec![],
         }
     }
 

@@ -1,7 +1,8 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
-    model::{Model, Notice, RenamedKind},
+    model::{Model, RenamedKind},
+    notice::{Loss, Notice},
     programs::Doing,
     search::{self, Search},
     table::{self, Field, Pick},
@@ -215,37 +216,27 @@ fn conflict(model: &Model) -> Option<Conflict> {
 }
 
 fn toast(model: &Model, notice: &Notice) -> Toast {
-    match notice {
-        Notice::Offer(change) => Toast {
-            node: change.node.as_str().into(),
-            text: what_happened(model, change).into(),
-            can_undo: true,
-        },
-        Notice::Undone(change) => Toast {
-            node: "".into(),
-            text: what_was_undone(change).into(),
-            can_undo: false,
-        },
+    let (text, more, can_undo) = match notice {
+        Notice::Lost(losses) => {
+            let latest = losses.first().map(|loss| what_happened(model, loss));
+            let more = losses.len().saturating_sub(1);
+            (latest.unwrap_or_default(), more, true)
+        }
+        Notice::Undone(change) => (what_was_undone(change), 0, false),
+    };
+    Toast {
+        text: text.into(),
+        more: more as i32,
+        can_undo,
     }
 }
 
-fn what_happened(model: &Model, change: &Undoable) -> String {
-    let title = &change.title;
-    let what = match (&change.detail, change.did) {
-        (Some(Detail::NewNote { title }), _) => format!("created \"{title}\""),
-        (Some(Detail::Renamed { from, to }), _) => {
-            format!("renamed \"{}\" to \"{}\"", label(from), label(to))
-        }
-        (_, Verb::Create) => format!("created \"{title}\""),
-        (_, Verb::Edit | Verb::EditKind) => format!("changed \"{title}\""),
-        (_, Verb::Delete) => format!("deleted \"{title}\""),
-        (_, Verb::AddEdge) => "added an edge".into(),
-        (_, Verb::RemoveEdge) if change.by == Actor::User => "removed edge".into(),
-        (_, Verb::RemoveEdge) => "removed an edge".into(),
-        (_, Verb::Undo) => format!("brought back \"{title}\""),
-        // Undo passes over them, so nobody is told.
-        (_, Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated) => String::new(),
+fn what_happened(model: &Model, loss: &Loss) -> String {
+    let change = match loss {
+        Loss::Change(change) => change,
+        Loss::Text(text) => return format!("Dropped your text of \"{}\"", text.draft.title),
     };
+    let what = what_changed(change);
     match &change.by {
         Actor::User => label(&what),
         Actor::Agent(id) => match model.project.get(id) {
@@ -255,14 +246,43 @@ fn what_happened(model: &Model, change: &Undoable) -> String {
     }
 }
 
+fn what_changed(change: &Undoable) -> String {
+    let title = &change.title;
+    match (&change.detail, change.did) {
+        (Some(Detail::Edge { from, to }), _) => {
+            format!("removed the edge \"{from}\" to \"{to}\"")
+        }
+        (Some(Detail::Renamed { from, to }), did) => {
+            let (from, to) = (name_of(did, from), name_of(did, to));
+            format!("renamed \"{from}\" to \"{to}\"")
+        }
+        (_, Verb::Delete) => format!("deleted \"{title}\""),
+        (_, Verb::EditKind) => format!("changed the line of \"{title}\""),
+        _ => format!("changed \"{title}\""),
+    }
+}
+
+/// A kind of edge is shown with a capital letter, and a node's title as it is.
+fn name_of(did: Verb, name: &str) -> String {
+    if did == Verb::EditKind {
+        label(name)
+    } else {
+        name.into()
+    }
+}
+
 fn what_was_undone(change: &Undoable) -> String {
+    let title = &change.title;
     match (&change.detail, change.did) {
         (Some(Detail::NewNote { title }), _) => format!("Took back \"{title}\""),
-        (Some(Detail::Renamed { from, .. }), _) => format!("The name is \"{}\" again", label(from)),
+        (Some(Detail::Renamed { from, .. }), did) => {
+            format!("The name is \"{}\" again", name_of(did, from))
+        }
         (_, Verb::AddEdge) => "Took back the new edge".into(),
         (_, Verb::RemoveEdge) => "Brought back the edge".into(),
-        (_, Verb::EditKind) => format!("\"{}\" has its old line again", change.title),
-        _ => format!("Brought back \"{}\"", change.title),
+        (_, Verb::EditKind) => format!("\"{title}\" has its old line again"),
+        (_, Verb::Edit) => format!("\"{title}\" is as it was"),
+        _ => format!("Brought back \"{title}\""),
     }
 }
 
@@ -1233,14 +1253,14 @@ mod tests {
                 "An agent deleted \"Email receipts\"",
             ),
         ] {
-            model.notice = Some(Notice::Offer(Undoable {
-                at: 1,
+            model.notice = Some(Notice::Lost(vec![Loss::Change(Undoable {
+                id: 1,
                 by,
                 did: Verb::Delete,
                 node: "mail".into(),
                 title: "Email receipts".into(),
                 detail: None,
-            }));
+            })]));
             let toast = view(&model).toast.unwrap();
             assert_eq!((&toast.text[..], toast.can_undo), (text, true));
         }

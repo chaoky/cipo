@@ -108,7 +108,7 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
     let programs = [(started[0].terminal.clone().unwrap(), Program::Resting)].into();
     let command = Command::Delete { node, seen };
     let deleted = store::change(folder.path(), command, &Actor::User, &programs);
-    let offer = deleted.unwrap().unwrap().loaded.undo.unwrap();
+    let offer = deleted.unwrap().unwrap().loaded.undo[0].clone();
     let undone = store::undo(folder.path(), &offer, &Actor::User);
     undone.unwrap().unwrap();
 

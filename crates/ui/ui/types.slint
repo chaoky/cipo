@@ -163,9 +163,9 @@ export struct NodeAction {
 
 // Something that has happened.
 export struct Toast {
-    // The node it's about.
-    node: string,
     text: string,
+    // How many earlier ones can be undone after this one.
+    more: int,
     can-undo: bool,
 }
 
@@ -231,6 +231,8 @@ export global Teia {
     callback act(verb: Verb, node: string);
     // Takes back the latest change, if it can be.
     callback undo();
+    // Takes back the one that the toast is about.
+    callback undo-shown();
     // Another kind of edge, by name.
     callback follow(kind: string);
     // The row of this node that lists what's inside it.

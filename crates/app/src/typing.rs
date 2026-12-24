@@ -323,6 +323,17 @@ impl Typing {
         self.tidy();
     }
 
+    /// The user wants a text again that they gave up. Not in place of another one.
+    pub fn bring_back(&mut self, project: &Project, id: &str, mut draft: Draft) -> bool {
+        if self.drafts.get(id).is_some_and(Draft::is_unsaved) {
+            return false;
+        }
+        draft.rebase(project.get(id));
+        self.drafts.insert(id.into(), draft);
+        self.tidy();
+        true
+    }
+
     /// What the user has to choose about, first of all the note they're looking at.
     pub fn conflict(&self, selected: Option<&str>) -> Option<(&str, &Draft)> {
         let first = [selected, self.editing.as_ref().map(|open| &open.node[..])];

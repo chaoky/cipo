@@ -41,7 +41,7 @@ fn delete_and_undo(folder: &Path, id: &str) -> Terminal {
     let programs = [(own.clone(), Program::Resting)].into();
     let command = Command::Delete { node, seen };
     let deleted = store::change(folder, command, &Actor::User, &programs);
-    let offer = deleted.unwrap().unwrap().loaded.undo.unwrap();
+    let offer = deleted.unwrap().unwrap().loaded.undo[0].clone();
     let closing = store::start_closing(folder, &own).unwrap().unwrap();
     closing.end(folder, true).unwrap();
     let undone = store::undo(folder, &offer, &Actor::User);

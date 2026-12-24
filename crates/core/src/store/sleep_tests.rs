@@ -248,7 +248,7 @@ fn a_deleted_node_gets_no_summary_and_owes_it_when_it_is_back() {
         node: "a".into(),
         seen: None,
     };
-    let offer = by_user(folder, delete).unwrap().loaded.undo.unwrap();
+    let offer = by_user(folder, delete).unwrap().loaded.undo[0].clone();
     assert!(matches!(save(folder, &job, "New"), Err(Refusal::NoNode(_))));
     assert!(begin(folder).is_none());
     undo(folder, &offer, &Actor::User).unwrap().unwrap();
@@ -265,15 +265,13 @@ fn a_summary_leaves_the_offer_to_undo_and_stays_after_it() {
         seen: None,
     };
     let offer = by_user(folder, delete).unwrap().loaded.undo;
-    assert!(offer.is_some() && !read(folder).contains("needs"));
+    assert!(offer.len() == 1 && !read(folder).contains("needs"));
     // Both change the node that has lost its edge.
     assert_eq!(sleep(folder).loaded.undo, offer);
     let job = begin(folder).unwrap();
     assert_eq!(save(folder, &job, "New").unwrap().loaded.undo, offer);
 
-    undo(folder, &offer.unwrap(), &Actor::User)
-        .unwrap()
-        .unwrap();
+    undo(folder, &offer[0], &Actor::User).unwrap().unwrap();
     let project = load(folder).unwrap().project;
     let a = project.get("a").unwrap();
     assert_eq!((a.edges.len(), &a.body[..], a.outdated), (1, "New", false));
@@ -292,7 +290,7 @@ fn a_change_missing_from_the_log_stays_missing_after_a_summary() {
     };
     by_user(folder, delete).unwrap();
     log::fall_behind(folder).unwrap();
-    assert_eq!(sleep(folder).loaded.undo, None);
+    assert_eq!(sleep(folder).loaded.undo, []);
 }
 
 #[test]

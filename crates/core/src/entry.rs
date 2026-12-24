@@ -15,6 +15,9 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// A random number, by which it can be undone. 0 in logs from before there was one.
+    #[serde(default)]
+    pub id: u64,
     /// In seconds since 1970.
     pub at: u64,
     pub by: Actor,
@@ -24,6 +27,9 @@ pub struct Entry {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Detail>,
+    /// The ID of the change that this one takes back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<u64>,
     pub files: Vec<FileChange>,
     /// The terminals that go with it.
     pub close: Vec<Terminal>,
@@ -244,12 +250,14 @@ mod tests {
     #[test]
     fn an_entry_is_readable_and_survives() {
         let entry = Entry {
+            id: 5,
             at: 7,
             by: Actor::Agent("root".into()),
             did: Verb::Delete,
             node: "a".into(),
             title: "A".into(),
             detail: None,
+            undoes: None,
             files: vec![FileChange {
                 path: Place::Node("a".into()),
                 before: Some("+++\n".into()),
@@ -261,7 +269,7 @@ mod tests {
         let line = serde_json::to_string(&entry).unwrap();
         assert_eq!(
             line,
-            r#"{"at":7,"by":{"agent":"root"},"did":"delete","node":"a","title":"A","files":[{"path":"nodes/a.md","before":"+++\n","after":null}],"close":[["s","b"]]}"#
+            r#"{"id":5,"at":7,"by":{"agent":"root"},"did":"delete","node":"a","title":"A","files":[{"path":"nodes/a.md","before":"+++\n","after":null}],"close":[["s","b"]]}"#
         );
         assert_eq!(serde_json::from_str::<Entry>(&line).unwrap(), entry);
     }

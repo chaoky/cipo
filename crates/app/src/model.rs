@@ -1,4 +1,5 @@
 use crate::{
+    notice::{Dropped, Notice},
     programs::{Doing, Seen},
     search::Search,
     table::Table,
@@ -21,8 +22,12 @@ pub struct Model {
     pub project: Project,
     /// Which terminals belong to the nodes. It can be a little old, and only decides what's greyed out.
     pub local: Local,
-    /// The latest change, while it can be taken back.
-    pub undo: Option<Undoable>,
+    /// The changes that can be taken back, the latest first.
+    pub undo: Vec<Undoable>,
+    /// The IDs of all that ever could, so that each is news only once.
+    pub known: BTreeSet<u64>,
+    /// The texts that the user gave up, the latest last.
+    pub dropped: Vec<Dropped>,
     pub notice: Option<Notice>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
@@ -53,15 +58,6 @@ pub struct Model {
     /// An edge that the user has just added, for the tree to show.
     pub born: Option<Link>,
     pub closing: Closing,
-}
-
-/// Something that has happened, shown for a moment.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Notice {
-    /// It can still be undone.
-    Offer(Undoable),
-    /// This was taken back.
-    Undone(Undoable),
 }
 
 /// Whether the window may close.
@@ -143,7 +139,9 @@ impl Model {
             },
             project,
             local,
+            known: undo.iter().map(|change| change.id).collect(),
             undo,
+            dropped: vec![],
             notice: None,
             programs: BTreeMap::new(),
             transcripts: BTreeSet::new(),

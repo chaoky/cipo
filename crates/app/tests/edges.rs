@@ -220,7 +220,7 @@ fn a_new_kind_and_a_new_note_are_made_with_one_edge_and_undone_together() {
         "{}",
         shop.settings()
     );
-    assert_eq!(shop.toast(), "Created \"Payments\"");
+    assert_eq!(shop.toast(), "", "nothing is lost");
 
     // The field is empty, so there's no typing to undo.
     shop.undo_keys();
@@ -281,13 +281,16 @@ fn an_edge_is_removed_with_the_keyboard_and_the_next_row_follows() {
     shop.keys(&[Key::UpArrow]);
     shop.keys(&[Key::Return]);
     assert_eq!(shop.rows(), ["Branches Beta", "Groups Tasks"]);
-    assert_eq!(shop.toast(), "Removed edge");
+    assert_eq!(shop.toast(), "Removed the edge \"Alpha\" to \"Empty\"");
     assert_eq!(shop.at(), cell(&key("t", "groups"), "remove"));
     shop.keys(&[Key::Return]);
     assert_eq!(shop.rows(), ["Branches Beta"]);
     assert_eq!(shop.at(), node_field(), "it was the last row");
     shop.undo_keys();
     assert_eq!(shop.rows(), ["Branches Beta", "Groups Tasks"]);
+    assert_eq!(shop.toast(), "Removed the edge \"Alpha\" to \"Empty\"");
+    shop.undo_keys();
+    assert_eq!(shop.rows().len(), 3);
     assert_eq!(shop.toast(), "Brought back the edge");
 }
 
@@ -429,7 +432,7 @@ fn another_pattern_for_a_kind_shows_everywhere() {
             .all(|line| line.pattern == Pattern::DashDot)
     );
     assert_eq!(teia.get_followed().pattern, Pattern::DashDot);
-    assert_eq!(shop.toast(), "");
+    assert_eq!(shop.toast(), "Changed the line of \"Branches\"");
     shop.undo_keys();
     assert_eq!(teia.get_followed().pattern, Pattern::Solid);
 }

@@ -6,6 +6,7 @@ description = "Nodes, the files they live in, and their layout in the tree and o
 
 [dependencies]
 anyhow = { workspace = true }
+memchr = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

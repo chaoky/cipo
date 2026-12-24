@@ -49,8 +49,9 @@ Write for the reader: the flow of data should be clear at a glance.
   `Local::update`.
 - **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
   in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
-  `store::undo` takes back the last one in the log. Before closing a deleted node's terminal, ask
-  `store::start_closing`, because the node may be back.
+  `store::undo` takes back any change in the log, but only the parts it touched (`undo.rs`). A new command
+  says in `Verb::is_destructive` whether it takes something away. Then it gets a toast with Undo. Before
+  closing a deleted node's terminal, ask `store::start_closing`, because the node may be back.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
   They hold the node's lock (`core/src/locks.rs`), which is what stops two programs for one conversation.
 - **What terminals print is saved** by `programs/scrollback.rs`, and `core/src/output.rs` keeps the files.

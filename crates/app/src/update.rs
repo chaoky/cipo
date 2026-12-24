@@ -1,7 +1,8 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, LostName, Model, Notice, RenamedKind, Unopened, unusable_settings},
+    model::{Closing, LostName, Model, RenamedKind, Unopened, unusable_settings},
+    notice,
     programs::News,
     search,
     table::{self, Field, TableMessage},
@@ -10,8 +11,8 @@ use crate::{
 };
 use std::{collections::BTreeSet, fmt, mem};
 use teia_core::{
-    Collapsed, Command, Detail, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode,
-    Node, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode, Node,
+    Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
 
 pub enum Message {
@@ -48,6 +49,8 @@ pub enum Message {
     },
     /// Takes back the latest change, whoever made it.
     Undo,
+    /// Takes back the one that the toast is about.
+    UndoShown,
     /// The toast has been there for long enough.
     HideNotice,
     /// Something in the table of the selected node's edges.
@@ -95,6 +98,8 @@ pub enum Message {
     Transcripts(BTreeSet<String>),
     /// What became of a command.
     Applied(Result<Done, Failed>),
+    /// What became of taking back this change.
+    Undone(Undoable, Result<Done, Failed>),
     /// What became of something that was typed.
     Saved(Save, Result<Done, Failed>),
     News(News),
@@ -125,7 +130,7 @@ pub enum Failed {
 #[derive(Debug)]
 pub enum Effect {
     Apply(Command),
-    /// Take back this change, if it's still the latest.
+    /// Take back this change.
     Undo(Undoable),
     /// Hide the toast in a moment, counted from now.
     HideNoticeSoon,
@@ -229,7 +234,8 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return effects;
         }
         Message::Do { verb, node } => return act(model, verb, node),
-        Message::Undo => return model.undo.clone().map(Effect::Undo).into_iter().collect(),
+        Message::Undo => return notice::undo_latest(model),
+        Message::UndoShown => return notice::undo_shown(model),
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return table::update(model, message),
         Message::Settled => model.born = None,
@@ -271,8 +277,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return new.map_or_else(|| save(model, None), |new| vec![Effect::Save(new)]);
         }
         Message::UseTheirs(node) => {
+            let told = notice::dropped(model, &node);
             model.typing.use_theirs(&model.project, &node);
             close_missing(model);
+            return told.into_iter().collect();
         }
         Message::Tick(line) => return tick(model, line),
         Message::Closing => return close(model),
@@ -291,10 +299,11 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Local(local) => model.local = local,
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
-        Message::Applied(Err(Failed::Refused(refusal))) => {
-            model.problems.refused = Some(refusal.to_string());
-        }
-        Message::Applied(Err(Failed::Broken(reason))) => model.problems.broken = Some(reason),
+        Message::Undone(change, Ok(done)) => return undone(model, change, done),
+        Message::Applied(Err(failed)) | Message::Undone(_, Err(failed)) => match failed {
+            Failed::Refused(refusal) => model.problems.refused = Some(refusal.to_string()),
+            Failed::Broken(reason) => model.problems.broken = Some(reason),
+        },
         Message::Saved(save, result) => return saved(model, save, result),
         Message::News(News::SavedFirst(node)) => {
             // Somebody else can have deleted it since.
@@ -338,8 +347,9 @@ impl Message {
             | Self::TextTyped(_)
             | Self::TextDone
             | Self::StopTyping
-            // Saving first would be a later change, and end the offer.
+            // The user can go on typing after it.
             | Self::Undo
+            | Self::UndoShown
             | Self::HideNotice
             | Self::Settled
             // Its field ends typing as soon as it has the keyboard.
@@ -352,6 +362,7 @@ impl Message {
             | Self::Local(_)
             | Self::Transcripts(_)
             | Self::Applied(_)
+            | Self::Undone(..)
             | Self::Saved(..)
             | Self::News(_)
             | Self::Unreadable { .. } => false,
@@ -386,6 +397,7 @@ impl Message {
                 | Self::KeepMine(_)
                 | Self::UseTheirs(_)
                 | Self::Undo
+                | Self::UndoShown
         );
         answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
@@ -453,7 +465,6 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
         effects.extend(table::removed(model, &done));
     }
     let before = done.before.clone();
-    let undone = model.undo.clone();
     effects.extend(use_done(model, done));
     match verb {
         Verb::Create => {
@@ -465,28 +476,33 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
             }
         }
         Verb::Delete => effects.extend(show_on_map(model, source.as_deref())),
-        Verb::Undo => {
-            let deleted = undone
-                .as_ref()
-                .is_none_or(|undone| undone.did == Verb::Delete);
-            if deleted {
-                effects.extend(stop_typing(model));
-                effects.extend(show_on_map(model, Some(&node)));
-                effects.push(Effect::HandToRestored);
-            } else if model.selected.is_none() && model.project.get(&node).is_some() {
-                effects.extend(select(model, &node));
-            }
-            model.notice = undone.map(Notice::Undone);
-            effects.push(Effect::HideNoticeSoon);
-        }
         Verb::AddEdge => {
             search::added(model, &before);
             effects.extend(table::added(model, &before));
         }
         Verb::RemoveEdge | Verb::EditKind => {}
-        // The last four aren't the window's commands.
-        Verb::Edit | Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated => {}
+        // The others aren't the window's commands, or have an answer of their own.
+        Verb::Undo
+        | Verb::Edit
+        | Verb::Resume
+        | Verb::Sleep
+        | Verb::Summarise
+        | Verb::MarkOutdated => {}
     }
+    effects
+}
+
+fn undone(model: &mut Model, change: Undoable, done: Done) -> Vec<Effect> {
+    let node = done.node.clone();
+    let mut effects = use_done(model, done);
+    if change.did == Verb::Delete {
+        effects.extend(stop_typing(model));
+        effects.extend(show_on_map(model, Some(&node)));
+        effects.push(Effect::HandToRestored);
+    } else if model.selected.is_none() && model.project.get(&node).is_some() {
+        effects.extend(select(model, &node));
+    }
+    effects.push(notice::undone(model, change));
     effects
 }
 
@@ -844,33 +860,7 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
 fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
     use_project(model, loaded.project);
     model.local = loaded.local;
-    offer(model, loaded.undo).into_iter().collect()
-}
-
-/// Tells about a change that can be undone, once. The offer ends with the next change.
-fn offer(model: &mut Model, undo: Option<Undoable>) -> Option<Effect> {
-    if undo == model.undo {
-        return None;
-    }
-    let ended = matches!(model.notice, Some(Notice::Offer(_)));
-    model.undo = undo.clone();
-    let news = undo.filter(is_news);
-    if news.is_some() || ended {
-        model.notice = news.clone().map(Notice::Offer);
-    }
-    news.map(|_| Effect::HideNoticeSoon)
-}
-
-/// Whether it needs telling. A new edge and another line show themselves.
-fn is_news(change: &Undoable) -> bool {
-    match change.did {
-        Verb::Delete | Verb::RemoveEdge => true,
-        Verb::AddEdge => matches!(change.detail, Some(Detail::NewNote { .. })),
-        Verb::EditKind => matches!(change.detail, Some(Detail::Renamed { .. })),
-        Verb::Create | Verb::Edit | Verb::Undo => false,
-        // Undo passes over them.
-        Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated => false,
-    }
+    notice::follow(model, loaded.undo).into_iter().collect()
 }
 
 fn use_project(model: &mut Model, mut project: Project) {
@@ -955,8 +945,9 @@ fn opened(model: &mut Model, node: &str) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::notice::{Loss, Notice};
     use crate::programs::{Doing, Seen};
-    use std::path::Path;
+    use std::{iter, path::Path};
     use teia_core::{Actor, Program, Running, Summary};
 
     pub fn sample() -> Model {
@@ -968,7 +959,7 @@ pub mod tests {
         Loaded {
             project,
             local: Local::default(),
-            undo: None,
+            undo: vec![],
         }
     }
 
@@ -1293,7 +1284,7 @@ pub mod tests {
             node.edges.retain(|edge| edge.to != id);
         }
         let offer = Undoable {
-            at: 1,
+            id: 1 + model.undo.len() as u64,
             by,
             did: Verb::Delete,
             node: id.into(),
@@ -1301,7 +1292,7 @@ pub mod tests {
             detail: None,
         };
         Loaded {
-            undo: Some(offer),
+            undo: iter::once(offer).chain(model.undo.clone()).collect(),
             ..loaded(project)
         }
     }
@@ -1346,42 +1337,137 @@ pub mod tests {
         assert_eq!(model.selected, None, "nothing led to it");
     }
 
+    /// The nodes that the toast is about.
+    fn told(model: &Model) -> Vec<&str> {
+        let Some(Notice::Lost(losses)) = &model.notice else {
+            return vec![];
+        };
+        let nodes = losses.iter().map(|loss| match loss {
+            Loss::Change(change) => &change.node[..],
+            Loss::Text(text) => &text.node[..],
+        });
+        nodes.collect()
+    }
+
+    /// The nodes whose change is to be undone.
+    fn asked(effects: &[Effect]) -> Vec<&str> {
+        let nodes = effects.iter().filter_map(|effect| match effect {
+            Effect::Undo(change) => Some(&change.node[..]),
+            _ => None,
+        });
+        nodes.collect()
+    }
+
     #[test]
     fn a_change_that_can_be_undone_is_told_once() {
         let mut model = sample();
         let news = without(&model, "card", Actor::Agent("pay".into()));
-        let offer = news.undo.clone().unwrap();
         assert!(update(&mut model, Message::Undo).is_empty());
         let mut started = Model::new(news.clone());
         assert_eq!(started.notice, None, "it's no news when the window opens");
-        let undo = update(&mut started, Message::Undo);
-        assert!(matches!(&undo[..], [Effect::Undo(change)] if *change == offer));
+        assert_eq!(asked(&update(&mut started, Message::Undo)), ["card"]);
 
         let effects = update(&mut model, Message::Loaded(Ok(news.clone())));
         assert!(matches!(effects[..], [Effect::HideNoticeSoon]));
-        assert_eq!(model.notice, Some(Notice::Offer(offer)));
+        assert_eq!(told(&model), ["card"]);
         update(&mut model, Message::HideNotice);
         assert!(update(&mut model, Message::Loaded(Ok(news.clone()))).is_empty());
         assert_eq!(model.notice, None);
+        assert!(update(&mut model, Message::UndoShown).is_empty());
         assert_eq!(
-            update(&mut model, Message::Undo).len(),
-            1,
+            asked(&update(&mut model, Message::Undo)),
+            ["card"],
             "with the keyboard"
         );
 
-        // The next change ends it.
-        update(&mut model, Message::Loaded(Ok(loaded(news.project))));
+        // It has become impossible, and then possible again.
+        update(
+            &mut model,
+            Message::Loaded(Ok(loaded(news.project.clone()))),
+        );
         assert!(update(&mut model, Message::Undo).is_empty());
+        update(&mut model, Message::Loaded(Ok(news)));
+        assert_eq!(model.notice, None);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
     }
 
     #[test]
-    fn a_later_change_takes_the_offer_away() {
+    fn several_changes_are_undone_one_by_one_from_the_latest() {
+        let mut model = sample();
+        // The window reads the files once for the first two.
+        let first = without(&model, "card", Actor::User);
+        let mut two = sample();
+        update(&mut two, Message::Loaded(Ok(first)));
+        let both = without(&two, "dev", Actor::Agent("pay".into()));
+        update(&mut model, Message::Loaded(Ok(both.clone())));
+        assert_eq!(told(&model), ["dev", "card"]);
+        let last = without(&model, "mail", Actor::User);
+        update(&mut model, Message::Loaded(Ok(last)));
+        assert_eq!(told(&model), ["mail", "dev", "card"]);
+
+        assert_eq!(asked(&update(&mut model, Message::UndoShown)), ["mail"]);
+        let mail = model.undo[0].clone();
+        let Message::Applied(done) = made(&model, Verb::Undo, "mail", both) else {
+            unreachable!()
+        };
+        let effects = update(&mut model, Message::Undone(mail, done));
+        assert!(matches!(effects.last(), Some(Effect::HideNoticeSoon)));
+        assert_eq!(told(&model), ["dev", "card"], "it goes on to the next");
+    }
+
+    /// The toast stays, and so does what its button does.
+    #[test]
+    fn a_later_change_leaves_the_offer() {
         let mut model = sample();
         delete(&mut model, "card");
-        assert!(model.notice.is_some());
-        let project = model.project.clone();
+        let mut news = loaded(model.project.clone());
+        let edge = Undoable {
+            id: 9,
+            did: Verb::AddEdge,
+            node: "pay".into(),
+            ..model.undo[0].clone()
+        };
+        news.undo = iter::once(edge).chain(model.undo.clone()).collect();
+        let effects = update(&mut model, Message::Loaded(Ok(news)));
+        assert!(effects.is_empty(), "nothing is lost with a new edge");
+        assert_eq!(told(&model), ["card"]);
+        assert_eq!(asked(&update(&mut model, Message::UndoShown)), ["card"]);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["pay"]);
+    }
+
+    #[test]
+    fn a_text_that_was_given_up_comes_back_with_its_question() {
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        let project = with_text(&model, "paynote", "Theirs");
         update(&mut model, Message::Loaded(Ok(loaded(project))));
-        assert_eq!(model.notice, None);
+        let has_question = |model: &Model| model.typing.conflict(None).is_some();
+        assert!(has_question(&model));
+        for undo in [|| Message::Undo, || Message::UndoShown] {
+            update(&mut model, Message::UseTheirs("paynote".into()));
+            assert!(!has_question(&model));
+            assert_eq!(told(&model), ["paynote"]);
+            update(&mut model, undo());
+            assert!(has_question(&model) && model.notice.is_none());
+            assert_eq!(model.typing.drafts["paynote"].text, "Mine");
+        }
+
+        // What's typed since isn't replaced, and a later deletion comes first.
+        update(&mut model, Message::UseTheirs("paynote".into()));
+        write(&mut model, "paynote", "Newer");
+        update(&mut model, Message::Undo);
+        assert_eq!(model.typing.drafts["paynote"].text, "Newer");
+        assert!(model.problems.all(&[])[0].contains("has changed since"));
+        delete(&mut model, "card");
+        assert_eq!(told(&model), ["card", "paynote"]);
+        assert_eq!(asked(&update(&mut model, Message::Undo)), ["card"]);
+    }
+
+    fn with_text(model: &Model, id: &str, text: &str) -> Project {
+        let mut project = model.project.clone();
+        let mut nodes = project.nodes.iter_mut();
+        nodes.find(|node| node.id == id).unwrap().body = text.into();
+        project
     }
 
     #[test]
@@ -1389,15 +1475,17 @@ pub mod tests {
         let mut model = sample();
         let before = model.project.clone();
         delete(&mut model, "card");
-        let offer = model.undo.clone().unwrap();
+        let change = model.undo[0].clone();
         write(&mut model, "paynote", "Mine");
-        assert!(!Message::Undo.ends_typing(), "saving would end the offer");
-        let undone = made(&model, Verb::Undo, "card", loaded(before));
-        let effects = update(&mut model, undone);
+        assert!(!Message::Undo.ends_typing());
+        let Message::Applied(done) = made(&model, Verb::Undo, "card", loaded(before)) else {
+            unreachable!()
+        };
+        let effects = update(&mut model, Message::Undone(change.clone(), done));
         assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
         assert_eq!(model.selected.as_deref(), Some("card"));
         assert!(!model.focus && model.typing.editing.is_none());
-        assert_eq!(model.notice, Some(Notice::Undone(offer)));
+        assert_eq!(model.notice, Some(Notice::Undone(change)));
     }
 
     #[test]

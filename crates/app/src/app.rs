@@ -191,7 +191,7 @@ impl App {
             }
             Effect::Undo(change) => {
                 let undone = self.finish(store::undo(&self.config.project, &change, &Actor::User));
-                self.send(Message::Applied(undone));
+                self.send(Message::Undone(change, undone));
             }
             Effect::HideNoticeSoon => {
                 self.hide.start(TimerMode::SingleShot, HIDE_AFTER, || {

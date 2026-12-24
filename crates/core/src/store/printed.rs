@@ -6,7 +6,7 @@ use crate::{
     command::{Change, Write},
     files::teia_folder,
     output,
-    undo::undoable,
+    undo::undoables,
 };
 use anyhow::Result;
 use std::path::Path;
@@ -48,11 +48,12 @@ pub fn tidy_outputs(folder: &Path) -> Result<()> {
         return Ok(());
     };
     let local = Local::load(folder)?;
-    let undo = undoable(folder).filter(|latest| latest.did == Verb::Delete);
+    let undo = undoables(folder, &project);
     output::tidy(folder, |node| {
         let archived = teia_folder(folder).join(format!("archive/{node}.md"));
         let is_there = project.get(node).is_some() || archived.exists();
-        let can_come_back = undo.as_ref().is_some_and(|latest| latest.node == node);
+        let mut undo = undo.iter();
+        let can_come_back = undo.any(|change| change.did == Verb::Delete && change.node == node);
         let running = local.nodes.get(node);
         let is_open = running.is_some_and(|running| running.terminal.is_some());
         !is_there && !can_come_back && !is_open && trash_file(folder, node).exists()
@@ -71,7 +72,7 @@ pub fn has_old_output(folder: &Path, before: &Project, change: &Change) -> bool 
 mod tests {
     use super::*;
     use crate::{
-        Actor, Command, Edit, Programs,
+        Actor, Command, Programs,
         project::tests::sample,
         store::{self, Started, note_started, start_closing},
     };
@@ -158,7 +159,7 @@ mod tests {
         for id in ["a", "b", "c"] {
             assert!(save(folder, id, id, id));
         }
-        let offer = delete(folder, "a").loaded.undo.unwrap();
+        let offer = delete(folder, "a").loaded.undo[0].clone();
         // It's being closed, and belongs to nobody then.
         let closing = start_closing(folder, &terminal("a")).unwrap().unwrap();
         assert!(!save(folder, "a", "a", "late"));
@@ -169,22 +170,8 @@ mod tests {
         assert_eq!(saved(folder, "a").as_deref(), Some("a"));
 
         delete(folder, "a");
-        let b = store::load(folder)
-            .unwrap()
-            .project
-            .get("b")
-            .unwrap()
-            .clone();
-        change(
-            folder,
-            Command::Edit(Edit {
-                node: "b".into(),
-                seen: b.version(),
-                title: Some("Bikes".into()),
-                text: None,
-                dir: None,
-            }),
-        );
+        // Without the log, it can't come back.
+        std::fs::remove_file(folder.join(".teia/.local/log.jsonl")).unwrap();
         // Switching to another branch takes a file away too, but not to the trash.
         std::fs::remove_file(folder.join(".teia/nodes/c.md")).unwrap();
         tidy_outputs(folder).unwrap();

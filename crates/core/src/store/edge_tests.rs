@@ -205,7 +205,7 @@ fn undo_brings_every_file_back() {
             let before = files(folder);
             let done = by_user(folder, command.clone()).unwrap();
             assert_ne!(files(folder), before, "{command:?}");
-            let offer = done.loaded.undo.unwrap();
+            let offer = done.loaded.undo[0].clone();
             let undone = undo(folder, &offer, &Actor::User).unwrap().unwrap();
             assert_eq!(files(folder), before, "{command:?}");
             assert_eq!(self::settings(folder).as_deref(), settings);
@@ -216,20 +216,42 @@ fn undo_brings_every_file_back() {
     }
 }
 
+/// A kind that would fall in two stays as it is.
 #[test]
-fn undo_leaves_everything_alone_if_one_file_has_changed_since() {
-    for (edited, title) in [("nodes/c.md", "c"), ("teia.toml", "teia.toml")] {
+fn undo_leaves_everything_alone_if_what_it_is_about_has_changed_since() {
+    let waits = "kind = \"waits for\"";
+    for (edited, old, new, title) in [
+        ("nodes/c.md", waits, "kind = \"blocks\"", "c"),
+        ("nodes/c.md", "title = \"c\"", "title = \"c\" # mine", ""),
+        ("teia.toml", "# not more", "# mine", ""),
+        ("teia.toml", "dots", "dashes", "teia.toml"),
+        (
+            "nodes/b.md",
+            "edges = []",
+            "edges = [{ to = \"a\", kind = \"waits for\" }]",
+            "Waits for",
+        ),
+    ] {
         let folder = shop(Some(LOOKS));
         let folder = folder.path();
         let renamed = by_user(folder, rename("needs", "waits for")).unwrap();
         let file = folder.join(".teia").join(edited);
         let text = fs::read_to_string(&file).unwrap();
-        fs::write(&file, text + "\n").unwrap();
+        assert!(text.contains(old), "{text}");
+        fs::write(&file, text.replace(old, new)).unwrap();
         let before = files(folder);
-        let offer = renamed.loaded.undo.unwrap();
-        let refused = undo(folder, &offer, &Actor::User).unwrap().unwrap_err();
+        let undone = undo(folder, &renamed.loaded.undo[0], &Actor::User).unwrap();
+        if title.is_empty() {
+            undone.unwrap();
+            let text = fs::read_to_string(&file).unwrap();
+            assert!(
+                text.contains("# mine") && !text.contains("waits for"),
+                "{text}"
+            );
+            continue;
+        }
         let title = title.into();
-        assert_eq!(refused, Refusal::Moved { title });
+        assert_eq!(undone.unwrap_err(), Refusal::Moved { title });
         assert_eq!(files(folder), before);
     }
 }

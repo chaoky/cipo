@@ -8,6 +8,7 @@
 mod app;
 mod config;
 mod model;
+mod notice;
 mod programs;
 mod search;
 mod source;

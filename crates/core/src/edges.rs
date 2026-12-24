@@ -92,6 +92,10 @@ pub fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> 
     Ok(Change {
         node: from.id.clone(),
         writes: vec![Write::Save(source)],
+        detail: Some(Detail::Edge {
+            from: from.title.clone(),
+            to: to.title.clone(),
+        }),
         ..Change::new(Verb::RemoveEdge)
     })
 }

@@ -51,6 +51,8 @@ export component ToastButton inherits Press {
 // Something that has happened, with buttons for what to do about it.
 export component ToastView inherits Rectangle {
     in property <string> text;
+    // How many others there are behind it.
+    in property <int> more;
     in property <bool> has-buttons;
     height: 52px;
     background: Theme.paper;
@@ -59,7 +61,7 @@ export component ToastView inherits Rectangle {
     drop-shadow-offset-y: 8px;
     drop-shadow-color: Theme.shadow;
     accessible-role: region;
-    accessible-label: root.text;
+    accessible-label: root.more == 0 ? root.text : root.text + ", and " + root.more + " more";
     accessible-live-region: polite;
 
     HorizontalLayout {
@@ -77,6 +79,14 @@ export component ToastView inherits Rectangle {
             overflow: elide;
             font-size: 15px;
             color: Theme.ink;
+        }
+
+        // Apart, so that a long title doesn't hide it.
+        if root.more > 0: Text {
+            text: "+" + root.more;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.ink-soft;
         }
 
         @children

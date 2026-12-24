@@ -55,42 +55,67 @@ fn is_behind(project: &Path) -> bool {
     note.symlink_metadata().is_ok()
 }
 
-/// The latest lines, back to the first one that will do, and the newest first. `None` without such a line, or
-/// if the last one isn't whole.
-pub fn since(project: &Path, will_do: impl Fn(&str) -> bool) -> Result<Option<Vec<String>>> {
-    let path = teia_folder(project).join(".local").join(NAME);
-    if is_behind(project) || !path.symlink_metadata().is_ok_and(|about| about.is_file()) {
-        return Ok(None);
+/// The lines from the newest to the oldest. None if the last one isn't whole, or missing. They end early where the
+/// log can't be read.
+pub fn backwards(project: &Path) -> impl Iterator<Item = String> {
+    let folder = teia_folder(project).join(".local");
+    let names = (!is_behind(project)).then_some([NAME, OLD]);
+    // Without the newer file, nobody knows what came after the older one.
+    let files = names.into_iter().flatten();
+    let files = files.map_while(move |name| Backwards::open(&folder.join(name)));
+    files.flatten()
+}
+
+/// One file of the log, read from its end.
+struct Backwards {
+    file: File,
+    /// Where `text` starts in it.
+    start: u64,
+    /// What's read and not given yet. It ends with a line break, unless it's empty.
+    text: Vec<u8>,
+    size: u64,
+}
+
+impl Backwards {
+    fn open(path: &Path) -> Option<Self> {
+        let about = path.symlink_metadata().ok()?;
+        let mut log = Self {
+            file: File::open(path).ok().filter(|_| about.is_file())?,
+            start: about.len(),
+            text: vec![],
+            size: CHUNK,
+        };
+        log.read_more().ok()?;
+        (log.text.last() == Some(&b'\n')).then_some(log)
     }
-    let mut log = File::open(path)?;
-    let length = log.metadata()?.len();
-    let mut size = CHUNK;
-    loop {
-        let start = length.saturating_sub(size);
-        let mut end = vec![];
-        log.seek(SeekFrom::Start(start))?;
-        log.read_to_end(&mut end)?;
-        if end.pop() != Some(b'\n') {
-            return Ok(None);
-        }
-        let mut lines = end.rsplit(|byte| *byte == b'\n').peekable();
-        let mut found = vec![];
-        while let Some(line) = lines.next() {
-            // The first one read can be the end of a longer line.
-            if start > 0 && lines.peek().is_none() {
-                break;
+
+    /// Each time more than before, because a line can be long.
+    fn read_more(&mut self) -> Result<()> {
+        let start = self.start.saturating_sub(self.size);
+        let mut text = vec![0; (self.start - start) as usize];
+        self.file.seek(SeekFrom::Start(start))?;
+        self.file.read_exact(&mut text)?;
+        text.append(&mut self.text);
+        (self.start, self.text, self.size) = (start, text, self.size * 2);
+        Ok(())
+    }
+}
+
+impl Iterator for Backwards {
+    type Item = String;
+
+    fn next(&mut self) -> Option<String> {
+        loop {
+            let line = self.text.strip_suffix(b"\n").unwrap_or_default();
+            let at = memchr::memrchr(b'\n', line);
+            let from = at.map(|at| at + 1).or((self.start == 0).then_some(0));
+            if let Some(from) = from {
+                let mut line = self.text.split_off(from);
+                line.pop()?;
+                return String::from_utf8(line).ok();
             }
-            let line = String::from_utf8(line.to_vec())?;
-            let is_enough = will_do(&line);
-            found.push(line);
-            if is_enough {
-                return Ok(Some(found));
-            }
+            self.read_more().ok()?;
         }
-        if start == 0 {
-            return Ok(None);
-        }
-        size *= 8;
     }
 }
 
@@ -152,11 +177,7 @@ mod tests {
     fn the_last_line_is_found_unless_it_is_torn() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
-        let last = || {
-            since(folder, |_| true)
-                .unwrap()
-                .map(|lines| lines[0].clone())
-        };
+        let last = || backwards(folder).next();
         assert_eq!(last(), None);
         for size in [1, CHUNK - 1, CHUNK, 20 * CHUNK] {
             let line = "x".repeat(size as usize);
@@ -171,19 +192,18 @@ mod tests {
     }
 
     #[test]
-    fn lines_that_will_not_do_are_passed_over() {
+    fn lines_come_back_from_the_newest_on() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
-        let back_to = |start: &str| since(folder, |line| line.starts_with(start)).unwrap();
         let long = "x".repeat(3 * CHUNK as usize);
-        for line in ["one", &long, "two", "three"] {
+        let lines = ["one", &long, "two", "three", &long, &long];
+        for line in lines {
             append(folder, line, FULL).unwrap();
         }
-        assert_eq!(back_to("t").unwrap(), ["three"]);
-        assert_eq!(back_to("two").unwrap(), ["three", "two"]);
-        assert_eq!(back_to("x").unwrap(), ["three", "two", &long]);
-        assert_eq!(back_to("one").unwrap().len(), 4);
-        assert_eq!(back_to("four"), None);
+        // The last one is there already.
+        assert!(backwards(folder).eq(lines[..5].iter().rev().copied()));
+        fall_behind(folder).unwrap();
+        assert_eq!(backwards(folder).next(), None);
     }
 
     #[test]
@@ -194,6 +214,8 @@ mod tests {
         }
         assert_eq!(read(folder.path(), OLD), "line 2\nline 3\n");
         assert_eq!(read(folder.path(), NAME), "line 4\n");
+        let all: Vec<_> = backwards(folder.path()).collect();
+        assert_eq!(all, ["line 4", "line 3", "line 2"]);
     }
 
     #[test]

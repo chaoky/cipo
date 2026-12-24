@@ -320,8 +320,7 @@ impl Tools {
     /// Delete a node and the edges that lead to it. Nodes it leads to stay.
     ///
     /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
-    /// closed, and a working one is refused. You can't delete your own node. undo brings it back, until
-    /// the next change to the map.
+    /// closed, and a working one is refused. You can't delete your own node. undo brings it back.
     #[tool(annotations(destructive_hint = true))]
     async fn delete_node(
         &self,
@@ -460,16 +459,18 @@ impl Tools {
         Ok(json!({ "stopped": id }).to_string())
     }
 
-    /// Take back your last change to the map, if nobody has changed anything since. Deleting a node, and
-    /// every change to edges and their kinds, can be undone.
+    /// Take back your last change to the map. Deleting and editing a node, and every change to edges and their
+    /// kinds, can be undone. What others changed since stays, and if that was about the same, this is refused.
     ///
     /// A deleted node comes back with its edges. Its program isn't started again, but an agent keeps its
     /// conversation. You can't undo what the user or another agent did.
     #[tool(annotations(destructive_hint = false))]
     fn undo(&self) -> Result<String, String> {
-        let latest = store::load(&self.project).map_err(explain)?.undo;
-        let latest = latest.ok_or_else(|| format!("There's nothing to undo. {UNDOABLE}"))?;
+        let loaded = store::load(&self.project).map_err(explain)?;
         let actor = Actor::Agent(self.node.clone());
+        let mut others = loaded.undo.into_iter().filter(|change| change.by != actor);
+        let latest = store::own_latest(&self.project, &self.node).or_else(|| others.next());
+        let latest = latest.ok_or_else(|| format!("There's nothing to undo. {UNDOABLE}"))?;
         let done = store::undo(&self.project, &latest, &actor)
             .map_err(explain)?
             .map_err(explain_refusal)?;
@@ -549,7 +550,7 @@ impl Tools {
 }
 
 const UNDOABLE: &str =
-    "Only deleting and changes to edges can be undone, and only until the next change.";
+    "Only deleting, editing and changes to edges can be undone, and only your last change.";
 
 fn has_edge(project: &Project, link: &Link) -> bool {
     let edges = project
@@ -739,8 +740,8 @@ impl ServerHandler for Tools {
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. edit_node needs \
                  the version you read, and is refused if the user has changed the node since: read \
-                 it again, and keep what they wrote. undo takes back your last change, if you deleted a node \
-                 or changed edges. \
+                 it again, and keep what they wrote. undo takes back your last change, if you deleted or \
+                 edited a node, or changed edges. \
                  SendMessage only reaches an agent that's on, so call start_node first if it's asleep. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \

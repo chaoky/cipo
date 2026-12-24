@@ -141,7 +141,7 @@ pub enum Verb {
     RemoveEdge,
     /// Of an edge, whatever nodes have it.
     EditKind,
-    /// Of the latest change, whatever node it was about.
+    /// Of an earlier change, whatever node it was about.
     Undo,
     /// Starts an agent with its old conversation. It changes no file, so it's no [`Command`].
     Resume,
@@ -154,9 +154,11 @@ pub enum Verb {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Detail {
+    /// The edge it's about, with the titles of its nodes.
+    Edge { from: String, to: String },
     /// A note was made for the edge.
     NewNote { title: String },
-    /// A kind has got another name.
+    /// A kind has got another name, or a node another title.
     Renamed { from: String, to: String },
 }
 
@@ -170,14 +172,20 @@ impl Verb {
         Self::Delete,
     ];
 
-    /// Undo goes back one step only. Making or editing something is undone by deleting it or editing it
-    /// again.
-    pub fn can_be_undone(self) -> bool {
+    /// Whether it takes something away or replaces it, so the user is told and can take it back. Adding
+    /// something isn't, nor is the user's own typing.
+    pub fn is_destructive(self, by: &Actor) -> bool {
         match self {
-            Self::Delete | Self::AddEdge | Self::RemoveEdge | Self::EditKind => true,
-            Self::Create | Self::Edit | Self::Undo => false,
+            Self::Delete | Self::RemoveEdge | Self::EditKind => true,
+            Self::Edit => matches!(by, Actor::Agent(_)),
+            Self::Create | Self::AddEdge | Self::Undo => false,
             Self::Resume | Self::Sleep | Self::Summarise | Self::MarkOutdated => false,
         }
+    }
+
+    /// A new node can have got a text or a conversation since, so that's undone by deleting it.
+    pub fn can_be_undone(self, by: &Actor) -> bool {
+        self.is_destructive(by) || self == Self::AddEdge
     }
 
     /// Whether it only follows what a program does. That's nobody's change to the project, so the one before
@@ -263,7 +271,7 @@ pub enum Refusal {
     Changed {
         title: String,
     },
-    /// Another change has been made since the one they want to undo.
+    /// The change has been undone already, or the log doesn't have it.
     Late,
     /// An agent asks to undo somebody else's change.
     NotYours,
@@ -334,7 +342,7 @@ impl fmt::Display for Refusal {
                 f,
                 "\"{title}\" has changed since you opened it. Nothing was saved over it."
             ),
-            Self::Late => f.write_str("Something else has changed since, so this can't be undone."),
+            Self::Late => f.write_str("This can't be undone any more."),
             Self::NotYours => f.write_str("The last change wasn't yours, so you can't undo it."),
             Self::Moved { title } => {
                 write!(f, "\"{title}\" has changed since, so this can't be undone.")
@@ -624,10 +632,15 @@ fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Edit, &new.node, actor)?;
     let edited = with_edit(node, &new)?;
     unchanged(node, Some(new.seen))?;
+    let detail = (edited.title != node.title).then(|| Detail::Renamed {
+        from: node.title.clone(),
+        to: edited.title.clone(),
+    });
     let write = (!edited.version().same_content(node.version())).then_some(Write::Save(edited));
     Ok(Change {
         node: new.node,
         writes: write.into_iter().collect(),
+        detail,
         ..Change::new(Verb::Edit)
     })
 }

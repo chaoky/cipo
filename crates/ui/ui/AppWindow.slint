@@ -313,6 +313,7 @@ export component AppWindow inherits Window {
                         y: parent.height - self.height - 12px;
                         width: min(self.preferred-width, parent.width - 24px);
                         text: self.choice ? Teia.conflict.text : Teia.toast.text;
+                        more: self.choice ? 0 : Teia.toast.more;
                         has-buttons: self.choice || Teia.toast.can-undo;
 
                         if toast.choice: ToastButton {
@@ -336,10 +337,10 @@ export component AppWindow inherits Window {
                         if !toast.choice && Teia.toast.can-undo: ToastButton {
                             label: "Undo";
                             more: "Ctrl+Z";
-                            about: Teia.toast.node + Teia.toast.text;
+                            about: Teia.toast.text + Teia.toast.more;
                             holds: Keyboard.undo;
                             chosen => {
-                                Teia.undo();
+                                Teia.undo-shown();
                             }
                         }
                     }

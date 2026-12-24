@@ -5,6 +5,23 @@ Questions that came up while you slept, what a subagent recommended, what was do
 Paid prompts used: 2 of about 10, both short Haiku ones for the sleep step: one to make a conversation that used a tool, one to
 summarise it. Both worked. They left a transcript in `~/.claude/projects/-tmp-claude-1000-s-539340423341-scratchpad-step5-paid/`.
 
+## Your decisions, 24 December
+
+These replace the entries they name.
+
+- **teia never messages your agents by itself.** Replaces 20, 24, 24a and 24b: no summaries when teia opens, and none written just because an
+  agent goes to sleep. You ask for one with **Recap** in the `…` menu.
+- **Recap uses the way Claude Code's agents message each other**, not typing and not a separate copy of the conversation.
+- **teia never types into agents.** Settles 36 and 37: `send_input` isn't built at all.
+- **No inbox for agents.** Replaces 35: `leave_message` isn't built.
+- **Every destructive action shows a toast with Undo**, from the window or from Claude. Extends 14c and 18: saving a note's
+  text no longer ends the offer.
+- **teia doesn't save scrollback.** It uses only what Rex provides. Replaces 28, 29, 29a, 29b and 29c, and commit `5003886` gets reverted.
+  "Delete anyway" isn't needed then. Archive won't save output either.
+- **Archive has one rule for every node.** It takes the node and everything inside it, and terminals simply close. Restoring one
+  gives a new shell in its folder. No special case or extra text for terminals.
+- The second click in the tree (9) and Ctrl+K in a terminal (25) stay as they are. I suggested that, and you didn't object.
+
 ## Decisions
 
 Each one follows the subagent's recommendation unless it says otherwise.
