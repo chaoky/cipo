@@ -79,9 +79,9 @@ impl Client {
     }
 
     async fn create_session(&self, label: &str) -> Result<String> {
-        let answer = self
-            .call("session.create", json!({ "label": label }))
-            .await?;
+        // With the same key, programs that get here at the same time are given the same session.
+        let request = json!({ "label": label, "idempotency_key": format!("teia:{label}") });
+        let answer = self.call("session.create", request).await?;
         text(&answer["session_id"]).context("Rex created no session")
     }
 

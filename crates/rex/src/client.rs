@@ -147,7 +147,9 @@ async fn carry(
             },
         }
     }
-    // Dropping the senders tells everyone who still waits.
+    // The client counts as closed before anyone who still waits hears of it. Dropping their senders
+    // is what tells them.
+    drop(outgoing);
     waiting.lock().unwrap().clear();
 }
 

@@ -142,3 +142,20 @@ async fn a_restarted_server_has_a_new_name() -> Result<()> {
     assert_ne!(before, after);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn programs_that_connect_at_once_share_a_session() -> Result<()> {
+    let server = Server::start().await?;
+    let mut programs = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let socket = server.socket();
+        programs.spawn(async move {
+            let (client, _events) = Client::connect(&socket).await?;
+            client.open_session("teia").await
+        });
+    }
+    let sessions = programs.join_all().await;
+    let sessions = sessions.into_iter().collect::<Result<Vec<_>>>()?;
+    assert!(sessions.iter().all(|session| *session == sessions[0]));
+    Ok(())
+}
