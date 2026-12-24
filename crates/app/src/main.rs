@@ -29,9 +29,16 @@ fn main() -> Result<()> {
                         Box::pin(async move { app::start_agent(&config, &id).await })
                     })
                 },
-                stop: Box::new(move |id| {
+                ask: {
                     let config = config.clone();
-                    Box::pin(async move { app::stop(&config, &id).await })
+                    Box::new(move |id| {
+                        let config = config.clone();
+                        Box::pin(async move { app::ask_program(&config, &id).await })
+                    })
+                },
+                close: Box::new(move |terminal| {
+                    let config = config.clone();
+                    Box::pin(async move { app::close_terminal(&config, &terminal).await })
                 }),
             })
         }

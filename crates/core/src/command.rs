@@ -1,0 +1,567 @@
+//! What the user and Claude can do to the project, and when. The rules for both are here, so that a menu,
+//! a tool's answer and the change itself always agree. Nothing here reads files or a clock, or knows Rex.
+
+use crate::{Edge, Kind, Local, Node, Project, Terminal, Version};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fmt};
+
+/// Who asks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Actor {
+    User,
+    /// The node of the agent that asks.
+    Agent(String),
+}
+
+#[derive(Clone, Debug)]
+pub enum Command {
+    Create(NewNode),
+    Delete {
+        node: String,
+        /// The version it was decided on. `None` takes the node as it is.
+        seen: Option<Version>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct NewNode {
+    pub kind: Kind,
+    pub title: String,
+    /// For a note. An agent and a terminal start empty.
+    pub text: String,
+    /// A new edge that leads to it.
+    pub from: Option<Source>,
+}
+
+/// Where an edge comes from, and its kind.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub node: String,
+    pub kind: String,
+}
+
+/// A command without its details, for menus and the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verb {
+    /// On a node: adds one that it leads to.
+    Create,
+    Delete,
+}
+
+impl Verb {
+    const ALL: [Self; 2] = [Self::Create, Self::Delete];
+}
+
+/// What Rex last said about a node's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Program {
+    Working,
+    /// Idle, waiting for the user, ended or gone.
+    Resting,
+}
+
+/// By terminal, because a node can have got another one since Rex was asked. For one that's missing here,
+/// nobody knows.
+pub type Programs = BTreeMap<Terminal, Program>;
+
+/// Everything the rules look at.
+#[derive(Clone, Copy)]
+pub struct Now<'a> {
+    pub project: &'a Project,
+    pub local: &'a Local,
+    pub programs: &'a Programs,
+}
+
+/// Something to do with a node, and why it can't be done now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub verb: Verb,
+    pub refused: Option<Refusal>,
+}
+
+/// Shown to the user as it is. Claude's tools add what helps an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// With the ID that nobody has.
+    NoNode(String),
+    /// An agent asks this for its own node.
+    Own,
+    Working {
+        title: String,
+    },
+    /// It has a program, but Rex doesn't say what that's doing.
+    Unknown {
+        title: String,
+    },
+    /// It's no longer the version that the command was decided on.
+    Changed {
+        title: String,
+    },
+    /// The request makes no sense, for this reason.
+    Wrong(String),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::NoNode(id) => write!(f, "There is no node \"{id}\"."),
+            Self::Own => write!(
+                f,
+                "This is your own node, and you're working. The user can delete it."
+            ),
+            Self::Working { title } => {
+                write!(f, "\"{title}\" is working. Wait for it, or interrupt it.")
+            }
+            Self::Unknown { title } => write!(
+                f,
+                "Rex isn't answering, so nobody knows if \"{title}\" is working."
+            ),
+            Self::Changed { title } => write!(
+                f,
+                "\"{title}\" has changed since you opened it. Nothing was saved over it."
+            ),
+            Self::Wrong(reason) => f.write_str(reason),
+        }
+    }
+}
+
+/// What a command comes down to.
+#[derive(Clone, Debug)]
+pub struct Change {
+    pub verb: Verb,
+    /// The node it's about.
+    pub node: String,
+    pub writes: Vec<Write>,
+    pub effects: Vec<Effect>,
+}
+
+/// A change to the project's files. In an order that never leaves an edge to a missing node.
+#[derive(Clone, Debug)]
+pub enum Write {
+    Save(Node),
+    Remove(String),
+}
+
+/// What's left to do outside the files. Whoever gave the command does it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Close(Terminal),
+}
+
+/// Everything there is to do with a node. What's impossible is there too, with the reason.
+pub fn available(now: &Now, node: &Node, actor: &Actor) -> Vec<Action> {
+    let action = |verb| Action {
+        verb,
+        refused: refusal(now, verb, node, actor),
+    };
+    Verb::ALL.map(action).into()
+}
+
+/// Works out what a command changes, or why it can't be done.
+pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refusal> {
+    match command {
+        Command::Create(new) => create(now, new, actor),
+        Command::Delete { node, seen } => delete(now, &node, seen, actor),
+    }
+}
+
+/// The one place that says what may be done to a node.
+fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
+    match verb {
+        Verb::Create => None,
+        Verb::Delete => own(node, actor).or_else(|| busy(now, node)),
+    }
+}
+
+fn own(node: &Node, actor: &Actor) -> Option<Refusal> {
+    matches!(actor, Actor::Agent(id) if *id == node.id).then_some(Refusal::Own)
+}
+
+/// Without a saved terminal, nothing runs, so Rex needn't be there.
+fn busy(now: &Now, node: &Node) -> Option<Refusal> {
+    let terminal = terminal(now, node)?;
+    let title = node.title.clone();
+    match now.programs.get(terminal) {
+        Some(Program::Resting) => None,
+        Some(Program::Working) => Some(Refusal::Working { title }),
+        None => Some(Refusal::Unknown { title }),
+    }
+}
+
+fn terminal<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Terminal> {
+    now.local.nodes.get(&node.id)?.terminal.as_ref()
+}
+
+/// The node, if this may be done to it.
+fn allowed<'a>(now: &Now<'a>, verb: Verb, id: &str, actor: &Actor) -> Result<&'a Node, Refusal> {
+    let node = now.project.get(id);
+    let node = node.ok_or_else(|| Refusal::NoNode(id.into()))?;
+    refusal(now, verb, node, actor).map_or(Ok(node), Err)
+}
+
+fn unchanged(node: &Node, seen: Option<Version>) -> Result<(), Refusal> {
+    match seen {
+        Some(seen) if !seen.same_content(node.version()) => Err(Refusal::Changed {
+            title: node.title.clone(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Takes out the edges that lead to the node too. Nodes that were only inside it stay.
+fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<Change, Refusal> {
+    let node = allowed(now, Verb::Delete, id, actor)?;
+    unchanged(node, seen)?;
+    let nodes = now.project.nodes.iter();
+    let sources = nodes.filter(|other| other.edges.iter().any(|edge| edge.to == id));
+    Ok(Change {
+        verb: Verb::Delete,
+        node: id.into(),
+        writes: sources
+            .map(|source| Write::Save(without_edges_to(source, id)))
+            .chain([Write::Remove(id.into())])
+            .collect(),
+        effects: terminal(now, node)
+            .map(|terminal| Effect::Close(terminal.clone()))
+            .into_iter()
+            .collect(),
+    })
+}
+
+fn create(now: &Now, new: NewNode, actor: &Actor) -> Result<Change, Refusal> {
+    let from = match &new.from {
+        Some(from) => Some((
+            allowed(now, Verb::Create, &from.node, actor)?,
+            edge_kind(now.project, &from.kind)?,
+        )),
+        None => None,
+    };
+    let node = plan(now, new, from.as_ref().map(|(source, _)| *source))?;
+    let id = node.id.clone();
+    let source = from.map(|(source, kind)| {
+        let to = id.clone();
+        Write::Save(with_edge(source, Edge { to, kind }))
+    });
+    Ok(Change {
+        verb: Verb::Create,
+        node: id,
+        writes: [Write::Save(node)].into_iter().chain(source).collect(),
+        effects: vec![],
+    })
+}
+
+/// The node that a request asks for, in the folder of the one it comes from.
+fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refusal> {
+    let title = one_line(&new.title, "A title")?;
+    if new.kind != Kind::Note && !new.text.trim().is_empty() {
+        let reason = "Only a note can be given a text. Agents and terminals start empty.";
+        return Err(Refusal::Wrong(reason.into()));
+    }
+    Ok(Node {
+        id: free_id(now, &title),
+        title,
+        dir: source.and_then(|source| source.dir.clone()),
+        kind: new.kind,
+        version: 1,
+        edges: vec![],
+        body: new.text,
+    })
+}
+
+/// Names that differ only in case are one kind.
+fn edge_kind(project: &Project, name: &str) -> Result<String, Refusal> {
+    let name = one_line(name, "A kind of edge")?;
+    let kinds = project.edge_kinds();
+    let known = kinds
+        .iter()
+        .find(|kind| kind.to_lowercase() == name.to_lowercase());
+    Ok(known.map_or(name, |kind| kind.to_string()))
+}
+
+fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Refusal::Wrong(format!("{what} can't be empty.")));
+    }
+    if text.contains('\n') {
+        return Err(Refusal::Wrong(format!("{what} is one line.")));
+    }
+    Ok(text.into())
+}
+
+/// Not the ID of a deleted node that this computer still knows, or the new one would get its
+/// conversation.
+fn free_id(now: &Now, title: &str) -> String {
+    let taken = |id: &str| now.project.get(id).is_some() || now.local.nodes.contains_key(id);
+    first_free(taken, |attempt| random_id(title, attempt))
+}
+
+fn first_free(taken: impl Fn(&str) -> bool, id: impl Fn(u32) -> String) -> String {
+    let mut attempt = 0;
+    loop {
+        let id = id(attempt);
+        if !taken(&id) {
+            return id;
+        }
+        attempt = attempt.wrapping_add(1);
+    }
+}
+
+/// Four hex digits that no other computer is likely to pick for the same project.
+fn random_id(title: &str, attempt: u32) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    format!(
+        "{:04x}",
+        RandomState::new().hash_one((title, attempt)) as u16
+    )
+}
+
+fn with_edge(node: &Node, edge: Edge) -> Node {
+    let mut node = node.clone();
+    node.edges.push(edge);
+    node.version += 1;
+    node
+}
+
+fn without_edges_to(node: &Node, id: &str) -> Node {
+    let mut node = node.clone();
+    node.edges.retain(|edge| edge.to != id);
+    node.version += 1;
+    node
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Running, graph::tests::project};
+
+    fn terminal_of(id: &str) -> Terminal {
+        ("s".to_owned(), format!("of {id}")).into()
+    }
+
+    fn local(nodes: &[&str]) -> Local {
+        let running = |id: &&str| {
+            let terminal = Some(terminal_of(id));
+            let claude_session = Some("talk".into());
+            let running = Running {
+                terminal,
+                claude_session,
+                messaged: None,
+            };
+            (id.to_string(), running)
+        };
+        Local {
+            nodes: nodes.iter().map(running).collect(),
+            ..Default::default()
+        }
+    }
+
+    fn agent(id: &str) -> Actor {
+        Actor::Agent(id.into())
+    }
+
+    fn delete(id: &str) -> Command {
+        Command::Delete {
+            node: id.into(),
+            seen: None,
+        }
+    }
+
+    fn new(title: &str, from: Option<(&str, &str)>) -> NewNode {
+        NewNode {
+            kind: Kind::Note,
+            title: title.into(),
+            text: "Text".into(),
+            from: from.map(|(node, kind)| Source {
+                node: node.into(),
+                kind: kind.into(),
+            }),
+        }
+    }
+
+    fn saved<'a>(change: &'a Change) -> Vec<&'a Node> {
+        let node = |write: &'a Write| match write {
+            Write::Save(node) => Some(node),
+            Write::Remove(_) => None,
+        };
+        change.writes.iter().filter_map(node).collect()
+    }
+
+    /// What deleting `a` is refused for, after checking that `available` says the same.
+    fn refused(local: &Local, programs: &Programs, kind: Kind, actor: &Actor) -> Option<Refusal> {
+        let mut project = project(&[("a", "b"), ("b", "")]);
+        project.nodes[0].kind = kind;
+        let now = Now {
+            project: &project,
+            local,
+            programs,
+        };
+        let node = &project.nodes[0];
+        for Action { verb, refused } in available(&now, node, actor) {
+            let command = match verb {
+                Verb::Create => Command::Create(new("X", Some(("a", "leads to")))),
+                Verb::Delete => delete("a"),
+            };
+            assert_eq!(apply(&now, command, actor).err(), refused);
+        }
+        apply(&now, delete("a"), actor).err()
+    }
+
+    #[test]
+    fn a_menu_and_the_change_itself_agree() {
+        let (runs, nothing) = (local(&["a"]), Local::default());
+        let says = |program| Programs::from([(terminal_of("a"), program)]);
+        let title = || "a".to_owned();
+        for kind in [Kind::Agent, Kind::Note, Kind::Terminal] {
+            for actor in [Actor::User, agent("b")] {
+                let refused = |local, programs| refused(local, &programs, kind, &actor);
+                assert_eq!(
+                    refused(&runs, says(Program::Working)),
+                    Some(Refusal::Working { title: title() })
+                );
+                assert_eq!(
+                    refused(&runs, Programs::new()),
+                    Some(Refusal::Unknown { title: title() })
+                );
+                let older = [(terminal_of("a before"), Program::Resting)];
+                assert_eq!(
+                    refused(&runs, older.into()),
+                    Some(Refusal::Unknown { title: title() })
+                );
+                assert_eq!(refused(&runs, says(Program::Resting)), None);
+                assert_eq!(refused(&nothing, Programs::new()), None);
+            }
+            // An agent is working when it asks, whatever Rex says.
+            for programs in [says(Program::Resting), Programs::new()] {
+                let own = refused(&runs, &programs, kind, &agent("a"));
+                assert_eq!(own, Some(Refusal::Own));
+            }
+        }
+    }
+
+    #[test]
+    fn deleting_takes_the_edges_along_and_closes_the_program() {
+        let project = project(&[("a", "b c b:groups"), ("b", "c"), ("c", "")]);
+        let now = Now {
+            project: &project,
+            local: &local(&["b"]),
+            programs: &[(terminal_of("b"), Program::Resting)].into(),
+        };
+        let change = apply(&now, delete("b"), &Actor::User).unwrap();
+        let [a] = saved(&change)[..] else {
+            panic!("only one node leads to it");
+        };
+        assert_eq!((&a.id[..], a.version, a.edges.len()), ("a", 2, 1));
+        assert!(matches!(change.writes.last(), Some(Write::Remove(id)) if id == "b"));
+        let terminal = now.local.nodes["b"].terminal.clone().unwrap();
+        assert_eq!(change.effects, [Effect::Close(terminal)]);
+        let nobody = apply(&now, delete("x"), &Actor::User).unwrap_err();
+        assert_eq!(nobody, Refusal::NoNode("x".into()));
+    }
+
+    #[test]
+    fn a_node_that_changed_since_it_was_read_is_left_alone() {
+        let before = project(&[("a", ""), ("b", "")]);
+        let seen = Some(before.nodes[0].version());
+        let try_after = |change: fn(&mut Node)| {
+            let mut project = before.clone();
+            change(&mut project.nodes[0]);
+            let now = Now {
+                project: &project,
+                local: &Local::default(),
+                programs: &Programs::new(),
+            };
+            let node = "a".into();
+            apply(&now, Command::Delete { node, seen }, &Actor::User).err()
+        };
+        let changed = |title: &str| {
+            let title = title.into();
+            Some(Refusal::Changed { title })
+        };
+        assert_eq!(try_after(|_| {}), None);
+        // By hand, which leaves the number.
+        assert_eq!(try_after(|a| a.body = "New".into()), changed("a"));
+        assert_eq!(try_after(|a| a.title = "New".into()), changed("New"));
+        assert_eq!(try_after(|a| a.dir = Some("x".into())), changed("a"));
+        let edge = |a: &mut Node| {
+            *a = with_edge(
+                a,
+                Edge {
+                    to: "b".into(),
+                    kind: "needs".into(),
+                },
+            )
+        };
+        assert_eq!(try_after(edge), None);
+    }
+
+    #[test]
+    fn a_new_node_gets_its_edge_and_its_folder() {
+        let mut project = project(&[("a", "b:needs"), ("b", "")]);
+        project.nodes[0].dir = Some("shop".into());
+        let now = Now {
+            project: &project,
+            local: &Local::default(),
+            programs: &Programs::new(),
+        };
+        let create = |new| apply(&now, Command::Create(new), &agent("a"));
+        let change = create(new("Payments", Some(("a", "Needs")))).unwrap();
+        let [node, a] = saved(&change)[..] else {
+            panic!("the new node first, and then what leads to it");
+        };
+        assert_eq!((&node.title[..], &node.body[..]), ("Payments", "Text"));
+        assert_eq!(
+            (&node.id, node.dir.as_deref()),
+            (&change.node, Some("shop"))
+        );
+        let last = a.edges.last().unwrap();
+        assert_eq!(
+            (&last.to, &last.kind[..], a.version),
+            (&node.id, "needs", 2)
+        );
+        assert_eq!(saved(&create(new("Alone", None)).unwrap()).len(), 1);
+
+        let nobody = create(new("X", Some(("nobody", "needs")))).unwrap_err();
+        assert_eq!(nobody, Refusal::NoNode("nobody".into()));
+        let agent_with_text = NewNode {
+            kind: Kind::Agent,
+            ..new("X", None)
+        };
+        for (wrong, reason) in [
+            (new("X", Some(("a", " "))), "A kind of edge can't be empty."),
+            (new("  ", None), "A title can't be empty."),
+            (new("a\nb", None), "A title is one line."),
+            (
+                agent_with_text,
+                "Only a note can be given a text. Agents and terminals start empty.",
+            ),
+        ] {
+            assert_eq!(create(wrong).unwrap_err(), Refusal::Wrong(reason.into()));
+        }
+    }
+
+    #[test]
+    fn a_new_id_is_nobodys_and_never_was() {
+        let ids = ["a", "gone", "gone", "free"];
+        let project = project(&[("a", "")]);
+        let local = local(&["gone"]);
+        let taken = |id: &str| project.get(id).is_some() || local.nodes.contains_key(id);
+        assert_eq!(first_free(taken, |n| ids[n as usize].into()), "free");
+
+        // With all but a few IDs taken by deleted nodes, only those few are given out.
+        let all = (0..=u16::MAX).map(|n| format!("{n:04x}"));
+        let nodes = all.skip(64).map(|id| (id, Running::default())).collect();
+        let now = Now {
+            project: &project,
+            local: &Local {
+                nodes,
+                ..Default::default()
+            },
+            programs: &Programs::new(),
+        };
+        let id = free_id(&now, "New");
+        assert!(id < "0040".into(), "{id}");
+    }
+}

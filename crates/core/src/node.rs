@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::{fmt, str::FromStr};
 
 const FENCE: &str = "+++";
 
@@ -46,6 +47,49 @@ fn first_version() -> u64 {
     1
 }
 
+/// Which state of a node somebody has read, written as `12-3fa9c1d2`. The number is for people. It stays
+/// the same when a file is edited by hand, and git can bring an old one back, so only the content is
+/// compared. Edges aren't part of it, because Claude adding a node shouldn't get in the user's way.
+#[derive(Clone, Copy, Debug)]
+pub struct Version {
+    number: u64,
+    content: u32,
+}
+
+impl Version {
+    pub fn same_content(self, other: Self) -> bool {
+        self.content == other.content
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}-{:08x}", self.number, self.content)
+    }
+}
+
+impl FromStr for Version {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let parts = text.trim().split_once('-');
+        let version = parts.and_then(|(number, content)| {
+            Some(Self {
+                number: number.parse().ok()?,
+                content: u32::from_str_radix(content, 16).ok()?,
+            })
+        });
+        version.with_context(|| format!("\"{text}\" isn't a version"))
+    }
+}
+
+/// FNV-1a. By hand, because the standard library's hash may change with the compiler.
+fn hash(bytes: impl Iterator<Item = u8>) -> u32 {
+    bytes.fold(0x811c_9dc5, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
 impl Node {
     pub fn parse(id: &str, text: &str) -> Result<Self> {
         let (header, body) = split(text)?;
@@ -63,6 +107,17 @@ impl Node {
         let body = self.body.trim();
         let end = if body.is_empty() { "" } else { "\n" };
         Ok(format!("{FENCE}\n{header}{FENCE}\n{body}{end}"))
+    }
+
+    pub fn version(&self) -> Version {
+        // No text holds a zero byte, so the parts can't run into each other.
+        let dir = self.dir.as_ref().map(|dir| ["\0", dir]);
+        let parts = [&self.title[..], "\0", self.body.trim()];
+        let parts = parts.into_iter().chain(dir.into_iter().flatten());
+        Version {
+            number: self.version,
+            content: hash(parts.flat_map(str::bytes)),
+        }
     }
 
     /// The first line of its text worth showing in a hover tip: the next step if it names any.
@@ -169,6 +224,20 @@ The template is ready. **Nothing sends yet.**
         assert_eq!(node.edges[1].kind, "depends on");
         assert!(node.body.starts_with("## Where it stopped"));
         assert_eq!(node.to_text().unwrap(), FILE);
+    }
+
+    #[test]
+    fn a_version_can_be_written_down_and_read_again() {
+        assert_eq!(hash(b"foobar".iter().copied()), 0xbf9c_f968, "FNV-1a");
+        let node = Node::parse("7f3a", FILE).unwrap();
+        let text = node.version().to_string();
+        assert!(text.starts_with("12-") && text.len() == 11, "{text}");
+        let read: Version = text.parse().unwrap();
+        assert!(read.same_content(node.version()));
+        assert_eq!(read.to_string(), text);
+        for wrong in ["", "12", "12-", "x-1", "12-xyz", "12-123456789"] {
+            assert!(wrong.parse::<Version>().is_err(), "{wrong}");
+        }
     }
 
     #[test]

@@ -1,10 +1,10 @@
 use crate::{
     Config,
     model::Model,
-    programs::{self, News},
+    programs::{self, Ask, News},
     terminal::{Pane, Unreadable},
     ui::AppWindow,
-    update::{Effect, Message, update},
+    update::{Effect, Failed, Message, update},
     view::view,
     window::Window,
 };
@@ -15,8 +15,9 @@ use std::{
     rc::{Rc, Weak},
     time::Duration,
 };
-use teia_core::{NewNode, Project};
+use teia_core::{Actor, Command, Done, Project, store};
 use term::Event;
+use tokio::sync::mpsc::UnboundedSender;
 
 /// How long a terminal that can't be read is left alone.
 const RETRY: Duration = Duration::from_secs(1);
@@ -41,6 +42,8 @@ pub struct App {
     model: RefCell<Model>,
     window: Window,
     pane: Pane,
+    /// For the thread that talks to Rex.
+    ask: UnboundedSender<Ask>,
 }
 
 impl App {
@@ -51,7 +54,7 @@ impl App {
         let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
             post(|app| app.send(Message::News(news)));
         });
-        let pane = Pane::new(window.ui.as_weak(), ask, |event| {
+        let pane = Pane::new(window.ui.as_weak(), ask.clone(), |event| {
             post(|app| app.terminal_event(event));
         });
         let app = Rc::new(Self {
@@ -59,6 +62,7 @@ impl App {
             model: RefCell::new(model),
             window,
             pane,
+            ask,
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -72,12 +76,20 @@ impl App {
 
     /// The one way to change something.
     pub fn send(&self, message: Message) {
-        let effect = update(&mut self.model.borrow_mut(), message);
+        let effects = update(&mut self.model.borrow_mut(), message);
         self.show();
+        effects.into_iter().for_each(|effect| self.run(effect));
+    }
+
+    fn run(&self, effect: Effect) {
         match effect {
-            Some(Effect::Reveal) => self.window.reveal_selected(),
-            Some(Effect::Create(node)) => self.create(node),
-            None => {}
+            Effect::Reveal => self.window.reveal_selected(),
+            Effect::Apply(command) => self.apply(command),
+            Effect::Close(terminal) => {
+                // Fails only once the thread has stopped. The terminal is noted in `running.toml`, so
+                // the next one closes it.
+                let _ = self.ask.send(Ask::Close(terminal));
+            }
         }
     }
 
@@ -96,7 +108,10 @@ impl App {
 
     /// Reads the project's files again.
     pub fn reload(&self) {
-        self.send(Message::Loaded(self.load()));
+        let loaded = store::load(&self.config.project);
+        self.send(Message::Loaded(
+            loaded.map_err(|error| format!("{error:#}")),
+        ));
     }
 
     fn show(&self) {
@@ -105,15 +120,20 @@ impl App {
         self.window.show(shown);
     }
 
-    fn load(&self) -> Result<Project, String> {
-        Project::load(&self.config.project).map_err(|error| format!("{error:#}"))
+    fn apply(&self, command: Command) {
+        let applied = self.try_apply(command);
+        if let Err(Failed::Refused(_)) = applied {
+            // The rules saw newer files than the user does.
+            self.reload();
+        }
+        self.send(Message::Applied(applied));
     }
 
-    fn create(&self, node: NewNode) {
-        let created = Project::create(&self.config.project, node)
-            .map_err(|error| format!("{error:#}"))
-            .and_then(|id| Ok((id, self.load()?)));
-        self.send(Message::Created(created));
+    fn try_apply(&self, command: Command) -> Result<Done, Failed> {
+        let programs = self.model.borrow().known_programs();
+        store::change(&self.config.project, command, &Actor::User, &programs)
+            .map_err(|error| Failed::Broken(format!("{error:#}")))?
+            .map_err(Failed::Refused)
     }
 
     /// The window belongs to the app, so its callbacks hold the app weakly.

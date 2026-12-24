@@ -15,20 +15,25 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
-use teia_core::{DEFAULT_EDGE, Edge, Kind, NewNode, Node, Project, Source};
+use teia_core::{
+    Actor, Command, DEFAULT_EDGE, Done, Edge, Effect, Kind, NewNode, Node, Programs, Project,
+    Refusal, Source, Terminal, Version, store,
+};
 
 pub struct Tools {
     pub project: PathBuf,
     /// The node of the agent that's asking.
     pub node: String,
     /// Starts Claude Code for a node.
-    pub start_agent: Effect<Started>,
-    /// Ends a node's program, if it has one that isn't busy.
-    pub stop: Effect<()>,
+    pub start_agent: With<String, Started>,
+    /// Asks what a node's program is doing.
+    pub ask: With<String, Programs>,
+    /// Ends the program in a terminal, whatever it's doing.
+    pub close: With<Terminal, ()>,
 }
 
-/// Does something for the node with this ID.
-pub type Effect<T> = Box<dyn Fn(String) -> Pending<T> + Send + Sync>;
+/// Does something with a terminal, or for the node with this ID.
+pub type With<A, T> = Box<dyn Fn(A) -> Pending<T> + Send + Sync>;
 pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T>> + Send>>;
 
 /// An agent that was just started.
@@ -98,6 +103,9 @@ struct Create {
 struct Delete {
     /// The node's ID.
     id: String,
+    /// The version you read. If the node has changed since, it isn't deleted. Leave it out to delete it
+    /// as it is.
+    version: Option<String>,
 }
 
 #[tool_router]
@@ -121,7 +129,8 @@ impl Tools {
     fn read_node(&self, Parameters(read): Parameters<Read>) -> Result<String, String> {
         let project = self.load()?;
         let id = read.id.as_deref().unwrap_or(&self.node);
-        let node = project.get(id).ok_or_else(|| missing(id))?;
+        let node = project.get(id);
+        let node = node.ok_or_else(|| explain_refusal(Refusal::NoNode(id.into())))?;
         let mut answer = whole(&project, node);
         answer["yours"] = (node.id == self.node).into();
         Ok(answer.to_string())
@@ -145,8 +154,12 @@ impl Tools {
                 kind: create.edge.unwrap_or_else(|| DEFAULT_EDGE.into()),
             }),
         };
-        let id = Project::create(&self.project, node).map_err(explain)?;
+        let done = self.change(Command::Create(node), &Programs::new())?;
+        let id = done.node;
         let mut answer = json!({ "created": id });
+        if let Some(warning) = done.warning {
+            answer["warning"] = warning.into();
+        }
         if is_agent {
             // The node is there either way, so a failed start is a part of the answer.
             answer["agent"] = session((self.start_agent)(id).await);
@@ -161,27 +174,65 @@ impl Tools {
     #[tool(annotations(destructive_hint = true))]
     async fn delete_node(
         &self,
-        Parameters(Delete { id }): Parameters<Delete>,
+        Parameters(Delete { id, version }): Parameters<Delete>,
     ) -> Result<String, String> {
-        if id == self.node {
-            return Err(
-                "This is your own node, and you're working. The user can delete it.".into(),
-            );
+        let seen = version.as_deref().map(read_version).transpose()?;
+        // Without an answer, the rules refuse what has a program.
+        let programs = (self.ask)(id.clone()).await.unwrap_or_default();
+        let node = id.clone();
+        let done = self.change(Command::Delete { node, seen }, &programs)?;
+        let mut answer = json!({
+            "deleted": done.before.get(&id).map(|node| whole(&done.before, node)),
+            "kept_at": store::trash_file(&self.project, &id),
+        });
+        if let Some(warning) = done.warning {
+            answer["warning"] = warning.into();
         }
-        let project = self.load()?;
-        let node = project.get(&id).ok_or_else(|| missing(&id))?;
-        (self.stop)(id.clone()).await.map_err(explain)?;
-        let kept = Project::delete(&self.project, &id).map_err(explain)?;
-        Ok(json!({ "deleted": whole(&project, node), "kept_at": kept }).to_string())
+        if let Err(error) = self.run(done.effects).await {
+            // The node is gone either way, so this is a part of the answer.
+            let reason = format!("{error:#}. teia closes it the next time it connects");
+            answer["still_open"] = reason.into();
+        }
+        Ok(answer.to_string())
     }
 
     fn load(&self) -> Result<Project, String> {
         Project::load(&self.project).map_err(explain)
     }
+
+    fn change(&self, command: Command, programs: &Programs) -> Result<Done, String> {
+        let actor = Actor::Agent(self.node.clone());
+        store::change(&self.project, command, &actor, programs)
+            .map_err(explain)?
+            .map_err(explain_refusal)
+    }
+
+    async fn run(&self, effects: Vec<Effect>) -> Result<()> {
+        for Effect::Close(terminal) in effects {
+            (self.close)(terminal).await?;
+        }
+        Ok(())
+    }
 }
 
-fn missing(id: &str) -> String {
-    format!("There is no node \"{id}\". search_nodes lists them.")
+fn read_version(text: &str) -> Result<Version, String> {
+    let version = text.parse();
+    version.map_err(|error: anyhow::Error| format!("{error:#}. read_node gives the current one."))
+}
+
+/// With what an agent can do about it.
+fn explain_refusal(refusal: Refusal) -> String {
+    match &refusal {
+        Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
+        Refusal::Working { title } => {
+            format!("\"{title}\" is working. Wait for it, or ask the user to interrupt it.")
+        }
+        Refusal::Changed { title } => format!(
+            "\"{title}\" has changed since you read it. Nothing was changed. Read it again with \
+             read_node, and use its new version."
+        ),
+        Refusal::Own | Refusal::Unknown { .. } | Refusal::Wrong(_) => refusal.to_string(),
+    }
 }
 
 fn explain(error: anyhow::Error) -> String {
@@ -223,6 +274,7 @@ fn brief(node: &Node) -> Value {
         "id": node.id,
         "kind": node.kind,
         "title": node.title,
+        "version": node.version().to_string(),
         "gist": node.gist(),
     })
 }
@@ -280,6 +332,7 @@ pub fn serve(tools: Tools) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use teia_core::{Local, Program};
 
     fn tools() -> (tempfile::TempDir, Tools) {
         let folder = tempfile::tempdir().unwrap();
@@ -308,12 +361,8 @@ mod tests {
                     })
                 })
             }),
-            stop: Box::new(|id| {
-                Box::pin(async move {
-                    anyhow::ensure!(id != "root", "it's working");
-                    Ok(())
-                })
-            }),
+            ask: Box::new(|_| Box::pin(async { anyhow::bail!("Rex isn't running") })),
+            close: Box::new(|_| Box::pin(async { anyhow::bail!("Rex isn't running") })),
         };
         (folder, tools)
     }
@@ -335,19 +384,94 @@ mod tests {
         assert_eq!(search("card shop"), 0);
     }
 
+    async fn delete(tools: &Tools, id: &str, version: Option<&str>) -> Result<String, String> {
+        let (id, version) = (id.into(), version.map(Into::into));
+        tools.delete_node(Parameters(Delete { id, version })).await
+    }
+
+    fn give_terminal(folder: &tempfile::TempDir, id: &str) {
+        Local::update(folder.path(), |local| {
+            let terminal = ("s".to_owned(), "b".to_owned()).into();
+            local.nodes.entry(id.into()).or_default().terminal = Some(terminal);
+        })
+        .unwrap();
+    }
+
+    fn says(program: Program) -> With<String, Programs> {
+        Box::new(move |_| {
+            let terminal = ("s".to_owned(), "b".to_owned()).into();
+            Box::pin(async move { Ok([(terminal, program)].into()) })
+        })
+    }
+
     #[tokio::test]
     async fn deletes_what_is_not_in_use() {
-        let (_folder, mut tools) = tools();
-        let delete = async |tools: &Tools, id: &str| {
-            let id = id.into();
-            tools.delete_node(Parameters(Delete { id })).await
-        };
-        assert!(delete(&tools, "pay").await.is_err(), "its own node");
-        assert!(delete(&tools, "root").await.is_err(), "a working one");
+        let (folder, mut tools) = tools();
+        let own = delete(&tools, "pay", None).await.unwrap_err();
+        assert!(own.starts_with("This is your own node"), "{own}");
+        let nobody = delete(&tools, "x", None).await.unwrap_err();
+        assert!(nobody.ends_with("search_nodes lists them."), "{nobody}");
+
+        give_terminal(&folder, "root");
+        let unknown = delete(&tools, "root", None).await.unwrap_err();
+        assert!(unknown.contains("nobody knows if \"Shop\""), "{unknown}");
+        tools.ask = says(Program::Working);
+        let working = delete(&tools, "root", None).await.unwrap_err();
+        assert!(
+            working.contains("ask the user to interrupt it"),
+            "{working}"
+        );
         assert_eq!(tools.load().unwrap().nodes.len(), 2);
+
+        // It's idle, but Rex goes away before it can be closed.
+        tools.ask = says(Program::Resting);
+        let gone = json(delete(&tools, "root", None).await);
+        let still_open = gone["still_open"].as_str().unwrap();
+        assert!(still_open.starts_with("Rex isn't running. teia closes it"));
+        assert_eq!(tools.load().unwrap().nodes.len(), 1);
+        assert_eq!(Local::load(folder.path()).unwrap().closing.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_answer_says_what_was_deleted() {
+        let (folder, mut tools) = tools();
         tools.node = "root".into();
-        let gone = json(delete(&tools, "pay").await);
+        // Somebody edits it while Rex is being asked. What's deleted is what the answer describes.
+        let file = folder.path().join(".teia/nodes/pay.md");
+        tools.ask = Box::new(move |_| {
+            let text = std::fs::read_to_string(&file).unwrap();
+            std::fs::write(&file, text + "And cash\n").unwrap();
+            Box::pin(async { Ok(Programs::new()) })
+        });
+        let gone = json(delete(&tools, "pay", None).await);
         assert_eq!(gone["deleted"]["incoming"][0]["node"], "root");
+        assert_eq!(gone["deleted"]["text"], "Card payments\nAnd cash");
+        assert_eq!(gone["still_open"], Value::Null);
+        assert_eq!(gone["warning"], Value::Null);
+        let kept = std::fs::read_to_string(gone["kept_at"].as_str().unwrap());
+        assert!(kept.unwrap().contains("Card payments"));
+        assert_eq!(tools.load().unwrap().nodes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_version_protects_what_changed_since() {
+        let (folder, mut tools) = tools();
+        tools.node = "root".into();
+        let read = || {
+            let id = Some("pay".into());
+            let node = json(tools.read_node(Parameters(Read { id })));
+            node["version"].as_str().unwrap().to_owned()
+        };
+        let old = read();
+        // By hand, which leaves the number.
+        let file = folder.path().join(".teia/nodes/pay.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("Card", "Cash")).unwrap();
+        let error = delete(&tools, "pay", Some(&old)).await.unwrap_err();
+        assert!(error.contains("Read it again with read_node"), "{error}");
+        let error = delete(&tools, "pay", Some("latest")).await.unwrap_err();
+        assert!(error.starts_with("\"latest\" isn't a version"), "{error}");
+        delete(&tools, "pay", Some(&read())).await.unwrap();
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
     }
 

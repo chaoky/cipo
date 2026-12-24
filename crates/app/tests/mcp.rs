@@ -103,10 +103,87 @@ fn an_agent_can_look_around_and_leave_a_note() {
     assert_ne!(deleted["isError"], true, "{deleted}");
     let project = teia_core::Project::load(folder.path()).unwrap();
     assert!(project.get("root").unwrap().edges.is_empty());
+    let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
+    let log: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let did: Vec<_> = log.iter().map(|entry| &entry["did"]).collect();
+    assert_eq!(did, ["create", "delete"]);
+    assert!(
+        log.iter()
+            .all(|entry| entry["by"] == json!({ "agent": "root" }))
+    );
     let refused = call(5, "read_node", json!({"id": "nobody"}));
     assert_eq!(refused["isError"], true);
 
     // Claude Code closes the connection when it ends.
+    drop(input);
+    assert!(server.wait().unwrap().success());
+}
+
+/// Two agents, each with a process of its own, add notes and delete them again.
+#[test]
+fn two_servers_at_once_lose_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    let nodes = ["root", "pay"];
+    for id in nodes {
+        let text = format!("+++\nkind = \"agent\"\ntitle = \"{id}\"\n+++\n");
+        std::fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+    }
+    std::thread::scope(|s| {
+        for id in nodes {
+            let folder = folder.path();
+            s.spawn(move || add_and_delete(folder, id));
+        }
+    });
+    let project = teia_core::Project::load(folder.path()).unwrap();
+    assert_eq!(project.nodes.len(), 2 + 2 * 5);
+    assert_eq!(project.get("root").unwrap().edges.len(), 10);
+    let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
+    assert_eq!(log.lines().count(), 2 * (10 + 5));
+}
+
+/// Ten new notes under the same node, and every other one is deleted.
+fn add_and_delete(folder: &std::path::Path, node: &str) {
+    let mut server = Command::new(env!("CARGO_BIN_EXE_teia"))
+        .arg("mcp")
+        .env(claude::PROJECT, folder)
+        .env(claude::NODE, node)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut request = |id: u64, method: &str, params: Value| -> Value {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(input, "{request}").unwrap();
+        let mut answers = output
+            .by_ref()
+            .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap());
+        answers.find(|answer| answer["id"] == id).unwrap()["result"].clone()
+    };
+    let client = json!({"name": "test", "version": "0"});
+    let hello = json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client});
+    request(1, "initialize", hello);
+    let mut call = |id: u64, name: &str, arguments: Value| -> Value {
+        let answer = request(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        );
+        assert_ne!(answer["isError"], true, "{answer}");
+        serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    for n in 0..10 {
+        let note = json!({"kind": "note", "title": format!("{node} {n}"), "from": "root"});
+        let made = call(10 + 2 * n, "create_node", note);
+        if n % 2 == 0 {
+            call(11 + 2 * n, "delete_node", json!({"id": made["created"]}));
+        }
+    }
     drop(input);
     assert!(server.wait().unwrap().success());
 }

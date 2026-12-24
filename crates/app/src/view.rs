@@ -147,11 +147,17 @@ fn focus(model: &Model, node: &Node) -> Focus {
         Focus::Terminal {
             node: node.clone(),
             dir: model.project.dir_of(node),
-            ended: model.programs.get(&node.id) == Some(&Doing::Ended),
+            ended: ended(model, node),
         }
     } else {
         Focus::Text(text::blocks(&node.body))
     }
+}
+
+/// As last told, because without Rex a terminal that ended is still gone.
+fn ended(model: &Model, node: &Node) -> bool {
+    let seen = model.programs.get(&node.id);
+    seen.is_some_and(|seen| seen.doing == Doing::Ended)
 }
 
 fn info(model: &Model, graph: &Graph, node: &Node) -> NodeInfo {
@@ -232,10 +238,9 @@ fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::programs::News;
     use crate::update::{
         Message,
-        tests::{ask, sample},
+        tests::{ask, sample, says},
         update,
     };
 
@@ -285,8 +290,7 @@ mod tests {
             ("pay", Doing::NeedsYou("Which?".into())),
             ("dev", Doing::Working),
         ];
-        let doing = doing.map(|(id, doing)| (id.to_owned(), doing));
-        update(&mut model, Message::News(News::Doing(doing.into())));
+        update(&mut model, says(doing));
         let shown = view(&model);
         assert_eq!((shown.working, shown.max_working), (2, 1));
     }

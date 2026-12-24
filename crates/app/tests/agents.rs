@@ -1,12 +1,14 @@
 //! Agents that `teia mcp` starts while the window is open.
 
-use app::{App, Config, Message, check_message, start_agent, stop, ui::Teia};
+use app::{
+    App, Config, Message, ask_program, check_message, close_terminal, start_agent, ui::Teia,
+};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use mcp_client::Readiness;
 use rex::testing::Server;
 use slint::ComponentHandle;
 use std::{fs, time::Duration};
-use teia_core::Local;
+use teia_core::{Local, Program, Programs};
 
 /// Reports a status as Claude Code does, and stays.
 fn agent_that_says(status: &str) -> Option<Vec<String>> {
@@ -94,13 +96,22 @@ fn the_window_follows_an_agent_it_did_not_start() {
         "the last place was just given away"
     );
 
-    let stop = |id| runtime.block_on(stop(&config, id));
-    assert!(stop("works").is_err(), "it's working");
-    stop("dev").unwrap();
+    let program = |id: &str| runtime.block_on(ask_program(&config, id)).unwrap();
+    let terminal = |id: &str| {
+        let local = Local::load(folder.path()).unwrap();
+        local.nodes[id].terminal.clone().unwrap()
+    };
+    let says = |id: &str, program| Programs::from([(terminal(id), program)]);
+    assert_eq!(program("works"), says("works", Program::Working));
+    assert_eq!(program("asks"), says("asks", Program::Resting));
+    assert_eq!(program("dev"), Programs::new(), "it has none");
     let before = Local::load(folder.path()).unwrap();
     assert!(before.nodes["works"].terminal.is_some());
-    assert!(before.nodes["ends"].terminal.is_some());
-    stop("ends").unwrap();
+    let ends = before.nodes["ends"].terminal.clone().unwrap();
+    let close = || runtime.block_on(close_terminal(&config, &ends));
+    close().unwrap();
+    close().expect("one that's gone counts as closed");
+    assert_eq!(program("ends"), Programs::new());
     let after = Local::load(folder.path()).unwrap();
     assert_eq!(after.nodes["ends"].terminal, None);
     assert!(after.nodes["ends"].claude_session.is_some());

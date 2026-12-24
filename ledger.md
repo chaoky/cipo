@@ -27,6 +27,9 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 7. **Should `read_node` say what can't be done to a node?** Done: not until sleep and archive exist.
 8. **Teia drops comments in a node's header when it saves.** Done: fix with `toml_edit` in the note editing step.
 
+9a. **May `.teia` itself be a symlink?** Done: allowed, since you may do that on purpose. Links inside it are refused.
+9b. **An interrupted deletion that you then edited over is taken back.** Nobody is told; the node is simply still there.
+
 ### Editing and undo
 9. **Does a second click on a tree row still open it?** `idea.md` and the mock-up both use double-click there to rename.
    Done: a click selects, a double-click renames, Enter opens. On the map, clicking again still opens. **This changes
@@ -36,7 +39,8 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 12. **Enter after naming a new node** should open the edges table, which comes a step later. Done: returns to the row until
     the table exists.
 13. **Saving while typing fills the change log** by about 10 kB per save of a 5 kB note. Done: accepted, the log is capped.
-14. **Changing an agent's folder may break resuming its conversation.** Done: allowed; to be tested in the resume step.
+14. **Changing an agent's folder may break resuming its conversation.** Done: allowed. Checked with Claude Code 2.1.355:
+    `--resume` works from any folder.
 
 ### Edges
 15. **A shortcut for the edges table?** `idea.md` has none. Done: Ctrl+Shift+E, so it can be reached from a terminal.
@@ -45,5 +49,15 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 18. **Can adding edges and changing kinds be undone?** `idea.md` lists only removing one. Done: yes, with Ctrl+Z.
 19. **Two kinds that differ only in capitals** (after a hand edit or merge)? Done: both are shown, and renaming one into
     the other is refused.
+
+### Sleep and resume
+20. **Write summaries still owed when teia opens?** `idea.md` says so. Done: yes, one at a time, once per opening. **This
+    can spend money without you asking**: 9 busy agents before a reboot means 9 requests. To reverse: only write
+    them when an agent is put to sleep or retried.
+21. **Unsent text in an agent's prompt: refuse Sleep, or save the text?** Done: refuse, and say why. Saving would lose
+    pasted images and depends on an undocumented flag.
+22. **Does an agent with only a background shell left count as working?** Done: yes, as Rex reports it.
+23. **Which model writes summaries?** Done: the conversation's own. A long conversation is read at full price.
+24. **Hold back a summary when the working limit is reached?** Done: no, it only counts in the pill.
 
 ## Blocked or unverified

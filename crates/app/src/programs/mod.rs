@@ -2,24 +2,24 @@
 //! one at a time to a screen.
 
 mod agent;
+mod close;
 mod connection;
 mod doing;
 mod limit;
 mod start;
-mod stop;
 
 pub use agent::{follow_session, start_agent};
+pub use close::{ask_program, close_terminal};
 pub use connection::{Ask, News, View, start};
-pub use doing::Doing;
+pub use doing::{Doing, Seen};
 pub use limit::check_message;
-pub use stop::stop;
 
 use crate::Config;
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use claude::Conversation;
 use rex::{Block, Client, Event, Input, Session, Size, Spawn, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Kind, Local, Running, Terminal};
+use teia_core::{Kind, Local, Project, Running, Terminal};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
@@ -33,7 +33,7 @@ struct Programs<'a> {
     client: Client,
     session: Session,
     local: Local,
-    doing: BTreeMap<String, Doing>,
+    seen: BTreeMap<String, Seen>,
 }
 
 impl<'a> Programs<'a> {
@@ -64,13 +64,54 @@ impl<'a> Programs<'a> {
             news,
             client,
             session,
-            doing: BTreeMap::new(),
+            seen: BTreeMap::new(),
         };
         for node in programs.local.nodes.clone().keys() {
             programs.look(node).await?;
         }
         programs.report();
+        // Whoever deleted their nodes was interrupted, or couldn't reach Rex.
+        for terminal in programs.local.closing.clone() {
+            programs.close(&terminal).await?;
+        }
         Ok(programs)
+    }
+
+    /// Ends the program of a node that was deleted, unless the node is back.
+    async fn close(&mut self, terminal: &Terminal) -> Result<()> {
+        if !self.settle_returned()?.contains(terminal) {
+            return Ok(());
+        }
+        let closed = close::close(&self.client, &self.session, terminal).await;
+        match &closed {
+            Ok(()) => return self.closed(terminal),
+            Err(_) if self.client.is_closed() => {}
+            Err(error) => (self.news)(News::StillOpen(format!("{error:#}"))),
+        }
+        self.unless_lost(closed).map(drop)
+    }
+
+    /// Forgets that the terminals of nodes that are back should be closed. Returns the others. If the
+    /// nodes can't be read, nobody knows, and all of them wait.
+    fn settle_returned(&mut self) -> Result<Vec<Terminal>> {
+        self.reload()?;
+        if self.local.closing.is_empty() {
+            return Ok(vec![]);
+        }
+        let Ok(project) = Project::load(&self.config.project) else {
+            return Ok(vec![]);
+        };
+        self.change(|local| local.closing = local.to_close(&project))?;
+        Ok(self.local.closing.clone())
+    }
+
+    fn closed(&mut self, terminal: &Terminal) -> Result<()> {
+        let node = node_of(&self.local, &terminal.block);
+        self.change(|local| local.closed(terminal))?;
+        if node.is_some_and(|node| self.seen.remove(&node).is_some()) {
+            self.report();
+        }
+        Ok(())
     }
 
     /// Connects a node's terminal to a screen, starting its program if there is none.
@@ -89,7 +130,13 @@ impl<'a> Programs<'a> {
     }
 
     async fn try_show(&mut self, view: &View) -> Result<Stream> {
-        self.reload()?;
+        let closing = self.settle_returned()?;
+        let own = self.local.nodes.get(&view.node.id);
+        let own = own.and_then(|running| running.terminal.as_ref());
+        ensure!(
+            !own.is_some_and(|own| closing.contains(own)),
+            "it was deleted"
+        );
         let block = match self.running(&view.node.id) {
             Some(block) => block,
             None => self.start(view).await?,
@@ -134,7 +181,7 @@ impl<'a> Programs<'a> {
         };
         let block = self.client.spawn(&self.session, &spawn).await?;
 
-        self.doing.remove(&node.id);
+        self.seen.remove(&node.id);
         let running = Running {
             terminal: Some(to_saved(&block)),
             claude_session: conversation.map(|c| c.id().to_owned()),
@@ -180,13 +227,13 @@ impl<'a> Programs<'a> {
         if let Event::Closed(_) = event {
             return self.forget(&node);
         }
-        let before = self.doing.get(&node).cloned();
+        let before = self.seen.get(&node).cloned();
         self.look(&node).await?;
-        let now = self.doing.get(&node);
+        let now = self.seen.get(&node);
         if now == before.as_ref() {
             return Ok(());
         }
-        if now == Some(&Doing::Ended)
+        if now.is_some_and(|seen| seen.doing == Doing::Ended)
             && let Some(view) = view.filter(|view| view.node.id == node)
         {
             view.screen.data(ENDED.into());
@@ -206,8 +253,11 @@ impl<'a> Programs<'a> {
             return Ok(());
         };
         let is_agent = self.local.nodes[node].claude_session.is_some();
-        self.doing
-            .insert(node.into(), Doing::from(status, activity, is_agent));
+        let seen = Seen {
+            doing: Doing::from(status, activity, is_agent),
+            terminal: to_saved(&block),
+        };
+        self.seen.insert(node.into(), seen);
         Ok(())
     }
 
@@ -217,14 +267,14 @@ impl<'a> Programs<'a> {
                 running.terminal = None;
             }
         })?;
-        if self.doing.remove(node).is_some() {
+        if self.seen.remove(node).is_some() {
             self.report();
         }
         Ok(())
     }
 
     fn report(&self) {
-        (self.news)(News::Doing(self.doing.clone()));
+        (self.news)(News::Doing(self.seen.clone()));
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Local)) -> Result<()> {
@@ -244,8 +294,13 @@ impl<'a> Programs<'a> {
 
     /// Its terminal, if the program in it hasn't ended.
     fn running(&self, node: &str) -> Option<Block> {
-        let ended = self.doing.get(node) == Some(&Doing::Ended);
-        self.block(node).filter(|_| !ended)
+        let ended = |block: &Block| {
+            let seen = self.seen.get(node);
+            seen.is_some_and(|seen| {
+                seen.doing == Doing::Ended && from_saved(&seen.terminal) == *block
+            })
+        };
+        self.block(node).filter(|block| !ended(block))
     }
 
     /// A refused request is no reason to connect again, but a lost connection is.
@@ -259,25 +314,25 @@ impl<'a> Programs<'a> {
 
 /// The saved terminals that Rex no longer has.
 fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
-    let terminals = saved.nodes.values().filter_map(|r| r.terminal.clone());
+    let terminals = saved.terminals();
     terminals
         .filter(|terminal| !blocks.contains(&from_saved(terminal)))
+        .cloned()
         .collect()
 }
 
 /// Forgets the terminals that are gone, which is all of them after Rex restarts.
 fn settle(local: &mut Local, server: &str, gone: &[Terminal]) {
     let restarted = local.rex != server;
-    for running in local.nodes.values_mut() {
-        running
-            .terminal
-            .take_if(|terminal| restarted || gone.contains(terminal));
+    let saved: Vec<_> = local.terminals().cloned().collect();
+    for terminal in saved.iter().filter(|t| restarted || gone.contains(t)) {
+        local.closed(terminal);
     }
     local.rex = server.into();
 }
 
 fn is_in(local: &Local, block: &Block) -> bool {
-    let mut terminals = local.nodes.values().filter_map(|r| r.terminal.as_ref());
+    let mut terminals = local.terminals();
     terminals.any(|terminal| from_saved(terminal) == *block)
 }
 
@@ -322,20 +377,22 @@ mod tests {
     fn only_terminals_that_still_exist_survive() {
         let saved = Local {
             rex: "one".into(),
+            closing: ["2", "3"].map(|b| running(b).terminal.unwrap()).into(),
             nodes: [("a".into(), running("1")), ("b".into(), running("2"))].into(),
         };
-        let blocks = [from_saved(running("1").terminal.as_ref().unwrap())];
+        let blocks = ["1", "3"].map(|b| from_saved(&running(b).terminal.unwrap()));
         assert_eq!(node_of(&saved, "2").as_deref(), Some("b"));
 
         let mut same = saved.clone();
         settle(&mut same, "one", &gone(&saved, &blocks));
         assert_eq!(same.nodes["a"], running("1"));
         assert_eq!(same.nodes["b"].terminal, None);
+        assert_eq!(same.closing, [running("3").terminal.unwrap()]);
         assert_eq!(same.nodes["b"].claude_session.as_deref(), Some("talk"));
 
         let mut restarted = saved;
         settle(&mut restarted, "two", &[]);
         assert_eq!(restarted.rex, "two");
-        assert_eq!(restarted.nodes["a"].terminal, None);
+        assert_eq!(restarted.terminals().count(), 0);
     }
 }

@@ -59,7 +59,7 @@ The template is ready. **Nothing sends yet.**
 
 - `dir` is copied from the node it's created from and can be changed, so many nodes can share a repo.
 - `outdated = true` is only for agents. It marks a summary as older than its conversation.
-- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other.
+- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing.
 - Edges are stored in the node they go out from, one per line, so git diffs stay small. Their order there is the order in the tree and on the map.
 - **The header is TOML**, between `+++` lines as in Hugo and Zola. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
 - **A mistake in `teia.toml`** stops nothing. teia uses the default settings, or in an open window the last good ones, and the bar says what's wrong.
@@ -179,7 +179,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
-- **`delete_node`** also removes the edges that lead to the node, and closes its idle program. The file moves to `.local/trash/`, and the answer says what the node was. Until there's undo, that's how to get it back.
+- **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. Until there's undo, the trash is how to get it back.
 - **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
@@ -256,9 +256,11 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 - `nodes/<id>.md`, one per node, and `teia.toml` for settings and your own edge kinds.
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, inboxes, pins, the change log, and compressed terminal output. Output can hold secrets, so it never goes in git. These only mean something on one machine.
-- There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. The app watches the files, so Claude's changes show at once.
+- There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
 - `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
-- Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one.
+- **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion is then taken back whole, so that no edge leads to a missing node and no program of a node that stays is closed. teia only accepts the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
+- **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts.
+- Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
 
 ## Stack
@@ -318,7 +320,7 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 
 ### Left out of the minimal version
 
-- Editing, renaming, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
+- Editing, renaming, deleting in the window, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
 - Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node` and `delete_node`.
 
 ### Still to test

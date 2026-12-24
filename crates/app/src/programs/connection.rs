@@ -1,11 +1,11 @@
 //! The thread that talks to Rex, and keeps the connection up.
 
-use super::{Doing, Programs};
+use super::{Programs, Seen};
 use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Input, Size, Stream, Theme};
 use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use teia_core::Node;
+use teia_core::{Node, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
 
@@ -15,7 +15,7 @@ pub enum News {
     Online,
     Offline(String),
     /// Every node that has a program.
-    Doing(BTreeMap<String, Doing>),
+    Doing(BTreeMap<String, Seen>),
     /// A node's terminal is on the screen.
     Opened(String),
     /// It isn't, although there is a connection.
@@ -23,6 +23,8 @@ pub enum News {
         node: String,
         reason: String,
     },
+    /// A deleted node's terminal couldn't be closed, for this reason.
+    StillOpen(String),
 }
 
 pub enum Ask {
@@ -32,6 +34,8 @@ pub enum Ask {
     Resize(Size),
     /// For the terminal that's showing.
     Input(Input),
+    /// Ends the program of a node that was deleted, unless the node is back.
+    Close(Terminal),
 }
 
 /// A node's terminal, to be shown on a screen.
@@ -93,6 +97,8 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>) -> Option<()> {
                 Ask::Resize(size) => set_size(view, size),
                 // Keys typed now would arrive at a moment nobody expects.
                 Ask::Input(_) => {}
+                // It's noted in `running.toml`, and done as soon as there is a connection.
+                Ask::Close(_) => {}
             },
         }
     }
@@ -159,6 +165,7 @@ async fn obey(
                 programs.input(&view.node.id, &input).await?;
             }
         }
+        Ask::Close(terminal) => programs.close(&terminal).await?,
     }
     Ok(())
 }

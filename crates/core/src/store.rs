@@ -1,0 +1,895 @@
+//! The only place that changes the project's nodes. The window and every `teia mcp` do it at the same
+//! time, and each of them can be stopped at any moment.
+//!
+//! A change is written down whole before it's made, in `.local/pending.json`. Whoever uses the project
+//! next finishes one that was interrupted, so teia never sees half of it.
+
+use crate::{
+    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Terminal, Verb,
+    command::{Change, Write, apply},
+    entry::{Entry, FileChange, Place, State},
+    files::{self, local_folder, read_bytes, sync_folder, teia_folder},
+    log,
+    project::Texts,
+};
+use anyhow::{Context, Result, ensure};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const PENDING: &str = "pending.json";
+
+/// The project, and what only means something on this computer.
+#[derive(Clone, Debug)]
+pub struct Loaded {
+    pub project: Project,
+    pub local: Local,
+}
+
+/// A change that was made.
+#[derive(Clone, Debug)]
+pub struct Done {
+    /// How everything is now.
+    pub loaded: Loaded,
+    /// How the project was, with what's deleted now.
+    pub before: Project,
+    pub verb: Verb,
+    /// The node it was about.
+    pub node: String,
+    /// For the caller to do. Closing is noted too, so the window finishes what the caller doesn't.
+    pub effects: Vec<Effect>,
+    /// What didn't work besides, for the user to know.
+    pub warning: Option<String>,
+}
+
+/// Reads everything. A mistake in `running.toml` doesn't hide the nodes: it's reported when a program is
+/// needed, and every change reads the file again.
+pub fn load(folder: &Path) -> Result<Loaded> {
+    let _lock = lock_for_reading(folder)?;
+    Ok(Loaded {
+        project: Project::read(folder)?,
+        local: Local::load(folder).unwrap_or_default(),
+    })
+}
+
+/// Does what a command says. A refusal changes nothing. An error means that files can't be used.
+///
+/// The effects are left to the caller, because nobody should wait for Rex while holding the lock.
+pub fn change(
+    folder: &Path,
+    command: Command,
+    actor: &Actor,
+    programs: &Programs,
+) -> Result<Result<Done, Refusal>> {
+    let _lock = lock(folder)?;
+    match plan(folder, command, actor, programs)? {
+        Ok(plan) => plan.carry_out(folder),
+        Err(refusal) => Ok(Err(refusal)),
+    }
+}
+
+/// A change that's allowed, but not made yet.
+struct Plan {
+    entry: Entry,
+    before: Project,
+    after: Project,
+    effects: Vec<Effect>,
+}
+
+fn plan(
+    folder: &Path,
+    command: Command,
+    actor: &Actor,
+    programs: &Programs,
+) -> Result<Result<Plan, Refusal>> {
+    let (before, texts) = Project::read_with_texts(folder)?;
+    let local = Local::load(folder)?;
+    let now = Now {
+        project: &before,
+        local: &local,
+        programs,
+    };
+    let change = match apply(&now, command, actor) {
+        Ok(change) => change,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let files = file_changes(folder, &change.writes, &texts)?;
+    let after = with_changes(&before, &files)?;
+    Ok(Ok(Plan {
+        entry: entry(actor, &change, &before, &after, files),
+        before,
+        after,
+        effects: change.effects,
+    }))
+}
+
+impl Plan {
+    fn carry_out(self, folder: &Path) -> Result<Result<Done, Refusal>> {
+        let entry = self.entry;
+        ensure!(
+            !pending_file(folder).exists(),
+            "the terminal of a deleted node can't be noted in running.toml"
+        );
+        write_down(folder, &entry)?;
+        let ending = finish(folder, &entry, OnEdit::TakeBack).context(
+            "The change isn't finished. teia tries again the next time it reads the project",
+        )?;
+        let warning = match ending {
+            Ending::Made { warning } => warning,
+            Ending::TakenBack { edited } => {
+                let node = self.before.get(&edited);
+                let title = node.map_or(edited.clone(), |node| node.title.clone());
+                return Ok(Err(Refusal::Changed { title }));
+            }
+        };
+        Ok(Ok(Done {
+            loaded: Loaded {
+                project: self.after,
+                local: Local::load(folder).unwrap_or_default(),
+            },
+            before: self.before,
+            verb: entry.did,
+            node: entry.node,
+            effects: self.effects,
+            warning,
+        }))
+    }
+}
+
+/// Where the file of a deleted node is kept.
+pub fn trash_file(folder: &Path, id: &str) -> PathBuf {
+    teia_folder(folder).join(Place::Trash(id.into()).to_string())
+}
+
+/// Holds off everyone else, and finishes what the last one left.
+fn lock(folder: &Path) -> Result<File> {
+    let lock = files::lock(folder)?;
+    if let Some(entry) = pending(folder)? {
+        let on_edit = on_edit(folder, &entry)?;
+        finish(folder, &entry, on_edit).with_context(|| {
+            let path = pending_file(folder);
+            format!(
+                "an interrupted change can't be finished ({})",
+                path.display()
+            )
+        })?;
+    }
+    Ok(lock)
+}
+
+/// What to do about an interrupted change if somebody has edited one of its files since.
+///
+/// Without its edge, a new node is of use still. But half a deletion could leave an edge to a missing
+/// node, or close the program of one that's there. So unless the node is gone already, and nothing misses
+/// it, all of it is taken back.
+fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
+    let Some(removed) = entry.files.iter().find(|file| file.removes_node()) else {
+        return Ok(OnEdit::LeaveAlone);
+    };
+    let gone = removed.state(folder)? == State::After && Project::read(folder).is_ok();
+    Ok(if gone {
+        OnEdit::LeaveAlone
+    } else {
+        OnEdit::TakeBack
+    })
+}
+
+/// Waits for a change that's being made. If it was interrupted, finishes it.
+pub(crate) fn lock_for_reading(folder: &Path) -> Result<Option<File>> {
+    let lock = files::lock_for_reading(folder)?;
+    if !pending_file(folder).exists() {
+        return Ok(lock);
+    }
+    drop(lock);
+    self::lock(folder).map(Some)
+}
+
+fn pending_file(folder: &Path) -> PathBuf {
+    teia_folder(folder).join(".local").join(PENDING)
+}
+
+fn pending(folder: &Path) -> Result<Option<Entry>> {
+    let path = pending_file(folder);
+    let Some(text) = read_bytes(&path)? else {
+        return Ok(None);
+    };
+    let entry = serde_json::from_slice(&text).with_context(|| {
+        format!(
+            "{} isn't a change that teia wrote. Nothing was changed. Delete the file to go on",
+            path.display()
+        )
+    })?;
+    Ok(Some(entry))
+}
+
+/// From here on the change happens, even if teia is stopped.
+fn write_down(folder: &Path, entry: &Entry) -> Result<()> {
+    let local = local_folder(folder)?;
+    files::write(&local.join(PENDING), &serde_json::to_string(entry)?)?;
+    sync_folder(&local)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnEdit {
+    /// That file stays as it is. The others are changed.
+    LeaveAlone,
+    /// None of the others are changed either.
+    TakeBack,
+}
+
+enum Ending {
+    Made {
+        warning: Option<String>,
+    },
+    /// Somebody has edited the file of the node with this ID.
+    TakenBack {
+        edited: String,
+    },
+}
+
+/// One part of making a change. Each can be done twice, so any of them may be interrupted.
+enum Step<'a> {
+    File(&'a FileChange),
+    /// Makes sure that the files survive a power cut.
+    Sync,
+    Log(&'a Entry),
+    /// Notes the terminals to close, so that none is forgotten.
+    Close(&'a [Terminal]),
+    /// Takes away the note that the change is still to be made.
+    Forget,
+}
+
+fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
+    // Without files, only the terminals were left to note.
+    let log = (!entry.files.is_empty()).then_some(Step::Log(entry));
+    let files = entry.files.iter().map(Step::File);
+    files
+        .chain([Step::Sync])
+        .chain(log)
+        .chain([Step::Close(&entry.close), Step::Forget])
+}
+
+fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
+    // All of them are looked at before the first is changed.
+    let states = entry.files.iter().map(|file| file.state(folder));
+    let states = states.collect::<Result<Vec<_>>>()?;
+    if on_edit == OnEdit::TakeBack
+        && let Some(at) = states.iter().position(|state| *state == State::Edited)
+    {
+        return take_back(folder, entry, &entry.files[at]);
+    }
+
+    let mut warning = None;
+    for step in steps(entry) {
+        match (&step, step.take(folder)) {
+            // Somebody was quicker than the look above.
+            (Step::File(file), Ok(State::Edited)) if on_edit == OnEdit::TakeBack => {
+                return take_back(folder, entry, file);
+            }
+            (_, Ok(_)) => {}
+            // The change itself is made, and these mustn't keep the project from being used.
+            (Step::Log(_), Err(error)) => {
+                let text = format!("This worked, but it isn't in the change log: {error:#}");
+                warning = Some(text);
+            }
+            (Step::Close(_), Err(error)) => {
+                let text = format!("Deleted, but closing its terminal can't be noted: {error:#}");
+                keep_terminals(folder, entry)?;
+                return Ok(Ending::Made {
+                    warning: Some(text),
+                });
+            }
+            (_, Err(error)) => return Err(error),
+        }
+    }
+    Ok(Ending::Made { warning })
+}
+
+fn take_back(folder: &Path, entry: &Entry, edited: &FileChange) -> Result<Ending> {
+    // The node comes back before the edges to it.
+    let mut files = entry.files.iter().rev();
+    files.try_for_each(|file| file.take_back(folder))?;
+    Step::Sync.take(folder)?;
+    Step::Forget.take(folder)?;
+    Ok(Ending::TakenBack {
+        edited: edited.path.id().into(),
+    })
+}
+
+/// Leaves only the terminals to be noted later. The files are done, and may be changed again.
+fn keep_terminals(folder: &Path, entry: &Entry) -> Result<()> {
+    let rest = Entry {
+        files: vec![],
+        ..entry.clone()
+    };
+    write_down(folder, &rest).or_else(|_| files::remove(&pending_file(folder)))
+}
+
+impl Step<'_> {
+    /// For a file, says how it was.
+    fn take(&self, folder: &Path) -> Result<State> {
+        match self {
+            Self::File(file) => return file.make(folder),
+            Self::Sync => sync(folder)?,
+            Self::Log(entry) => log::append(folder, &serde_json::to_string(entry)?, log::FULL)?,
+            Self::Close([]) => {}
+            Self::Close(terminals) => note_terminals(folder, terminals)?,
+            Self::Forget => files::remove(&pending_file(folder))?,
+        }
+        Ok(State::Before)
+    }
+}
+
+fn sync(folder: &Path) -> Result<()> {
+    sync_folder(&Project::nodes_folder(folder))?;
+    let local = local_folder(folder)?;
+    let trash = local.join("trash");
+    if trash.exists() {
+        sync_folder(&trash)?;
+    }
+    sync_folder(&local)
+}
+
+fn note_terminals(folder: &Path, terminals: &[Terminal]) -> Result<()> {
+    Local::update_locked(folder, |local| {
+        let new = terminals.iter().filter(|t| !local.closing.contains(t));
+        let new: Vec<_> = new.cloned().collect();
+        local.closing.extend(new);
+    })
+    .map(drop)
+}
+
+fn entry(
+    actor: &Actor,
+    change: &Change,
+    before: &Project,
+    after: &Project,
+    files: Vec<FileChange>,
+) -> Entry {
+    let node = after.get(&change.node).or(before.get(&change.node));
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    Entry {
+        at: since.unwrap_or_default().as_secs(),
+        by: actor.clone(),
+        did: change.verb,
+        node: change.node.clone(),
+        title: node.map(|node| node.title.clone()).unwrap_or_default(),
+        files,
+        close: change
+            .effects
+            .iter()
+            .map(|Effect::Close(terminal)| terminal.clone())
+            .collect(),
+    }
+}
+
+/// `texts` is what the change was decided on. A file that's different by now counts as edited.
+fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<FileChange>> {
+    let node_file = |id: &str, after| {
+        let path = Place::Node(id.into());
+        path.find(folder)?;
+        let before = texts.get(id).cloned();
+        anyhow::Ok(FileChange {
+            path,
+            before,
+            after,
+        })
+    };
+    let changes = writes.iter().map(|write| match write {
+        Write::Save(node) => Ok(vec![node_file(&node.id, Some(node.to_text()?))?]),
+        // It's in the trash before it's gone from the nodes.
+        Write::Remove(id) => {
+            let removed = node_file(id, None)?;
+            Ok(vec![
+                into_trash(folder, id, removed.before.clone())?,
+                removed,
+            ])
+        }
+    });
+    Ok(changes.collect::<Result<Vec<_>>>()?.concat())
+}
+
+fn into_trash(folder: &Path, id: &str, text: Option<String>) -> Result<FileChange> {
+    let path = Place::Trash(id.into());
+    let file = path.find(folder)?;
+    let before = read_bytes(&file)?.map(String::from_utf8).transpose();
+    Ok(FileChange {
+        path,
+        before: before.with_context(|| file.display().to_string())?,
+        after: text,
+    })
+}
+
+/// The project as those files make it. Reads their texts, so that a mistake is found before it's saved.
+fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
+    let changed: Vec<_> = files
+        .iter()
+        .filter_map(|file| match &file.path {
+            Place::Node(id) => Some((id, &file.after)),
+            Place::Trash(_) => None,
+        })
+        .collect();
+    let new = changed
+        .iter()
+        .filter_map(|(id, text)| Some(Node::parse(id, text.as_ref()?)))
+        .collect::<Result<Vec<_>>>()?;
+    let kept = project.nodes.iter();
+    let kept = kept.filter(|node| !changed.iter().any(|(id, _)| **id == node.id));
+    let nodes = kept.cloned().chain(new).collect();
+    project.with_nodes(nodes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Kind, NewNode, Program, Settings, Source, project::tests::sample};
+    use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
+
+    fn new(title: &str, from: Option<&str>) -> Command {
+        Command::Create(NewNode {
+            kind: Kind::Note,
+            title: title.into(),
+            text: "Text".into(),
+            from: from.map(|node| Source {
+                node: node.into(),
+                kind: "needs".into(),
+            }),
+        })
+    }
+
+    fn delete(id: &str) -> Command {
+        Command::Delete {
+            node: id.into(),
+            seen: None,
+        }
+    }
+
+    fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
+        change(folder, command, &Actor::User, &Programs::new()).unwrap()
+    }
+
+    fn terminal(block: &str) -> Terminal {
+        ("s".to_owned(), block.to_owned()).into()
+    }
+
+    fn give_terminal(folder: &Path, id: &str) {
+        Local::update(folder, |local| {
+            let running = local.nodes.entry(id.into()).or_default();
+            running.terminal = Some(terminal(id));
+            running.claude_session = Some("talk".into());
+        })
+        .unwrap();
+    }
+
+    fn log(folder: &Path) -> Vec<Entry> {
+        let text = fs::read_to_string(folder.join(".teia/.local/log.jsonl")).unwrap_or_default();
+        text.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// Every file teia keeps, but the lock.
+    fn everything(folder: &Path) -> BTreeMap<PathBuf, String> {
+        let teia = folder.join(".teia");
+        let folders = ["", "nodes", ".local", ".local/trash"].map(|name| teia.join(name));
+        folders
+            .iter()
+            .filter_map(|folder| fs::read_dir(folder).ok())
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file() && !path.ends_with("lock"))
+            .map(|path| (path.clone(), fs::read_to_string(path).unwrap()))
+            .collect()
+    }
+
+    /// What Rex says of every node's terminal in these tests.
+    fn resting(folder: &Path) -> Programs {
+        let local = Local::load(folder).unwrap();
+        let terminals = local.terminals().cloned();
+        terminals.map(|t| (t, Program::Resting)).collect()
+    }
+
+    fn plan(folder: &Path, command: Command) -> Plan {
+        super::plan(folder, command, &Actor::User, &resting(folder))
+            .unwrap()
+            .unwrap()
+    }
+
+    /// A change that's written down, but not made.
+    fn planned(folder: &Path, command: Command) -> Entry {
+        let entry = plan(folder, command).entry;
+        write_down(folder, &entry).unwrap();
+        entry
+    }
+
+    #[test]
+    fn a_refusal_changes_nothing() {
+        let folder = sample(&[("a", "b needs"), ("b", "")]);
+        let folder = folder.path();
+        give_terminal(folder, "b");
+        let before = everything(folder);
+        let working = Programs::from([(terminal("b"), Program::Working)]);
+        for (command, actor, programs) in [
+            (delete("b"), Actor::User, &working),
+            (delete("b"), Actor::User, &Programs::new()),
+            (delete("a"), Actor::Agent("a".into()), &Programs::new()),
+            (delete("x"), Actor::User, &Programs::new()),
+            (new("X", Some("x")), Actor::User, &Programs::new()),
+        ] {
+            assert!(change(folder, command, &actor, programs).unwrap().is_err());
+        }
+        assert_eq!(everything(folder), before);
+    }
+
+    #[test]
+    fn a_deleted_node_is_kept_and_its_program_is_noted() {
+        let folder = sample(&[
+            ("a", "b needs, c needs, b groups"),
+            ("b", "c needs"),
+            ("c", ""),
+        ]);
+        let folder = folder.path();
+        let file = |name: &str| fs::read_to_string(folder.join(".teia").join(name)).unwrap();
+        let commented = file("nodes/b.md").replace("title", "# mine\ntitle");
+        fs::write(folder.join(".teia/nodes/b.md"), &commented).unwrap();
+        let a = file("nodes/a.md");
+        give_terminal(folder, "b");
+        let actor = Actor::Agent("a".into());
+        let done = change(folder, delete("b"), &actor, &resting(folder))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(done.before.get("b").unwrap().edges.len(), 1);
+        assert_eq!(done.effects, [Effect::Close(terminal("b"))]);
+        assert_eq!(done.loaded.local.closing, [terminal("b")]);
+        let running = &done.loaded.local.nodes["b"];
+        assert_eq!(running.claude_session.as_deref(), Some("talk"));
+        assert_eq!(
+            fs::read_to_string(trash_file(folder, "b")).unwrap(),
+            commented
+        );
+        let project = load(folder).unwrap().project;
+        assert_eq!(project.nodes, done.loaded.project.nodes);
+        assert!(project.get("b").is_none());
+        assert_eq!(project.get("a").unwrap().edges.len(), 1);
+        assert_eq!(project.get("c").unwrap().version, 1);
+
+        let [entry] = &log(folder)[..] else {
+            panic!("one line for one change");
+        };
+        assert_eq!(
+            (&entry.by, entry.did, &entry.title[..]),
+            (&actor, Verb::Delete, "b")
+        );
+        let change = |path: &str| {
+            let mut files = entry.files.iter();
+            files.find(|file| file.path.to_string() == path).unwrap()
+        };
+        assert_eq!(change("nodes/a.md").before.as_ref(), Some(&a));
+        assert_eq!(change("nodes/a.md").after, Some(file("nodes/a.md")));
+        assert_eq!(change("nodes/b.md").before.as_ref(), Some(&commented));
+        assert_eq!(change("nodes/b.md").after, None);
+        assert!(!pending_file(folder).exists());
+    }
+
+    /// Stops after each step, and lets the next reader or writer go on.
+    #[test]
+    fn an_interrupted_change_is_finished_by_whoever_comes_next() {
+        type Next = fn(&Path);
+        let readers: [Next; 3] = [
+            |folder| drop(load(folder).unwrap()),
+            |folder| drop(Project::load(folder).unwrap()),
+            |folder| assert!(by_user(folder, delete("nobody")).is_err()),
+        ];
+        for (command, count) in [(delete("b"), 2), (new("d", Some("a")), 4)] {
+            for next in readers {
+                for stop in 0.. {
+                    let folder = sample(&[("a", "b needs"), ("b", "c needs"), ("c", "")]);
+                    let folder = folder.path();
+                    give_terminal(folder, "b");
+                    let entry = planned(folder, command.clone());
+                    if stop > steps(&entry).count() {
+                        break;
+                    }
+                    for step in steps(&entry).take(stop) {
+                        step.take(folder).unwrap();
+                    }
+                    next(folder);
+                    assert!(!pending_file(folder).exists());
+                    let loaded = load(folder).unwrap();
+                    assert_eq!(loaded.project.nodes.len(), count, "stopped after {stop}");
+                    assert_eq!(loaded.local.closing, entry.close);
+                    assert_eq!(log(folder), [entry], "stopped after {stop}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_edit_made_since_the_interruption_survives() {
+        let folder = sample(&[("a", ""), ("b", "")]);
+        let folder = folder.path();
+        planned(folder, new("d", Some("a")));
+        let a = folder.join(".teia/nodes/a.md");
+        let edited = fs::read_to_string(&a).unwrap() + "By hand\n";
+        fs::write(&a, &edited).unwrap();
+        assert_eq!(load(folder).unwrap().project.nodes.len(), 3);
+        assert_eq!(fs::read_to_string(&a).unwrap(), edited);
+        assert_eq!(log(folder).len(), 1);
+    }
+
+    fn append(folder: &Path, id: &str) -> String {
+        let path = folder.join(format!(".teia/nodes/{id}.md"));
+        let text = fs::read_to_string(&path).unwrap() + "By hand\n";
+        fs::write(&path, &text).unwrap();
+        text
+    }
+
+    /// Either all of a deletion happens or nothing, wherever it was interrupted.
+    #[test]
+    fn a_deletion_gives_way_to_an_edit_made_since() {
+        for edited in ["a", "b"] {
+            for stop in 0.. {
+                let folder = sample(&[("a", "b needs"), ("b", "c needs"), ("c", "")]);
+                let folder = folder.path();
+                give_terminal(folder, "b");
+                let entry = planned(folder, delete("b"));
+                if stop > entry.files.len() {
+                    break;
+                }
+                for step in steps(&entry).take(stop) {
+                    step.take(folder).unwrap();
+                }
+                let deleted = Project::read(folder).unwrap().get("b").is_none();
+                if edited == "b" && deleted {
+                    break;
+                }
+                let text = append(folder, edited);
+                let loaded = load(folder).unwrap();
+                let file = folder.join(format!(".teia/nodes/{edited}.md"));
+                assert_eq!(fs::read_to_string(file).unwrap(), text);
+                assert_eq!(
+                    loaded.project.get("b").is_none(),
+                    deleted,
+                    "{edited}, {stop}"
+                );
+                assert_eq!(
+                    loaded.local.closing.is_empty(),
+                    !deleted,
+                    "{edited}, {stop}"
+                );
+                assert_eq!(log(folder).is_empty(), !deleted, "{edited}, {stop}");
+                assert!(!pending_file(folder).exists());
+            }
+        }
+    }
+
+    /// Without any crash, an editor can save just after the project was read.
+    #[test]
+    fn an_edit_made_while_deciding_is_not_overwritten() {
+        for (command, edited) in [
+            (delete("b"), "a"),
+            (delete("b"), "b"),
+            (new("d", Some("a")), "a"),
+        ] {
+            let folder = sample(&[("a", "b needs"), ("b", "")]);
+            let folder = folder.path();
+            let plan = plan(folder, command);
+            append(folder, edited);
+            let nodes = || {
+                let mut files = everything(folder);
+                files.retain(|path, _| path.starts_with(folder.join(".teia/nodes")));
+                files
+            };
+            let before = nodes();
+            let refused = plan.carry_out(folder).unwrap().unwrap_err();
+            let title = edited.into();
+            assert_eq!(refused, Refusal::Changed { title });
+            assert_eq!(nodes(), before);
+            assert!(log(folder).is_empty() && !pending_file(folder).exists());
+            assert_eq!(load(folder).unwrap().project.nodes.len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_mistake_in_running_toml_keeps_the_terminals_for_later() {
+        let folder = sample(&[("a", "b needs"), ("b", "")]);
+        let folder = folder.path();
+        give_terminal(folder, "b");
+        planned(folder, delete("b"));
+        let file = folder.join(".teia/.local/running.toml");
+        let good = fs::read_to_string(&file).unwrap();
+        fs::write(&file, "?").unwrap();
+        assert!(load(folder).unwrap().project.get("b").is_none());
+
+        // The deletion itself is over, so a node that comes back stays.
+        fs::copy(trash_file(folder, "b"), folder.join(".teia/nodes/b.md")).unwrap();
+        assert!(load(folder).unwrap().project.get("b").is_some());
+        assert!(change(folder, new("c", None), &Actor::User, &Programs::new()).is_err());
+        fs::write(&file, good).unwrap();
+        assert_eq!(load(folder).unwrap().local.closing, [terminal("b")]);
+        assert!(!pending_file(folder).exists());
+        assert_eq!(log(folder).len(), 1);
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_written_stops_nothing() {
+        let folder = sample(&[("a", "")]);
+        let folder = folder.path();
+        fs::create_dir_all(folder.join(".teia/.local/log.jsonl")).unwrap();
+        for title in ["b", "c"] {
+            let warning = by_user(folder, new(title, None)).unwrap().warning.unwrap();
+            assert!(warning.starts_with("This worked, but it isn't in the change log"));
+        }
+        assert_eq!(load(folder).unwrap().project.nodes.len(), 3);
+    }
+
+    #[test]
+    fn whatever_is_written_down_can_be_read_again() {
+        let folder = sample(&[("a", ""), ("b", "")]);
+        let nodes = folder.path().join(".teia/nodes");
+        fs::rename(nodes.join("b.md"), nodes.join("b\\c.md")).unwrap();
+        planned(folder.path(), delete("b\\c"));
+        assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_linked_local_folder_is_refused() {
+        let folder = sample(&[("a", "")]);
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), folder.path().join(".teia/.local")).unwrap();
+        let made = change(
+            folder.path(),
+            new("b", None),
+            &Actor::User,
+            &Programs::new(),
+        );
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        let error = format!("{:#}", made.unwrap_err());
+        assert!(error.contains(".local is a link"), "{error}");
+    }
+
+    /// A project from somebody else can bring any `pending.json`.
+    #[test]
+    fn a_hostile_pending_change_writes_nothing() {
+        let folder = sample(&[("a", "")]);
+        let outside = tempfile::tempdir().unwrap();
+        let absolute = outside.path().join("a.md");
+        let local = local_folder(folder.path()).unwrap();
+        let hostile = |path: &str| {
+            let file =
+                |path: &str| serde_json::json!({ "path": path, "before": null, "after": "evil" });
+            // The first one is fine, and isn't written either.
+            let entry = serde_json::json!({
+                "at": 1, "by": "user", "did": "create", "node": "z", "title": "Z",
+                "files": [file("nodes/z.md"), file(path)], "close": [],
+            });
+            fs::write(local.join(PENDING), entry.to_string()).unwrap();
+            let before = everything(folder.path());
+            let error = format!("{:#}", load(folder.path()).unwrap_err());
+            assert!(error.contains("pending.json"), "{error}");
+            assert!(
+                change(
+                    folder.path(),
+                    new("b", None),
+                    &Actor::User,
+                    &Programs::new()
+                )
+                .is_err()
+            );
+            assert_eq!(everything(folder.path()), before);
+            assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0, "{path}");
+        };
+        hostile(absolute.to_str().unwrap());
+        hostile("../a.md");
+        hostile("nodes/../../../a.md");
+        hostile(".local/running.toml");
+        hostile("teia.toml");
+
+        // A link to a file, and one to the folder it would be in.
+        let link = folder.path().join(".teia/nodes/link.md");
+        symlink(&absolute, &link).unwrap();
+        hostile("nodes/link.md");
+        fs::remove_file(link).unwrap();
+        symlink(outside.path(), local.join("trash")).unwrap();
+        hostile(".local/trash/a.md");
+
+        fs::write(local.join(PENDING), "not json").unwrap();
+        assert!(load(folder.path()).is_err());
+        fs::remove_file(local.join(PENDING)).unwrap();
+        assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_linked_folder_of_nodes_is_left_alone() {
+        let folder = sample(&[("a", "")]);
+        let teia = folder.path().join(".teia");
+        fs::rename(teia.join("nodes"), folder.path().join("elsewhere")).unwrap();
+        symlink(folder.path().join("elsewhere"), teia.join("nodes")).unwrap();
+        let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(error.contains("nodes is a link"), "{error}");
+        assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_mistake_in_the_settings_leaves_the_nodes_usable() {
+        let folder = sample(&[("a", "")]);
+        fs::write(folder.path().join(".teia/teia.toml"), "max = 3").unwrap();
+        by_user(folder.path(), new("b", None)).unwrap();
+        let project = Project::load(folder.path()).unwrap();
+        assert_eq!(project.nodes.len(), 2);
+        assert_eq!(project.settings, Settings::default());
+        let problem = project.settings_problem.unwrap();
+        assert!(problem.contains("teia.toml: "), "{problem}");
+    }
+
+    #[test]
+    fn a_mistake_in_running_toml_stops_changes_but_not_reading() {
+        let folder = sample(&[("a", "")]);
+        fs::write(
+            local_folder(folder.path()).unwrap().join("running.toml"),
+            "?",
+        )
+        .unwrap();
+        assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
+        let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
+        assert!(format!("{:#}", error.unwrap_err()).contains("running.toml"));
+        assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_reader_never_sees_half_a_change() {
+        let folder = sample(&[("a", "")]);
+        let path = folder.path();
+        std::thread::scope(|s| {
+            let writer = s.spawn(|| {
+                for n in 0..20 {
+                    by_user(path, new(&n.to_string(), Some("a"))).unwrap();
+                }
+            });
+            while !writer.is_finished() {
+                let project = Project::load(path).unwrap();
+                let edges = project.get("a").unwrap().edges.len();
+                assert!(edges == 0 || edges == project.nodes.len() - 1);
+            }
+        });
+    }
+
+    #[test]
+    fn many_writers_lose_nothing() {
+        let folder = sample(&[("a", "")]);
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let path = folder.path();
+                s.spawn(move || {
+                    for m in 0..5 {
+                        by_user(path, new(&format!("{n}-{m}"), Some("a"))).unwrap();
+                    }
+                });
+            }
+        });
+        let project = Project::load(folder.path()).unwrap();
+        assert_eq!(project.nodes.len(), 41);
+        assert_eq!(project.get("a").unwrap().edges.len(), 40);
+        assert_eq!(log(folder.path()).len(), 40);
+    }
+
+    #[test]
+    fn only_one_of_many_deletes_a_node() {
+        let folder = sample(&[("a", "b needs"), ("b", "")]);
+        let path = folder.path();
+        let deleted = std::thread::scope(|s| {
+            let tries = [(); 8].map(|()| s.spawn(|| by_user(path, delete("b")).is_ok()));
+            tries
+                .map(|t| t.join().unwrap())
+                .iter()
+                .filter(|ok| **ok)
+                .count()
+        });
+        assert_eq!((deleted, log(path).len()), (1, 1));
+        assert_eq!(Project::load(path).unwrap().get("a").unwrap().version, 2);
+    }
+}

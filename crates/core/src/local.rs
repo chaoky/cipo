@@ -1,4 +1,7 @@
-use crate::files::{local_folder, lock, teia_folder, write};
+use crate::{
+    Project,
+    files::{inside, local_folder, lock, teia_folder, write},
+};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -10,6 +13,10 @@ pub struct Local {
     /// The Rex server's own ID. After a restart it's a new one, and the terminals are gone.
     #[serde(default)]
     pub rex: String,
+    /// Terminals of deleted nodes, until they're closed. Nothing else says that one may be: a node's
+    /// file can also be missing because git has switched to another branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closing: Vec<Terminal>,
     #[serde(default)]
     pub nodes: BTreeMap<String, Running>,
 }
@@ -26,7 +33,7 @@ pub struct Running {
 }
 
 /// Where a terminal is in Rex. Saved as a pair.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(from = "(String, String)", into = "(String, String)")]
 pub struct Terminal {
     pub session: String,
@@ -47,7 +54,8 @@ impl From<Terminal> for (String, String) {
 
 /// Writes a file that only this computer needs, if it isn't like that yet.
 pub fn write_local(folder: &Path, name: &str, text: &str) -> Result<()> {
-    let path = local_folder(folder)?.join(name);
+    local_folder(folder)?;
+    let path = inside(folder, &format!(".local/{name}"))?;
     if fs::read_to_string(&path).is_ok_and(|old| old == text) {
         return Ok(());
     }
@@ -68,18 +76,53 @@ impl Local {
     /// Changes the file as it is now, because the window and every `teia mcp` write to it. Returns
     /// what it says afterwards.
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
-        let path = local_folder(folder)?.join("running.toml");
         let _lock = lock(folder)?;
+        Self::update_locked(folder, change)
+    }
+
+    /// For someone who holds the lock already. Taking it twice would wait for ever.
+    pub(crate) fn update_locked(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
+        let path = local_folder(folder)?.join("running.toml");
         let mut local = Self::load(folder)?;
         change(&mut local);
         write(&path, &toml::to_string(&local)?)?;
         Ok(local)
+    }
+
+    /// Every terminal that teia has started and not closed yet.
+    pub fn terminals(&self) -> impl Iterator<Item = &Terminal> {
+        let nodes = self.nodes.values();
+        nodes
+            .filter_map(|r| r.terminal.as_ref())
+            .chain(&self.closing)
+    }
+
+    /// The terminals to close. One whose node is there isn't among them: its file came back, from git
+    /// or the trash, before its terminal was closed.
+    pub fn to_close(&self, project: &Project) -> Vec<Terminal> {
+        let back = |terminal| {
+            let mut nodes = self.nodes.iter();
+            nodes.any(|(id, running)| {
+                running.terminal.as_ref() == Some(terminal) && project.get(id).is_some()
+            })
+        };
+        let left = self.closing.iter().filter(|terminal| !back(terminal));
+        left.cloned().collect()
+    }
+
+    /// Forgets a terminal that's gone. The node's conversation is kept.
+    pub fn closed(&mut self, terminal: &Terminal) {
+        self.closing.retain(|closing| closing != terminal);
+        for running in self.nodes.values_mut() {
+            running.terminal.take_if(|own| own == terminal);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::tests::project;
 
     #[test]
     fn is_kept_out_of_git() {
@@ -104,6 +147,17 @@ mod tests {
         let both = Local::update(folder.path(), |local| {
             local.nodes.entry("c".into()).or_default();
         });
-        assert_eq!(both.unwrap().nodes["a"], local.nodes["a"]);
+        let mut both = both.unwrap();
+        assert_eq!(both.nodes["a"], local.nodes["a"]);
+
+        let terminal = both.nodes["a"].terminal.clone().unwrap();
+        both.closing = vec![terminal.clone()];
+        let text = toml::to_string(&both).unwrap();
+        assert_eq!(toml::from_str::<Local>(&text).unwrap(), both);
+        let nobody = project(&[]);
+        assert_eq!(both.to_close(&nobody), both.closing);
+        assert!(both.to_close(&project(&[("a", "")])).is_empty());
+        both.closed(&terminal);
+        assert_eq!(both.terminals().count(), 0);
     }
 }

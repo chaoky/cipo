@@ -1,4 +1,5 @@
 use rex::{Activity, Status};
+use teia_core::{Program, Terminal};
 
 /// What a node's program is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,6 +10,13 @@ pub enum Doing {
     NeedsYou(String),
     /// Its program is gone. Opening the node starts a new one.
     Ended,
+}
+
+/// What the program in a terminal is doing. The node may have got another terminal since.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub doing: Doing,
+    pub terminal: Terminal,
 }
 
 impl Doing {
@@ -23,6 +31,15 @@ impl Doing {
             (_, Some(Status::Working)) => Self::Working,
             (Activity::Busy, None) if !is_agent => Self::Working,
             (_, Some(Status::Idle | Status::Other) | None) => Self::Idle,
+        }
+    }
+}
+
+impl From<&Doing> for Program {
+    fn from(doing: &Doing) -> Self {
+        match doing {
+            Doing::Working => Self::Working,
+            Doing::Idle | Doing::NeedsYou(_) | Doing::Ended => Self::Resting,
         }
     }
 }

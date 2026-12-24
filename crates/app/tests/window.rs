@@ -280,6 +280,31 @@ fn new_nodes_are_files() {
 }
 
 #[test]
+fn a_refusal_can_be_read_until_the_next_click() {
+    let (folder, app) = open();
+    let window = app.window();
+    let file = folder.path().join(".teia/nodes/alone.md");
+    fs::write(&file, "+++\nkind = \"note\"\ntitle = \"Alone\"\n+++\n").unwrap();
+    app.reload();
+    // Somebody deletes it, and the user clicks before the window has noticed.
+    fs::remove_file(&file).unwrap();
+    window
+        .global::<Teia>()
+        .invoke_create(Kind::Note, "alone".into());
+    press(window, "Problem");
+    mock_elapsed_time(Duration::from_millis(16));
+    let shown = || {
+        let mut found = ElementHandle::find_by_accessible_label(window, "Problems");
+        found.next().and_then(|text| text.accessible_value())
+    };
+    assert_eq!(shown().unwrap(), "There is no node \"alone\".");
+    let alone = ElementHandle::find_by_accessible_label(window, "Alone");
+    assert_eq!(alone.count(), 0, "the window has caught up");
+    press(window, "Payment decisions");
+    assert_eq!(window.global::<Teia>().get_problem(), "");
+}
+
+#[test]
 fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
     let (folder, app) = open();
     let file = folder.path().join(".teia/nodes/pay.md");

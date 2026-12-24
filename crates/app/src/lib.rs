@@ -23,9 +23,9 @@ use teia_core::Project;
 
 pub use app::App;
 pub use config::Config;
-pub use programs::{check_message, follow_session, start_agent, stop};
+pub use programs::{ask_program, check_message, close_terminal, follow_session, start_agent};
 pub use teia_ui as ui;
-pub use update::Message;
+pub use update::{Failed, Message};
 
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.
 pub fn run(folder: PathBuf) -> Result<()> {

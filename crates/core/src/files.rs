@@ -1,9 +1,9 @@
 //! Changing the project's files safely while other programs use them.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use std::{
-    fs::{self, File, Permissions},
-    io::Write,
+    fs::{self, File, OpenOptions, Permissions},
+    io::{ErrorKind, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
@@ -13,9 +13,31 @@ pub fn teia_folder(project: &Path) -> PathBuf {
     project.join(".teia")
 }
 
+/// A path inside teia's folder. A link on the way could lead out of the project, and a project from
+/// somebody else can bring one, so it's refused.
+pub fn inside(project: &Path, name: &str) -> Result<PathBuf> {
+    let mut path = teia_folder(project);
+    for part in name.split('/') {
+        path.push(part);
+        ensure!(
+            !path.is_symlink(),
+            "{} is a link, and teia doesn't change what's behind one",
+            path.display()
+        );
+    }
+    Ok(path)
+}
+
 /// Held while changing the project's files. Released when dropped.
 pub fn lock(project: &Path) -> Result<File> {
-    let file = File::create(local_folder(project)?.join("lock"))?;
+    local_folder(project)?;
+    let path = inside(project, ".local/lock")?;
+    let mut options = OpenOptions::new();
+    let file = options
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
     file.lock()?;
     Ok(file)
 }
@@ -45,23 +67,47 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes a file out of the project, but keeps it until someone empties the trash. Returns where.
-pub fn trash(project: &Path, file: &Path) -> Result<PathBuf> {
-    let folder = local_folder(project)?.join("trash");
-    fs::create_dir_all(&folder)?;
-    let kept = folder.join(file.file_name().context("no file name")?);
-    fs::rename(file, &kept)?;
-    Ok(kept)
+/// What a file holds. `None` when there is no file.
+pub fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| path.display().to_string()),
+    }
+}
+
+/// Removes a file, if it's still there.
+pub fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(e).with_context(|| path.display().to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Removes a link, but not what it leads to.
+pub fn without_link(path: &Path) -> Result<()> {
+    if path.is_symlink() {
+        remove(path)
+    } else {
+        Ok(())
+    }
+}
+
+/// Makes sure that files added to a folder, or taken out of it, stay that way after a power cut.
+pub fn sync_folder(folder: &Path) -> Result<()> {
+    Ok(File::open(folder)?.sync_all()?)
 }
 
 /// The folder for what only means something on this computer. It keeps itself out of git, whatever
 /// the project's own rules say.
 pub fn local_folder(project: &Path) -> Result<PathBuf> {
-    let local = teia_folder(project).join(".local");
+    let local = inside(project, ".local")?;
     fs::create_dir_all(&local)?;
     let ignore = local.join(".gitignore");
     if !ignore.exists() {
-        fs::write(ignore, "*\n")?;
+        write(&ignore, "*\n")?;
     }
     Ok(local)
 }

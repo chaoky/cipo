@@ -28,7 +28,7 @@ Write for the reader: the flow of data should be clear at a glance.
 ## How data flows in `app`
 
 - A click, a changed file or news from Rex becomes a `Message`. `update.rs` changes the model with it
-  and may return an `Effect`; `view.rs` works out what to show. Neither touches Slint, files or Rex,
+  and may return `Effect`s; `view.rs` works out what to show. Neither touches Slint, files or Rex,
   so test new behaviour there first.
 - `app.rs` runs that loop, and `window.rs` puts the result into Slint.
 - `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
@@ -37,8 +37,10 @@ Write for the reader: the flow of data should be clear at a glance.
   what to run for a node, `doing.rs` works out its status.
 - `teia mcp`, `teia session` and `teia message` are started by Claude Code, not by the window: its
   tools, and the hooks in the plugin that `claude::plugin` writes. They use `programs/agent.rs`,
-  `stop.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
+  `close.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
   `Local::update`.
+- **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
+  in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
 
 ## Resource limits
 
