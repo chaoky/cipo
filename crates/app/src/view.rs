@@ -1,7 +1,7 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
-    model::{Model, RenamedKind},
+    model::{Model, NotOpen, RenamedKind},
     notice::{Loss, Notice},
     programs::Doing,
     search::{self, Search},
@@ -733,7 +733,8 @@ fn ended(model: &Model, node: &Node) -> bool {
     let has_ended = model.programs.get(&node.id);
     let has_ended = has_ended.is_some_and(|seen| seen.doing == Doing::Ended);
     let mut unopened = model.problems.unopened.iter();
-    let has_failed = unopened.any(|unopened| unopened.node == node.id && unopened.is_off);
+    let has_failed =
+        unopened.any(|unopened| unopened.node == node.id && unopened.why == NotOpen::DidNotStart);
     has_ended || has_failed && !model.is_on(&node.id)
 }
 

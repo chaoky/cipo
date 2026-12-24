@@ -1,7 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, LostName, Model, RenamedKind, Unopened, mistakes},
+    model::{Closing, LostName, Model, NotOpen, RenamedKind, Unopened, mistakes},
     notice,
     programs::News,
     search,
@@ -324,7 +324,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return vec![Effect::ApplyKnowing(command, programs)];
         }
         Message::News(news) => take_in(model, news),
-        Message::Unreadable { node, reason } => unopened(model, node, false, &reason),
+        Message::Unreadable { node, reason } => unopened(model, node, NotOpen::Unreadable, &reason),
     }
     vec![]
 }
@@ -1011,7 +1011,7 @@ fn take_in(model: &mut Model, news: News) {
             model.problems.refused = Some(why);
         }
         News::Opened(node) => opened(model, &node),
-        News::Failed { node, reason } => unopened(model, node, true, &reason),
+        News::Failed { node, reason } => unopened(model, node, NotOpen::DidNotStart, &reason),
         News::StillOpen(reason) => {
             let problem = format!("A terminal is still open: {reason}");
             model.problems.refused = Some(problem);
@@ -1020,23 +1020,16 @@ fn take_in(model: &mut Model, news: News) {
 }
 
 /// Stays until the node opens after all, or is gone.
-fn unopened(model: &mut Model, node: String, is_off: bool, reason: &str) {
+fn unopened(model: &mut Model, node: String, why: NotOpen, reason: &str) {
     opened(model, &node);
     let title = title_of(model, &node);
-    let what = if is_off {
-        "didn't start"
-    } else {
-        "can't be shown"
+    let what = match why {
+        NotOpen::DidNotStart => "didn't start",
+        NotOpen::Unreadable => "can't be shown",
     };
     let problem = format!("{title} {what}: {reason}");
-    model.problems.unopened.insert(
-        0,
-        Unopened {
-            node,
-            is_off,
-            problem,
-        },
-    );
+    let unopened = Unopened { node, why, problem };
+    model.problems.unopened.insert(0, unopened);
 }
 
 fn title_of<'a>(model: &'a Model, node: &'a str) -> &'a str {

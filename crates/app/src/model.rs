@@ -109,9 +109,17 @@ pub struct Problems {
 
 pub struct Unopened {
     pub node: String,
-    /// Its program didn't start, so there's none.
-    pub is_off: bool,
+    pub why: NotOpen,
     pub problem: String,
+}
+
+/// Why a node isn't open in Focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotOpen {
+    /// Its program didn't start, so there's none.
+    DidNotStart,
+    /// What it shows can't be read.
+    Unreadable,
 }
 
 impl Model {
