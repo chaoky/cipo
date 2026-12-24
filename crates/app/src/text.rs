@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn splits_a_summary_into_blocks() {
+    fn splits_a_recap_into_blocks() {
         let text = "## Next\n- [x] One\n- [ ] Two [Card](node:card)\n\nA line\nand more\n\n```\na  b\n```\n- **Bold**";
         let blocks = blocks(text);
         use BlockKind::*;

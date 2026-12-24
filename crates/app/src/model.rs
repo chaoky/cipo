@@ -8,7 +8,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 use teia_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Graph, Kind, Link, Loaded, Local, Node, Now, Programs,
-    Project, Running, Settings, Summary, Talk, Talks, Undoable, Verb, available, talk,
+    Project, Running, Settings, Talk, Talks, Undoable, Verb, available, talk,
 };
 
 /// Everything the window depends on.
@@ -235,37 +235,11 @@ impl Model {
         seen.is_some_and(|seen| seen.doing != Doing::Ended)
     }
 
-    /// Whether Claude is writing the summary of a sleeping agent now.
-    pub fn is_summarised(&self, node: &Node) -> bool {
-        let running = self.running(node);
-        let is_writing = running.is_some_and(|r| r.summary == Some(Summary::Writing));
-        is_writing && !self.is_on(&node.id)
-    }
-
-    /// Whether somebody seems to be writing a summary. They can be stopped without a word.
-    pub fn is_any_summarised(&self) -> bool {
-        let mut nodes = self.local.nodes.values();
-        nodes.any(|running| running.summary == Some(Summary::Writing))
-    }
-
-    /// The sleeping agents whose summary is to be tried now. It doesn't cover their whole conversation, and
-    /// still can.
-    pub fn owed(&self) -> Vec<(String, Running)> {
-        let nodes = self.project.nodes.iter();
-        let nodes = nodes.filter(|n| !self.is_on(&n.id) && self.talk(n) == Talk::Here);
-        let owed = nodes.filter_map(|node| Some((node.id.clone(), self.running(node)?.clone())));
-        owed.filter(|(_, running)| running.may_try_again())
-            .collect()
-    }
-
     /// How many agents are at work. Idle ones, and those that wait for the user, aren't.
     pub fn working(&self) -> usize {
         let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
         agents
-            .filter(|node| {
-                let is_working = matches!(self.doing(node), Some(Doing::Working(_)));
-                is_working || self.is_summarised(node)
-            })
+            .filter(|node| matches!(self.doing(node), Some(Doing::Working(_))))
             .count()
     }
 
@@ -273,7 +247,7 @@ impl Model {
         matches!(self.doing(node), Some(Doing::NeedsYou(_)))
     }
 
-    /// An agent with a summary shows that instead, until it runs again.
+    /// A sleeping agent with a recap shows that instead.
     pub fn has_terminal(&self, node: &Node) -> bool {
         match node.kind {
             Kind::Note => false,
@@ -284,7 +258,7 @@ impl Model {
 }
 
 impl Model {
-    /// An agent with a summary needs Resume, because it can be read without the agent.
+    /// An agent with a recap needs Resume, because it can be read without the agent.
     fn starts_when_open(&self, node: &Node) -> bool {
         self.opening.as_ref() == Some(&node.id)
             && node.body.is_empty()

@@ -45,8 +45,8 @@ Write for the reader: the flow of data should be clear at a glance.
   what to run for a node, `doing.rs` works out its status.
 - `teia mcp`, `teia session`, `teia turn` and `teia message` are started by Claude Code, not by the window:
   its tools, and the hooks in the plugin that `claude::plugin` writes. They use the same files in
-  `programs/`: `agent.rs`, `start.rs`, `sleep.rs`, `close.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
-  `Local::update`.
+  `programs/`: `agent.rs`, `start.rs`, `sleep.rs`, `close.rs` and `limit.rs`. They run beside the window, so
+  change `running.toml` only with `Local::update`.
 - **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
   in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
   `store::undo` takes back any change in the log, but only the parts it touched (`undo.rs`). A new command
@@ -54,10 +54,12 @@ Write for the reader: the flow of data should be clear at a glance.
   closing a deleted node's terminal, ask `store::start_closing`, because the node may be back.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
   They hold the node's lock (`core/src/locks.rs`), which is what stops two programs for one conversation.
-- **Summaries cost the user money.** Only `teia summarise` asks for one (`programs/summary.rs`), and
-  `store::begin_summary` decides under the lock who may, so nothing is asked for twice. Never ask in a loop.
-  A build for tests (the `testing` feature of `claude`) refuses to start the real `claude` for it; tests use
-  `tests/fake_claude`, which counts. `cargo test` leaves such a build in `target/debug/teia`.
+- **Only a click on Recap may message an agent**, because it costs the user a turn. `programs/recap.rs` checks
+  that the node's own agent listens, and sends it. The line it writes (`message_line` in `crates/claude`) isn't
+  documented by Claude Code, so after an update of that, run
+  `cargo test -p app --test real_claude -- --ignored`. It's free: the API is made up, in a sandbox.
+  If the `claude` on the PATH is a wrapper that needs the user's home, name the real one in `TEIA_TEST_CLAUDE`.
+  Other tests use `tests/fake_claude`, which counts starts and messages.
 - After starting a program, save its terminal with `programs::close::note_started`: the node may have been
   deleted meanwhile, and nobody else would close it.
 

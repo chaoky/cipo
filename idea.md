@@ -7,7 +7,7 @@ A native desktop mind map of agents, notes and terminals. Agents are Claude Code
 ## Principles
 
 1. **Everything is a node, and a node is a markdown file.** The project is plain text and works with git.
-2. **Resting is free.** Only running nodes use a process. Opening a project or reading a summary starts no program. Only a summary that's still owed is written then.
+2. **Resting is free.** Only running nodes use a process. Opening a project or reading a recap starts no program.
 3. **One set of rules.** The UI and Claude use the same commands, on the same state machine.
 
 ## Words
@@ -28,7 +28,7 @@ A native desktop mind map of agents, notes and terminals. Agents are Claude Code
 
 | Kind | What it is | File body |
 |---|---|---|
-| `agent` | A Claude Code conversation | Its summary, once it has one |
+| `agent` | A Claude Code conversation | Its recap, once it has one |
 | `note` | Markdown text | The text |
 | `terminal` | A Rex shell, such as a dev server. Never sleeps | None |
 
@@ -58,8 +58,7 @@ The template is ready. **Nothing sends yet.**
 ```
 
 - `dir` is copied from the node it's created from and can be changed, so many nodes can share a repo.
-- `outdated = true` is only for agents. It marks a summary as older than its conversation.
-- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing. An edit replaces a note's whole text, and only notes have a text to edit.
+- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing. An edit replaces the whole text. The user can edit a note's, and Claude an agent's too. Terminals have none.
 - Edges are stored in the node they go out from, one per line, so git diffs stay small. Their order there is the order in the tree and on the map.
 - **The header is TOML**, between `+++` lines as in Hugo and Zola. Comments in it are kept when teia saves. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
 - **A mistake in `teia.toml`** stops nothing. teia uses the default settings, or in an open window the last good ones, and the bar says what's wrong. For every file, that's its name, the line and the reason, such as `teia.toml, line 18: "wavy" isn't a line pattern` or `teia.toml, line 1: max_working_agents must be a whole number, without quotes`.
@@ -92,7 +91,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
   - `line`: `solid`, `dashes`, `dash-dot`, `short-dashes`, `long-dashes`, `dense-dots`, `dash-two-dots`, `dots`.
   - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Only by hand, for now.
 - No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason. A renamed kind stays the one that the tree follows.
-- For background reading, a note or summary can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
+- For background reading, a note or recap can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
 
 **Groups instead of tags.** A group is an ordinary node, usually a note, with `groups` edges to its members. "Holiday sale" groups Stock sync, Email receipts and Opening hours banner, and its text holds the dates and tasks. A node in two groups appears under both. There is no separate tag.
 
@@ -113,10 +112,10 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 ### Starting and stopping
 
 - **Opening a node in Focus starts it.** There is no start button. A new agent starts with an empty conversation, and a terminal with an empty shell.
-- **An agent with a summary** shows the summary instead, and Resume is in the `…` menu. Resuming brings back the whole conversation, for as long as Claude Code keeps the transcript.
-- **A sleeping agent without a summary** has Resume in the `…` menu too, for when it's asleep in an open Focus.
-- **An agent that can't start** shows its summary, with Resume greyed out and the reason. It never gets a new conversation in place of one that's gone.
-- **Sleep** is in the `…` menu of an agent that's on. It closes the agent at once, and the summary is written after that. Text that was typed but not sent would be lost, so then it's refused with the reason. A background shell counts as working.
+- **An agent with a recap** shows the recap instead, and Resume is in the `…` menu. Resuming brings back the whole conversation, for as long as Claude Code keeps the transcript.
+- **A sleeping agent without a recap** has Resume in the `…` menu too, for when it's asleep in an open Focus.
+- **An agent that can't start** shows its recap, with Resume greyed out and the reason. It never gets a new conversation in place of one that's gone.
+- **Sleep** is in the `…` menu of an agent that's on. It only closes the agent. Text that was typed but not sent would be lost, so then it's refused with the reason. A background shell counts as working.
 - **An agent starts only when somebody asks**: by opening it, with Resume, or with `start_node`. One that goes to sleep while it's open in Focus, or is lost when Rex restarts, stays asleep.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
@@ -131,16 +130,16 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **New** (default): an empty conversation. It can look up its source with `read_node`.
 - **Fork**: a copy of the source agent's conversation (`claude --resume <id> --fork-session`).
 
-### Summaries
+### Recap
 
-- The summary is written once the agent is closed, by `teia summarise <node>`, a process that goes on when the window closes. It asks a fork (`claude -p --resume <id> --fork-session --no-session-persistence`, without tools, hooks or MCP servers), so the request stays out of the real conversation. The previous summary is part of the input, so older decisions are carried forward.
-- It's markdown with fixed headings: About, Where it stopped, What's next, Decisions, Files. Decisions records what was chosen and why, which is the hardest part to recover later from the code. The first open item in What's next is shown in the hover tip.
-- **A summary is owed** when there were turns since the last one. `teia turn`, a hook, notes each turn in `running.toml`. Without new turns, Sleep costs nothing.
-- If writing fails, or the agent crashed, it's asleep all the same, the summary is marked `outdated`, and the hover tip says why. teia tries again the next time it opens, once for each summary, one after the other, while the transcript still exists. An answer that wasn't a summary, or one that took too long, was paid for, so teia doesn't try that again until the conversation goes on. Resume and then Sleep always tries again. A summary that's written but can't be saved is kept in `.local/summaries/`, and saved the next time without asking Claude again.
-- **Each request costs something**, so only one is made for each try, however many windows and agents want it: whoever asks has to know which try came last.
-- A new summary isn't saved if somebody has changed the text meanwhile, or if `/clear` has started another conversation. A new name or folder doesn't matter.
-- Undo leaves summaries as they are.
-- **Transcript expired.** Claude Code deletes old transcripts, after 30 days by default (`cleanupPeriodDays`). The agent then keeps only its summary. Resume and Fork are greyed out with `transcript expired`, and it can't receive messages. A new agent can still be started from its summary.
+- **Recap** is in the `…` menu of an agent that's on. teia sends the agent a message that asks it to write one into its node, so it costs one turn, and shows in the conversation. Sleep never asks for one.
+- **Nothing else is ever sent to an agent**, and nothing that teia does by itself costs a request: not opening a project, Sleep, Resume, or closing the window.
+- The message goes to the socket where Claude Code takes messages from other sessions, not into the terminal. An agent that's working reads it at its next step. The `SessionStart` hook tells teia where the socket is, and `/clear` tells it again.
+- **teia checks the socket each time.** It has to be the user's own, and the program that listens there has to be the one that teia started for this node. The name of a socket is only a process number, so another session could have it by now.
+- If the message can't be handed over, the bar says so. Claude Code never answers on that socket, so teia can't tell whether the agent does it. The terminal shows that.
+- A recap is markdown with fixed headings: About, Where it stopped, What's next, Decisions, Files. Decisions records what was chosen and why, which is the hardest part to recover later from the code. The first open item in What's next is shown in the hover tip.
+- The agent saves it with `edit_node`, like any other edit: there's a toast with Undo.
+- **Transcript expired.** Claude Code deletes old transcripts, after 30 days by default (`cleanupPeriodDays`). The agent then keeps only its recap. Resume and Fork are greyed out with `transcript expired`, and it can't receive messages. A new agent can still be started from its recap.
 - teia checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. A missing one only counts as a new conversation if teia has noted that nothing was said in it yet. On another computer, the reason shown is `transcript not on this computer`.
 
 ### Commands
@@ -150,7 +149,7 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 - `available(node)` lists the commands that are valid now. Menus and MCP replies are built from it.
 - `apply(command, actor)` checks again, then returns the new state and the effects to run, or a refusal with a reason. It records who did it.
 - What Rex reports comes in as events. They always win, because they have already happened.
-- **Destructive** is whatever takes something away or replaces it: deleting, removing an edge, changing a kind of edge, moving and archiving, and Claude's edits of a node. Each of them shows a toast with Undo, whoever did it. Adding something isn't destructive, nor is what the user types or ticks, or an agent's summary. Moving and archiving don't exist yet.
+- **Destructive** is whatever takes something away or replaces it: deleting, removing an edge, changing a kind of edge, moving and archiving, and Claude's edits of a node. Each of them shows a toast with Undo, whoever did it. Adding something isn't destructive, nor is what the user types or ticks. Moving and archiving don't exist yet.
 - **Undo** covers all of those, and new edges too. A note that was made together with an edge goes with it. A new node isn't undone but deleted. The latest 100 can be undone one by one, also after a restart, and nothing else ends that. The user can undo anyone's change, Claude only its own. There's no redo.
   - **Only what the change touched is put back**: a title, a folder, a text, or single edges. So what was changed later stays, by whomever and also in the same file. If somebody has changed that very part since, it's refused, and no longer offered. The same goes if a node would lead to one that's gone, or a kind of edge would fall in two.
   - They're found in the change log, where each has a number, and undoing one names it. A missing or damaged log offers nothing.
@@ -168,7 +167,7 @@ teia saves none. It shows what Rex keeps: about 64 MiB per terminal, in memory, 
 
 ### Archive
 
-An archived node is kept forever, uses no RAM and is read-only. Agents keep their summary and notes their text. Terminals simply close.
+An archived node is kept forever, uses no RAM and is read-only. Agents keep their recap and notes their text. Terminals simply close.
 
 - Archiving takes a node and everything inside it, saves the history, then closes the processes. If saving fails, nothing is closed.
 - **The archive isn't a separate structure.** Archived nodes keep their edges, so the tree shows them the same way as live ones, for any kind. Live nodes appear there, faded, only where an edge ties them to an archived one.
@@ -197,7 +196,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Talk | Claude Code's own `SendMessage` |
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
-- **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, and only in notes.
+- **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, in notes and agents. That's how an agent saves its recap.
 - **`undo`** takes back the agent's own latest change, also if others have changed something since, and answers with what it was. If that can't be undone, such as a new node, it doesn't go further back. A program isn't started again.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. `undo` brings it back.
@@ -205,14 +204,14 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
 - **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
-- `start_node` does what opening a node does, also for an agent with a summary, and answers like `create_node`. `stop_node` answers once the program is closed, and doesn't wait for the summary.
-- **teia has no messages of its own, and never types into an agent.** Agents use Claude Code's `SendMessage`.
+- `start_node` does what opening a node does, also for an agent with a recap, and answers like `create_node`. `stop_node` answers once the program is closed.
+- **teia never types into an agent**, and the only message of its own is the one that the user sends with Recap. Agents use Claude Code's `SendMessage`.
 
 ## Interface
 
 ### Sidebar
 
-- **Search** covers titles, notes and summaries. Every word has to be there, in any case and any order; accents count. Claude's `search_nodes` follows the same rules. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, Shift+Enter to the one before, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
+- **Search** covers titles, notes and recaps. Every word has to be there, in any case and any order; accents count. Claude's `search_nodes` follows the same rules. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, Shift+Enter to the one before, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
   - Typing brings the match that Enter goes to into view, and selects nothing. Enter selects it on the map, also from Focus, because opening each one would start its program. Ctrl+Shift+Space opens it.
   - Clearing puts everything back: what was collapsed, and the places of the tree and the map, unless the user has moved them. Once something was selected, that stays in view instead. A second Escape leaves the field.
   - All rows of a matching node stay bright, but Enter visits it once, at the row that lists what's inside it. The selected node never dims.
@@ -233,7 +232,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 - **Map:** it's laid out by the followed kind. Each root is in the middle column with what's inside it on both sides, one tree below the other, and loose nodes are in rows at the bottom. A node has one card, at the first place that leads to it, and lines from all its sources. With nothing selected, it draws the followed kind. With a node selected, it highlights all of that node's edges, of every kind, and keeps the followed kind faint behind them.
 - Clicking a card selects it, and clicking it again opens Focus. Clicking empty map deselects; panning doesn't. With nothing selected, the edges table and Focus are greyed out.
-- **Focus holds only content.** No banners, buttons or separate input box. Above a sleeping agent's summary, or in place of a missing one, a few words say that it's asleep, why there's no summary, and where Resume is. The user types straight into the terminal, including answers to Claude's prompts.
+- **Focus holds only content.** No banners, buttons or separate input box. A sleeping agent shows its recap alone. Only without one, or if it can't resume, a few words say that it's asleep, and where Resume is or why it can't. The user types straight into the terminal, including answers to Claude's prompts.
 - **One bar** for both views: the title, the `…` menu, a pill that fills up as agents work (`4/9`, and yellow past the limit, as in `11/9`), a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
 - **Problems** show in the bar as one line, worst first, such as Rex not running or a node that didn't start. Clicking it, or Enter on it, opens all of them in full. A problem with a node stays until that node opens or is deleted.
 - **The `…` menu** is right after the title. Delete doesn't ask first, because it can be undone: it goes to the map and selects the node that led there. The menu is about the node it was opened for, and closes when another one gets selected.
@@ -265,7 +264,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 ### Names and notes
 
 - **Renaming:** double-click a name in the tree or the bar, or press F2. A single click in the tree only selects. A new node's name is ready to type. A kind of edge is renamed in the edges table. Enter or clicking elsewhere saves, and Escape cancels.
-- **Notes and summaries** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
+- **Notes and recaps** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
 - **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode. If the note changes on disk while something is unsaved, the user chooses which text to keep. A save that fails is tried again every 10 seconds. Closing the window with unsaved text warns once.
 - **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, and styling only changes colours, so it never moves the text.
 
@@ -285,7 +284,7 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, pins and the change log. These only mean something on one machine.
 - There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
-- `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
+- `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know, and when the file changes: Rex can report on a terminal before that's noted there.
 - **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. teia only accepts `teia.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
 - **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts. If a change can't be added, the user is told, and `.local/log.behind` is there until the next one is: meanwhile nothing can be undone, because the last one in the log isn't the latest.
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
@@ -303,7 +302,7 @@ Crates are split so that an edit rebuilds as little as possible. Only `ui` and `
 |---|---|---|
 | `core` | Nodes, rules, storage | |
 | `rex` | Rex client | |
-| `claude` | Starting Claude Code, hooks, summaries | `core` |
+| `claude` | Starting Claude Code, hooks, the message for a recap | `core` |
 | `mcp-client` | Claude's tools: the MCP server behind `teia mcp` | `core`, `rex`, `claude` |
 | `term` | Terminal state from `ghostty-vt`, drawn to images | |
 | `ui` | Generated Slint code | |
@@ -339,7 +338,7 @@ Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws
 
 1. **Terminal test: done.** A shell and Claude Code run in a real Slint window, with typing, resizing and reconnecting. A minimal version of every crate exists around it. It leaves out most of what follows: `Left out` below lists it.
 2. **Core, and a map of notes.** Tree, edges, undo. Needs neither Rex nor Claude.
-3. **Agents and terminals.** Open, sleep, resume, archive, status, summaries, the limit, Focus.
+3. **Agents and terminals.** Open, sleep, resume, archive, status, recaps, the limit, Focus.
 4. **Claude's tools and messages.**
 
 **Later:** automatic sleep, git worktrees for parallel edits, a settings screen, free placement of nodes.

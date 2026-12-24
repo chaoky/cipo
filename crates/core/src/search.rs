@@ -26,7 +26,7 @@ impl Query {
     }
 }
 
-/// Where a query looks: a node's title and its text, which is the summary of an agent. Making it takes longer
+/// Where a query looks: a node's title and its text, which is the recap of an agent. Making it takes longer
 /// than looking, so keep it for the next query.
 pub struct SearchText(String);
 
@@ -48,7 +48,6 @@ mod tests {
             title: "Café École".into(),
             dir: None,
             version: 1,
-            outdated: false,
             edges: vec![],
             body: "Opens at nine.\nClosed on Sundays".into(),
         }))

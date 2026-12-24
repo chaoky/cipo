@@ -1,25 +1,18 @@
 //! Puts an agent to sleep, or closes a terminal, for the window and for Claude alike.
 
-use super::{
-    Doing, SESSION, close::close_noted, close::look, from_saved, start::hold_program, summary,
-};
+use super::{Doing, SESSION, close::close_noted, close::look, from_saved, start::hold_program};
 use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Session};
-use teia_core::{
-    Actor, Command, Effect, Kind, Local, Program, Programs, Project, Summary, Terminal,
-    store::{self, Try},
-};
+use teia_core::{Actor, Command, Effect, Kind, Local, Program, Programs, Project, Terminal, store};
 
-/// Closes the program first. Its summary is written after that, by a process of its own, so the answer
-/// doesn't wait for it. `then` runs when that's over. A refusal is an error.
+/// Only closes the program. A refusal is an error.
 pub async fn sleep(
     config: &Config,
     client: &Client,
     session: &Session,
     id: &str,
     actor: &Actor,
-    then: impl FnOnce() + Send + 'static,
 ) -> Result<()> {
     let _held = hold_program(config, id).await?;
     let saved = Local::load(&config.project)?;
@@ -36,12 +29,6 @@ pub async fn sleep(
     for Effect::Close(terminal) in &done.effects {
         closed = close_noted(config, client, session, terminal).await;
     }
-    let running = done.loaded.local.nodes.get(id);
-    if let Some(running) = running.filter(|_| !done.effects.is_empty())
-        && running.summary == Some(Summary::Writing)
-    {
-        summary::start(config, id, Try::After(running.tried), then)?;
-    }
     closed.context("it sleeps, but its terminal is still open")
 }
 
@@ -56,7 +43,7 @@ pub async fn stop(config: &Config, id: &str, actor: &Actor) -> Result<()> {
     }
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    sleep(config, &client, &session, id, actor, || {}).await
+    sleep(config, &client, &session, id, actor).await
 }
 
 async fn program(
@@ -69,7 +56,7 @@ async fn program(
     let program = Program::from(doing);
     let project = Project::load(&config.project)?;
     let is_agent = project.get(id).is_some_and(|node| node.kind == Kind::Agent);
-    if !is_agent || program != Program::Resting || *doing == Doing::Ended {
+    if !is_agent || program != Program::Resting {
         return Ok(program);
     }
     let screen = client.screen(&from_saved(terminal)).await?;

@@ -113,7 +113,7 @@ fn the_window_follows_an_agent_it_did_not_start() {
     let ends = before.nodes["ends"].terminal.clone().unwrap();
     let close = || runtime.block_on(close_terminal(&config, &ends));
     close().unwrap();
-    let kept = says("ends", Program::Resting);
+    let kept = says("ends", Program::Ended);
     assert_eq!(program("ends"), kept, "its node is there");
     let (node, seen) = ("ends".into(), None);
     let delete = Command::Delete { node, seen };

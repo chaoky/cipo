@@ -34,36 +34,10 @@ pub enum Command {
         name: Option<String>,
         line: Option<Pattern>,
     },
-    /// Ends a node's program. Whoever gives the command has the summary written, if one is owed.
+    /// Ends a node's program.
     Sleep {
         node: String,
     },
-    /// Saves the summary that an agent's conversation got.
-    Summarise(NewSummary),
-    /// Marks an agent's summary as older than its conversation, if it is.
-    MarkOutdated {
-        node: String,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NewSummary {
-    pub node: String,
-    /// The conversation it's about.
-    pub session: String,
-    pub covers: Covered,
-    /// The text it takes the place of.
-    pub over: String,
-    pub text: String,
-}
-
-/// What a summary was made from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Covered {
-    /// The last turn, as in [`Running::prompted`].
-    pub turn: u64,
-    /// The try that made it, as in [`Running::tried`].
-    pub tried: u64,
 }
 
 /// Which way an edge goes, as seen from one of its nodes.
@@ -117,7 +91,7 @@ pub struct Edit {
     /// The version it was decided on.
     pub seen: Version,
     pub title: Option<String>,
-    /// All of a note's text.
+    /// All of a note's text, or of an agent's recap.
     pub text: Option<String>,
     pub dir: Option<String>,
 }
@@ -145,9 +119,9 @@ pub enum Verb {
     Undo,
     /// Starts an agent with its old conversation. It changes no file, so it's no [`Command`].
     Resume,
+    /// Asks an agent to write a recap into its node. No [`Command`] either.
+    Recap,
     Sleep,
-    Summarise,
-    MarkOutdated,
 }
 
 /// What else there is to tell about a change.
@@ -164,11 +138,12 @@ pub enum Detail {
 
 impl Verb {
     /// What can be done to a node, but for its edges. In the order of its menu.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Create,
         Self::Edit,
         Self::Resume,
         Self::Sleep,
+        Self::Recap,
         Self::Delete,
     ];
 
@@ -179,19 +154,13 @@ impl Verb {
             Self::Delete | Self::RemoveEdge | Self::EditKind => true,
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
-            Self::Resume | Self::Sleep | Self::Summarise | Self::MarkOutdated => false,
+            Self::Resume | Self::Recap | Self::Sleep => false,
         }
     }
 
     /// A new node can have got a text or a conversation since, so that's undone by deleting it.
     pub fn can_be_undone(self, by: &Actor) -> bool {
         self.is_destructive(by) || self == Self::AddEdge
-    }
-
-    /// Whether it only follows what a program does. That's nobody's change to the project, so the one before
-    /// it can still be undone.
-    pub fn is_status(self) -> bool {
-        matches!(self, Self::Sleep | Self::Summarise | Self::MarkOutdated)
     }
 }
 
@@ -200,10 +169,12 @@ impl Verb {
 pub enum Program {
     /// At this, or empty if it doesn't say.
     Working(String),
-    /// Idle, waiting for the user, starting, ended or gone.
+    /// Idle, waiting for the user or starting.
     Resting,
     /// It's resting, but what the user has typed there would be lost with it.
     Unsent,
+    /// It has ended by itself, or it's gone.
+    Ended,
 }
 
 /// By terminal, because a node can have got another one since Rex was asked. For one that's missing here,
@@ -216,7 +187,7 @@ pub struct Now<'a> {
     pub project: &'a Project,
     pub local: &'a Local,
     pub programs: &'a Programs,
-    /// Only Resume needs these two.
+    /// Only Resume and Recap need these two.
     pub talks: &'a Talks,
     pub has_rex: bool,
 }
@@ -259,10 +230,6 @@ pub enum Refusal {
     /// A note has no program.
     NothingToStart,
     NoRex,
-    /// The conversation isn't the one that the summary is about.
-    MovedOn {
-        title: String,
-    },
     /// It has a program, but Rex doesn't say what that's doing.
     Unknown {
         title: String,
@@ -331,9 +298,6 @@ impl fmt::Display for Refusal {
             Self::Elsewhere { .. } => f.write_str("transcript not on this computer"),
             Self::NothingToStart => f.write_str("A note has nothing to start."),
             Self::NoRex => f.write_str("Rex isn't running"),
-            Self::MovedOn { title } => {
-                write!(f, "\"{title}\" has started another conversation since.")
-            }
             Self::Unknown { title } => write!(
                 f,
                 "Rex isn't answering, so nobody knows if \"{title}\" is working."
@@ -384,7 +348,6 @@ pub struct Change {
     /// What it wants of a kind's look. The settings follow from this and the edges.
     pub restyle: Option<Restyle>,
     pub detail: Option<Detail>,
-    pub summarised: Option<Covered>,
     pub effects: Vec<Effect>,
 }
 
@@ -397,7 +360,6 @@ impl Change {
             writes: vec![],
             restyle: None,
             detail: None,
-            summarised: None,
             effects: vec![],
         }
     }
@@ -433,6 +395,10 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
     let is_on = terminal(now, node).is_some();
     match verb {
         Verb::Sleep => is_agent && is_on,
+        Verb::Recap => {
+            let program = terminal(now, node).and_then(|terminal| now.programs.get(terminal));
+            is_agent && is_on && program != Some(&Program::Ended)
+        }
         // One that was never started only has to be opened.
         Verb::Resume => {
             let has_session = running(now, node).is_some_and(|r| r.claude_session.is_some());
@@ -458,15 +424,6 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
             edges::edit_kind(now, &kind, name.as_deref(), line)
         }
         Command::Sleep { node } => sleep(now, &node, actor),
-        Command::Summarise(new) => summarise(now, new, actor),
-        Command::MarkOutdated { node } => {
-            let node = allowed(now, Verb::MarkOutdated, &node, actor)?;
-            Ok(Change {
-                node: node.id.clone(),
-                writes: outdated(now, node).into_iter().collect(),
-                ..Change::new(Verb::MarkOutdated)
-            })
-        }
     }
 }
 
@@ -479,14 +436,14 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         | Verb::AddEdge
         | Verb::RemoveEdge
         | Verb::EditKind
-        | Verb::Undo
-        | Verb::Summarise
-        | Verb::MarkOutdated => None,
+        | Verb::Undo => None,
         Verb::Delete => own(verb, node, actor).or_else(|| busy(now, node)),
         Verb::Sleep => own(verb, node, actor)
             .or_else(|| busy(now, node))
             .or_else(|| unsent(now, node)),
         Verb::Resume => cannot_resume(now, node),
+        // Claude Code takes a message at any time, and the user has asked for it, whatever the limit.
+        Verb::Recap => (!now.has_rex).then_some(Refusal::NoRex),
     }
 }
 
@@ -509,7 +466,7 @@ fn busy(now: &Now, node: &Node) -> Option<Refusal> {
     let terminal = terminal(now, node)?;
     let title = node.title.clone();
     match now.programs.get(terminal) {
-        Some(Program::Resting | Program::Unsent) => None,
+        Some(Program::Resting | Program::Unsent | Program::Ended) => None,
         Some(Program::Working(doing)) => {
             let (kind, doing) = (node.kind, doing.clone());
             Some(Refusal::Working { title, kind, doing })
@@ -573,57 +530,13 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
     })
 }
 
-/// Without a program, there's only the mark to make.
 fn sleep(now: &Now, id: &str, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Sleep, id, actor)?;
     let terminal = terminal(now, node).cloned();
     Ok(Change {
         node: id.into(),
-        writes: outdated(now, node).into_iter().collect(),
         effects: terminal.map(Effect::Close).into_iter().collect(),
         ..Change::new(Verb::Sleep)
-    })
-}
-
-/// Marks a summary that doesn't cover the whole conversation. Without one, there's nothing to mark.
-fn outdated(now: &Now, node: &Node) -> Option<Write> {
-    let is_owed = running(now, node).is_some_and(Running::owes_summary);
-    let is_new = is_owed && node.kind == Kind::Agent && !node.body.is_empty() && !node.outdated;
-    is_new.then(|| {
-        Write::Save(Node {
-            outdated: true,
-            version: node.version + 1,
-            ..node.clone()
-        })
-    })
-}
-
-/// It took a while to write. So it isn't saved over a text that's new since, nor for a conversation that has
-/// made way for another one.
-fn summarise(now: &Now, new: NewSummary, actor: &Actor) -> Result<Change, Refusal> {
-    let node = allowed(now, Verb::Summarise, &new.node, actor)?;
-    let title = node.title.clone();
-    let running = running(now, node);
-    let session = running.and_then(|running| running.claude_session.as_ref());
-    if node.kind != Kind::Agent || session != Some(&new.session) {
-        return Err(Refusal::MovedOn { title });
-    }
-    if node.body != new.over {
-        return Err(Refusal::Changed { title });
-    }
-    let summary = Node {
-        body: new.text.trim().into(),
-        // The conversation can have gone on meanwhile.
-        outdated: running.is_some_and(|running| running.prompted != Some(new.covers.turn)),
-        version: node.version + 1,
-        ..node.clone()
-    };
-    let is_new = summary.body != node.body || summary.outdated != node.outdated;
-    Ok(Change {
-        node: new.node,
-        writes: is_new.then_some(Write::Save(summary)).into_iter().collect(),
-        summarised: Some(new.covers),
-        ..Change::new(Verb::Summarise)
     })
 }
 
@@ -650,8 +563,8 @@ fn with_edit(node: &Node, new: &Edit) -> Result<Node, Refusal> {
     if new.title.is_none() && new.text.is_none() && new.dir.is_none() {
         return wrong("Give a title, a text or a folder to change.");
     }
-    if new.text.is_some() && node.kind != Kind::Note {
-        return wrong("Only a note's text can be changed. An agent writes its own summary.");
+    if new.text.is_some() && node.kind == Kind::Terminal {
+        return wrong("A terminal has no text.");
     }
     let line = |text: &Option<String>, what| {
         let line = text.as_ref().map(|text| one_line(text, what));
@@ -701,7 +614,6 @@ pub fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refu
         dir: source.and_then(|source| source.dir.clone()),
         kind: new.kind,
         version: 1,
-        outdated: false,
         edges: vec![],
         body: new.text,
     })
@@ -854,6 +766,8 @@ pub mod tests {
                 }),
                 Verb::Delete => delete("a"),
                 Verb::Sleep => Command::Sleep { node: "a".into() },
+                // It's no command, and never refused while Rex is there.
+                Verb::Recap => continue,
                 _ => unreachable!("menus don't have it"),
             };
             assert_eq!(apply(&now, command, actor).err(), refused);
@@ -959,9 +873,10 @@ pub mod tests {
 
     #[test]
     fn an_edit_changes_what_it_names_and_nothing_else() {
-        let mut project = project(&[("a", "b"), ("b", "")]);
+        let mut project = project(&[("a", "b"), ("b", ""), ("c", "")]);
         project.nodes[0].body = "Old".into();
         project.nodes[1].kind = Kind::Agent;
+        project.nodes[2].kind = Kind::Terminal;
         let now = Now {
             project: &project,
             // It works, and Rex doesn't answer.
@@ -970,8 +885,8 @@ pub mod tests {
             talks: &NO_TALKS,
             has_rex: true,
         };
-        let [note, by] = &project.nodes[..] else {
-            panic!("two nodes");
+        let [note, by, shell] = &project.nodes[..] else {
+            panic!("three nodes");
         };
         let try_as = |actor: &Actor, edit: Edit| apply(&now, Command::Edit(edit), actor);
         let edit = |edit: Edit| try_as(&Actor::User, edit);
@@ -990,10 +905,17 @@ pub mod tests {
         assert_eq!(saved(&change), [&expected]);
         let own = Edit {
             dir: some("shop"),
+            text: some("Recap"),
             ..nothing_new(by)
         };
         let change = try_as(&agent("b"), own).unwrap();
-        assert_eq!(saved(&change)[0].dir.as_deref(), Some("shop"));
+        let [agent] = saved(&change)[..] else {
+            panic!("only its own node");
+        };
+        assert_eq!(
+            (agent.dir.as_deref(), &agent.body[..]),
+            (Some("shop"), "Recap")
+        );
 
         // Files are trimmed, so this is the same text.
         let same = Edit {
@@ -1014,7 +936,7 @@ pub mod tests {
             ..nothing_new(note)
         };
         assert_eq!(edit(nobody).unwrap_err(), Refusal::NoNode("x".into()));
-        let (nothing, summary) = (nothing_new(note), nothing_new(by));
+        let nothing = nothing_new(note);
         let with = |title, text, dir| Edit {
             title,
             text,
@@ -1029,9 +951,9 @@ pub mod tests {
             (
                 Edit {
                     text: some("x"),
-                    ..summary
+                    ..nothing_new(shell)
                 },
-                "Only a note's text can be changed. An agent writes its own summary.",
+                "A terminal has no text.",
             ),
         ] {
             assert_eq!(edit(wrong).unwrap_err(), Refusal::Wrong(reason.into()));
@@ -1110,7 +1032,7 @@ pub mod tests {
         assert!(id < "0040".into(), "{id}");
     }
 
-    /// An agent, a note and a terminal, all with a text. Agents alone have one that ages.
+    /// One node of this kind, with this text.
     fn kinds(kind: Kind, body: &str) -> Project {
         let mut project = project(&[("a", "")]);
         project.nodes[0].kind = kind;
@@ -1121,14 +1043,15 @@ pub mod tests {
     /// What the menu says about these two, or nothing if it doesn't have them.
     fn offered(project: &Project, now: &Now) -> Vec<(Verb, Option<Refusal>)> {
         let actions = available(now, &project.nodes[0], &Actor::User).into_iter();
-        let actions = actions.filter(|a| matches!(a.verb, Verb::Resume | Verb::Sleep));
+        let ours = [Verb::Resume, Verb::Sleep, Verb::Recap];
+        let actions = actions.filter(|action| ours.contains(&action.verb));
         actions
             .map(|action| (action.verb, action.refused))
             .collect()
     }
 
     #[test]
-    fn an_agent_can_sleep_or_resume_but_never_both() {
+    fn an_agent_can_sleep_and_recap_or_resume() {
         let title = || "a".to_owned();
         let (on, off) = (local(&["a"]), Local::default());
         let offered = |kind, body, local: &Local, program: Option<Program>, talk, has_rex| {
@@ -1143,7 +1066,7 @@ pub mod tests {
             };
             let sleep = Command::Sleep { node: "a".into() };
             let offered = offered(&project, &now);
-            if let [(Verb::Sleep, refused)] = &offered[..] {
+            if let [(Verb::Sleep, refused), ..] = &offered[..] {
                 assert_eq!(apply(&now, sleep, &Actor::User).err(), *refused);
             }
             offered
@@ -1204,8 +1127,12 @@ pub mod tests {
             (None, Some(Refusal::Unknown { title: title() })),
         ] {
             let sleep = agent("Text", &on, program, Talk::Here);
-            assert_eq!(sleep, [(Verb::Sleep, refused)]);
+            assert_eq!(sleep, [(Verb::Sleep, refused), (Verb::Recap, None)]);
         }
+        let ended = agent("Text", &on, Some(Program::Ended), Talk::Here);
+        assert_eq!(ended, [(Verb::Sleep, None)], "nobody is there to write one");
+        let away = offered(Kind::Agent, "Text", &on, None, Talk::Here, false);
+        assert_eq!(away[1], (Verb::Recap, Some(Refusal::NoRex)));
         for kind in [Kind::Note, Kind::Terminal] {
             let resting = Some(Program::Resting);
             assert_eq!(offered(kind, "", &on, resting, Talk::New, true), []);

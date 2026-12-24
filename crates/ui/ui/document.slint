@@ -49,7 +49,7 @@ component Box inherits Rectangle {
     }
 }
 
-// A summary's is only a picture, because an agent writes that itself.
+// A recap's is only a picture, because an agent writes that itself.
 component Checkbox inherits VerticalLayout {
     in property <TextBlock> block;
     private property <bool> done: root.block.kind == BlockKind.done;
@@ -352,7 +352,7 @@ component Editor inherits ScrollView {
     }
 }
 
-// Notes and summaries. All of it takes the keyboard as one, so that Enter can edit a note.
+// Notes and recaps. All of it takes the keyboard as one, so that Enter can edit a note.
 export component Document inherits Rectangle {
     property <bool> writing: Teia.writing;
     changed writing => {

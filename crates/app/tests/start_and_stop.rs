@@ -3,10 +3,10 @@
 mod fake_claude;
 
 use app::{Config, close_terminal, start_agent, start_terminal, stop};
-use fake_claude::{FakeClaude, NEW, body, owe, running, terminal, write_node};
+use fake_claude::{FakeClaude, running, terminal, write_agent, write_node};
 use rex::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Kind, Local, Program, Refusal, Summary, store};
+use teia_core::{Actor, Command, Kind, Local, Program, Refusal, store};
 
 struct Shop {
     folder: tempfile::TempDir,
@@ -16,11 +16,11 @@ struct Shop {
 }
 
 impl Shop {
-    /// With one agent, "a", that owes a summary.
+    /// With one agent, "a", that sleeps.
     async fn open() -> Self {
         let (folder, claude) = (tempfile::tempdir().unwrap(), FakeClaude::new());
         let server = Server::start().await.unwrap();
-        owe(folder.path(), &claude, "a", "Old");
+        write_agent(folder.path(), &claude, "a", "Old");
         let mut config = Config::new(folder.path().into()).unwrap();
         config.socket = server.socket();
         claude.give_to(&mut config);
@@ -56,16 +56,6 @@ impl Shop {
         let stopped = stop(&self.config, id, &Actor::Agent("other".into())).await;
         stopped.map_err(|error| error.downcast().unwrap())
     }
-
-    async fn until(&self, what: &str, is_true: impl Fn(&Self) -> bool) {
-        for _ in 0..200 {
-            if is_true(self) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("waited too long until {what}");
-    }
 }
 
 /// Reports a status and shows a prompt as Claude Code does, and stays.
@@ -78,27 +68,28 @@ fn agent(state: &str, prompt: &str) -> Option<Vec<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sleep_closes_the_agent_and_its_summary_follows() {
+async fn sleep_only_closes_the_agent() {
     let shop = Shop::open().await;
     let started = start_agent(&shop.config, "a").await.unwrap();
     assert_eq!(started.session, "talk-of-a", "it goes on");
     let on = running(shop.path(), "a");
-    assert_eq!(on.prompted, Some(5), "starting it keeps the rest");
+    assert!(!on.unused, "starting it keeps the rest");
     let again = start_agent(&shop.config, "a").await.unwrap();
     assert_eq!(again.session, "talk-of-a");
     assert_eq!(running(shop.path(), "a"), on, "it was on already");
 
-    shop.claude.takes(0.5);
+    let file = shop.path().join(".teia/nodes/a.md");
+    let before = fs::read_to_string(&file).unwrap();
     shop.stop("a").await.unwrap();
     assert!(shop.blocks().await.is_empty());
-    assert_eq!(running(shop.path(), "a").summary, Some(Summary::Writing));
-    shop.until("it's written", |shop| body(shop.path(), "a") == NEW)
-        .await;
-    shop.stop("a").await.unwrap();
+    let asleep = running(shop.path(), "a");
+    assert_eq!(
+        (asleep.terminal, asleep.claude_session),
+        (None, on.claude_session)
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    shop.stop("a").await.expect("it's asleep already");
     start_agent(&shop.config, "a").await.unwrap();
-    shop.stop("a").await.unwrap();
-    assert!(!running(shop.path(), "a").owes_summary());
-    assert_eq!(shop.claude.calls().len(), 1, "nothing was said since");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -136,7 +127,6 @@ async fn what_is_working_or_unsent_stays_on() {
         close_terminal(&shop.config, &on).await.unwrap();
         assert!(shop.blocks().await.is_empty());
     }
-    assert!(shop.claude.calls().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -148,7 +138,7 @@ async fn what_cannot_go_on_does_not_start_anew() {
     };
     write_node(shop.path(), "git", "agent", "From another computer");
     assert_eq!(why("git").await, "transcript not on this computer");
-    let transcripts = shop.claude.folder.path().join("projects");
+    let transcripts = shop.claude.transcripts();
     fs::rename(&transcripts, transcripts.with_extension("away")).unwrap();
     assert_eq!(why("a").await, "transcript expired");
     fs::rename(transcripts.with_extension("away"), &transcripts).unwrap();
@@ -175,7 +165,6 @@ async fn a_terminal_starts_and_stops_too() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     shop.stop("dev").await.unwrap();
     assert!(shop.blocks().await.is_empty());
-    assert!(shop.claude.calls().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,11 +189,6 @@ async fn starts_and_stops_that_overlap_leave_no_program_behind() {
         tokio::join!(start(), stop(), start(), stop(), start());
         shop.check_programs().await;
     }
-    shop.until("the summary is there", |shop| {
-        body(shop.path(), "a") == NEW && !running(shop.path(), "a").owes_summary()
-    })
-    .await;
-    assert_eq!(shop.claude.calls().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

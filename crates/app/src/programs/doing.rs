@@ -44,7 +44,8 @@ impl From<&Doing> for Program {
         match doing {
             Doing::Working(on) => Self::Working(on.clone()),
             // One that never says anything could otherwise not be closed.
-            Doing::Starting | Doing::Idle | Doing::NeedsYou(_) | Doing::Ended => Self::Resting,
+            Doing::Starting | Doing::Idle | Doing::NeedsYou(_) => Self::Resting,
+            Doing::Ended => Self::Ended,
         }
     }
 }

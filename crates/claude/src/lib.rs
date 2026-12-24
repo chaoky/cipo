@@ -1,8 +1,9 @@
-//! How to start Claude Code for a node, and to have it write a summary. Only builds the commands.
+//! How to start Claude Code for a node, and to talk with it. Only builds the texts for that.
 
+mod recap;
 mod screen;
-pub mod summary;
 
+pub use recap::{RECAP, message_line};
 pub use screen::has_unsent_text;
 
 use serde_json::{Value, json};
@@ -20,10 +21,12 @@ pub const SOCKET: &str = "TEIA_REX_SOCKET";
 
 /// The subcommand of `teia` that takes in what Claude Code says as a conversation starts.
 pub const SESSION_COMMAND: &str = "session";
-/// The one that notes that a conversation has gone on.
+/// The one that notes that something was said in a conversation.
 pub const TURN_COMMAND: &str = "turn";
 /// The one that's asked before an agent sends a message.
 pub const MESSAGE_COMMAND: &str = "message";
+/// The environment variable that tells a hook where its Claude Code takes messages.
+pub const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 
 /// Everything needed to start an agent.
 pub struct Agent<'a> {
@@ -108,7 +111,7 @@ impl Agent<'_> {
 }
 
 /// The files of a Claude Code plugin, by their place in its folder. Its hooks run `teia session` when a
-/// conversation starts, as `/clear` does with another ID, `teia turn` when it goes on, and `teia message`
+/// conversation starts, as `/clear` does with another ID, `teia turn` when it gets a prompt, and `teia message`
 /// before a message is sent.
 ///
 /// A plugin, because the user's own `claude` may already be given a `--settings`.
@@ -120,10 +123,7 @@ pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
     };
     let hooks = json!({ "hooks": {
         "SessionStart": [{ "hooks": run(SESSION_COMMAND) }],
-        // All three, because a turn can start without the user, and a crash can come before its end.
         "UserPromptSubmit": [{ "hooks": run(TURN_COMMAND) }],
-        "Stop": [{ "hooks": run(TURN_COMMAND) }],
-        "StopFailure": [{ "hooks": run(TURN_COMMAND) }],
         "PreToolUse": [{ "matcher": "SendMessage", "hooks": run(MESSAGE_COMMAND) }],
     }});
     let about = json!({ "name": "teia", "description": "Keeps teia's map up to date" });
@@ -149,26 +149,15 @@ pub struct Opened {
 pub fn opened(hook_input: &str) -> Option<Opened> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(Opened {
-        session: input["session_id"].as_str()?.to_owned(),
+        session: session_of(hook_input)?,
         is_new: input["source"] == "clear",
     })
 }
 
-/// A turn that has begun or ended, from what Claude Code tells a hook.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Turn {
-    pub session: String,
-    /// It has just got a prompt, so this is the conversation that's open now. The end of a turn can be
-    /// told late.
-    pub is_start: bool,
-}
-
-pub fn turn_of(hook_input: &str) -> Option<Turn> {
+/// The conversation that a hook is about.
+pub fn session_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
-    Some(Turn {
-        session: input["session_id"].as_str()?.to_owned(),
-        is_start: input["hook_event_name"] == "UserPromptSubmit",
-    })
+    Some(input["session_id"].as_str()?.to_owned())
 }
 
 /// The name that a message is about to go to, from the same.
@@ -258,10 +247,8 @@ mod tests {
         let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
         let hook = &hooks["hooks"]["SessionStart"][0]["hooks"][0];
         assert_eq!(hook["command"], r"'/it'\''s here/teia' session");
-        for event in ["UserPromptSubmit", "Stop", "StopFailure"] {
-            let hook = &hooks["hooks"][event][0]["hooks"][0];
-            assert_eq!(hook["command"], r"'/it'\''s here/teia' turn");
-        }
+        let hook = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0];
+        assert_eq!(hook["command"], r"'/it'\''s here/teia' turn");
         let input = r#"{"session_id":"0-1","source":"clear"}"#;
         let cleared = Opened {
             session: "0-1".into(),
@@ -274,11 +261,7 @@ mod tests {
                 .is_new
         );
         assert_eq!(opened("{}"), None);
-        let turn = |event| {
-            let input = json!({ "session_id": "0-1", "hook_event_name": event });
-            turn_of(&input.to_string()).unwrap().is_start
-        };
-        assert!(turn("UserPromptSubmit") && !turn("Stop"));
+        assert_eq!(session_of(input).as_deref(), Some("0-1"));
         let input = r#"{"tool_name":"SendMessage","tool_input":{"to":"Checkout"}}"#;
         assert_eq!(receiver_of(input).as_deref(), Some("Checkout"));
     }

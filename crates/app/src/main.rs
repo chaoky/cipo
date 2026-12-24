@@ -1,22 +1,18 @@
 use anyhow::{Context, Result, bail};
-use app::{Config, Try};
-use std::{env, ffi::OsString, io, path::PathBuf, sync::Arc};
+use app::Config;
+use std::{env, io, path::PathBuf, sync::Arc};
 use teia_core::Actor;
 
 const USAGE: &str = "usage: teia [project folder]
        teia mcp      Claude's tools, started by Claude Code
        teia session  Notes which conversation is open, also started by Claude Code
-       teia turn     Notes that a conversation has gone on, also started by Claude Code
-       teia message  Says whether a message may be sent now, also started by Claude Code
-       teia summarise <node>  Writes the summary of a sleeping agent, if it's out of date";
+       teia turn     Notes that a conversation is in use, also started by Claude Code
+       teia message  Says whether a message may be sent now, also started by Claude Code";
 const NOT_CLAUDE: &str = "this isn't from Claude Code";
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let first = args.next();
-    if first.as_deref() == Some(app::SUMMARISE.as_ref()) {
-        return summarise(args);
-    }
     if args.next().is_some() {
         bail!(USAGE);
     }
@@ -67,13 +63,12 @@ fn main() -> Result<()> {
             // Nothing is printed, because Claude would read it.
             let input = io::read_to_string(io::stdin())?;
             let opened = claude::opened(&input).context(NOT_CLAUDE)?;
-            app::follow_session(&project()?, &read(claude::NODE)?, opened)
+            let socket = env::var_os(claude::INBOX).map(PathBuf::from);
+            app::follow_session(&project()?, &read(claude::NODE)?, opened, socket)
         }
         Some(arg) if arg == claude::TURN_COMMAND => {
-            // An error would stop the prompt, or keep the agent going. The summary only comes later without it.
-            if let Ok(Some(answer)) = turn(project, read) {
-                println!("{answer}");
-            }
+            // An error would stop the prompt.
+            let _ = turn(project, read);
             Ok(())
         }
         Some(arg) if arg == claude::MESSAGE_COMMAND => {
@@ -93,30 +88,11 @@ fn main() -> Result<()> {
     }
 }
 
-/// What Claude is to read with its prompt, if anything.
 fn turn(
     project: impl Fn() -> Result<PathBuf>,
     read: impl Fn(&'static str) -> Result<String>,
-) -> Result<Option<String>> {
+) -> Result<()> {
     let input = io::read_to_string(io::stdin())?;
-    let turn = claude::turn_of(&input).context(NOT_CLAUDE)?;
-    app::note_turn(&project()?, &read(claude::NODE)?, turn)
-}
-
-/// By hand, it's for the project in this folder. teia also says which try came before.
-fn summarise(mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    let node = args.next().and_then(|node| node.into_string().ok());
-    let last = match args.next() {
-        None => Try::Any,
-        Some(last) => Try::After(match last.to_str().and_then(|last| last.parse().ok()) {
-            Some(0) => None,
-            Some(last) => Some(last),
-            None => bail!(USAGE),
-        }),
-    };
-    let (Some(node), None) = (node, args.next()) else {
-        bail!(USAGE);
-    };
-    let project = env::var_os(claude::PROJECT).map_or_else(|| ".".into(), PathBuf::from);
-    app::summarise(&Config::new(project)?, &node, last)
+    let session = claude::session_of(&input).context(NOT_CLAUDE)?;
+    app::note_turn(&project()?, &read(claude::NODE)?, session)
 }

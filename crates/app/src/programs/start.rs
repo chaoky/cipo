@@ -15,7 +15,7 @@ use std::{
 };
 use teia_core::{
     Kind, Loaded, Local, Node, Project, Refusal, Running, Talk,
-    locks::{Held, Task, try_hold},
+    locks::{Held, try_hold},
     store::{self, Started},
     talk, write_local,
 };
@@ -85,6 +85,7 @@ pub async fn start(
         let _ = client.close(&ended).await;
     }
     close_what_is_left(config, client, session).await?;
+    forget_program(config, &node.id)?;
     let is_new = matches!(conversation, Some(Conversation::New(_)));
     let claude_session = conversation.map(|conversation| conversation.id().to_owned());
     let block = client.spawn(session, &spawn).await?;
@@ -119,7 +120,7 @@ pub async fn start_terminal(config: &Config, id: &str) -> Result<()> {
 pub async fn hold_program(config: &Config, id: &str) -> Result<Held> {
     let since = Instant::now();
     loop {
-        if let Some(held) = try_hold(&config.project, id, Task::Program)? {
+        if let Some(held) = try_hold(&config.project, id)? {
             return Ok(held);
         }
         if since.elapsed() >= PATIENCE {
@@ -196,6 +197,16 @@ async fn close_what_is_left(config: &Config, client: &Client, session: &Session)
             .context("an older terminal is still open")?;
     }
     Ok(())
+}
+
+/// Before the new one starts, because its hook can note the new socket at any time after that.
+fn forget_program(config: &Config, id: &str) -> Result<()> {
+    Local::update(&config.project, |local| {
+        if let Some(running) = local.nodes.get_mut(id) {
+            running.lose_program();
+        }
+    })
+    .map(drop)
 }
 
 /// `conversation` is the agent's. A terminal has none.

@@ -7,17 +7,18 @@ use crate::{
     ui::AppWindow,
     update::{Effect, Failed, Message, update},
     view::view,
+    watch::watch,
     window::Window,
 };
 use anyhow::Result;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
+    path::Path,
     rc::{Rc, Weak},
-    thread,
     time::Duration,
 };
-use teia_core::{Actor, Command, Done, Local, Refusal, store};
+use teia_core::{Actor, Command, Done, Local, Project, Refusal, store};
 use term::Event;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -34,9 +35,6 @@ const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
 /// How long the tree marks a new edge.
 const SETTLE_AFTER: Duration = Duration::from_millis(2500);
 
-/// How often to look whether a summary is still being written. Its writer can be stopped without a word.
-const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(3);
-
 /// How long a toast stays.
 const HIDE_AFTER: Duration = Duration::from_secs(8);
 
@@ -46,7 +44,7 @@ thread_local! {
 }
 
 /// Runs something with the app, on the window's own thread.
-pub fn post(run: impl FnOnce(&App) + Send + 'static) {
+fn post(run: impl FnOnce(&App) + Send + 'static) {
     // Fails only when the window is gone, and the app with it.
     let _ = slint::invoke_from_event_loop(move || with_current(run));
 }
@@ -64,16 +62,12 @@ pub struct App {
     pane: Pane,
     /// For the thread that talks to Rex.
     ask: UnboundedSender<Ask>,
-    /// Whether the summaries that were owed when the window opened are taken care of.
-    has_caught_up: Cell<bool>,
     /// Runs while there's typed text to save.
     save: Timer,
     /// Runs while there's a toast that goes by itself.
     hide: Timer,
     /// Runs while a new edge is marked.
     settle: Timer,
-    /// Runs while a summary is being written.
-    look: Timer,
 }
 
 impl App {
@@ -93,11 +87,9 @@ impl App {
             window,
             pane,
             ask,
-            has_caught_up: Cell::new(false),
             save: Timer::default(),
             hide: Timer::default(),
             settle: Timer::default(),
-            look: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -107,6 +99,23 @@ impl App {
 
     pub fn window(&self) -> &AppWindow {
         &self.window.ui
+    }
+
+    /// Follows what other programs do to the project's files, for as long as the answer is kept.
+    pub fn watch(&self) -> Result<impl Sized + use<>> {
+        let nodes = Project::folders(&self.config.project);
+        let local = Local::folder(&self.config.project)?;
+        let is_running = |file: &Path| file.ends_with(Local::FILE);
+        Ok((
+            watch(&nodes, |_| true, || post(Self::reload))?,
+            watch(&[local], is_running, || post(Self::follow_local))?,
+        ))
+    }
+
+    /// An agent that another program has started is only noted there after Rex has told about it.
+    fn follow_local(&self) {
+        self.reload_local();
+        let _ = self.ask.send(Ask::LookAtNew);
     }
 
     /// The one way to change something.
@@ -127,32 +136,10 @@ impl App {
 
     /// What Rex tells often goes with a change to `.local/`, which can be noticed later.
     fn hear(&self, news: News) {
-        let is_doing = matches!(news, News::Doing(_));
-        if is_doing {
+        if matches!(news, News::Doing(_)) {
             self.reload_local();
         }
         self.send(Message::News(news));
-        if is_doing && !self.has_caught_up.replace(true) {
-            self.catch_up();
-        }
-    }
-
-    /// Has the summaries written that are still owed. Only once, because each costs something and can fail
-    /// again.
-    fn catch_up(&self) {
-        let owed = self.model.borrow().owed();
-        if owed.is_empty() {
-            return;
-        }
-        let config = self.config.clone();
-        let after_each = || {
-            post(|app| {
-                app.reload();
-                app.look_later();
-            })
-        };
-        thread::spawn(move || programs::write_owed(&config, owed, after_each));
-        self.look_later();
     }
 
     fn take(&self, message: Message) {
@@ -218,6 +205,7 @@ impl App {
             }
             Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
             Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
+            Effect::Recap(node) => drop(self.ask.send(Ask::Recap(node))),
         }
     }
 
@@ -264,23 +252,6 @@ impl App {
         let shown = view(&self.model.borrow());
         self.pane.follow(shown.focus.as_ref());
         self.window.show(shown);
-        self.look_again();
-    }
-
-    fn look_again(&self) {
-        if self.model.borrow().is_any_summarised() {
-            self.look_later();
-        }
-    }
-
-    /// A writer notes by itself that it has begun, so the window has to look for that too.
-    fn look_later(&self) {
-        if !self.look.running() {
-            self.look
-                .start(TimerMode::SingleShot, LOOK_AGAIN_AFTER, || {
-                    with_current(Self::reload);
-                });
-        }
     }
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {

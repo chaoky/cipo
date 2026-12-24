@@ -1,14 +1,8 @@
 use anyhow::{Context, Result};
-use claude::summary;
-use std::{env, fs, path::PathBuf, time::Duration};
+use std::{env, fs, path::PathBuf};
 
 /// Its folder, among the files for this computer.
 pub const PLUGIN: &str = "claude-plugin";
-
-/// How long Claude may take to write a summary.
-const PATIENCE: Duration = Duration::from_secs(180);
-/// How long to try to save a summary before it's put aside. By then it's paid for.
-const SAVING: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -22,11 +16,6 @@ pub struct Config {
     pub stand_in: Option<Vec<String>>,
     /// Where Claude Code keeps its transcripts.
     pub claude_folder: PathBuf,
-    pub summary_patience: Duration,
-    pub saving_patience: Duration,
-    /// Runs in place of the `claude` that writes summaries. In a build for tests there's no other way to get
-    /// one, because each costs something.
-    pub summary_stand_in: Option<PathBuf>,
 }
 
 impl Config {
@@ -45,11 +34,6 @@ impl Config {
             shell: user_shell(),
             stand_in: None,
             claude_folder: claude::config_folder(),
-            summary_patience: PATIENCE,
-            saving_patience: SAVING,
-            summary_stand_in: env::var_os(summary::STAND_IN)
-                .filter(|_| summary::IS_FOR_TESTS)
-                .map(Into::into),
         })
     }
 }

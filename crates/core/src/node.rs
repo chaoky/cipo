@@ -1,5 +1,5 @@
 use crate::{header, mistake::read_toml};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
@@ -35,14 +35,11 @@ pub struct Node {
     pub dir: Option<String>,
     #[serde(default = "first_version")]
     pub version: u64,
-    /// An agent's summary is older than its conversation. Only for people, git and other computers.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub outdated: bool,
     /// In the order they're shown. Written by `edge_lines`, because `toml` would spread each one
     /// over several lines.
     #[serde(default, skip_serializing)]
     pub edges: Vec<Edge>,
-    /// A note's text, or an agent's summary once it has one.
+    /// A note's text, or an agent's recap once it has one.
     #[serde(skip)]
     pub body: String,
 }
@@ -98,11 +95,7 @@ impl Node {
     pub fn parse(id: &str, text: &str) -> Result<Self> {
         let (header, body) = split(text)?;
         // Blank lines stand in for the first fence, so that errors give the file's line numbers.
-        let node: Self = read_toml(&format!("\n{header}"))?;
-        ensure!(
-            !node.outdated || node.kind == Kind::Agent,
-            "only an agent can be outdated"
-        );
+        let node: Self = read_toml(&format!("\n{}", header::without_gone(header)))?;
         Ok(Self {
             id: id.into(),
             body: body.trim().to_owned(),
@@ -317,23 +310,18 @@ The template is ready. **Nothing sends yet.**
     }
 
     #[test]
-    fn only_a_summary_can_be_outdated() {
+    fn an_old_mark_on_a_summary_is_passed_over_and_goes() {
         let node = Node::parse("7f3a", FILE).unwrap();
-        let marked = Node {
-            outdated: true,
-            ..node.clone()
-        };
-        let text = marked.to_text_over(FILE).unwrap();
-        assert!(text.contains("\noutdated = true\n"), "{text}");
-        assert_eq!(Node::parse("7f3a", &text).unwrap(), marked);
-        assert_eq!(node.to_text_over(&text).unwrap(), FILE);
-        assert_eq!(
-            Node::parse("7f3a", &marked.to_text().unwrap()).unwrap(),
-            marked
+        let marked = FILE.replacen("title =", "outdated = true\ntitle =", 1);
+        assert_eq!(Node::parse("7f3a", &marked).unwrap(), node);
+        assert_eq!(node.to_text_over(&marked).unwrap(), FILE);
+        let wrong = marked.replace("\"agent\"", "\"agnet\"");
+        let error = Node::parse("7f3a", &wrong).unwrap_err().to_string();
+        let line = wrong.lines().position(|line| line.contains("agnet"));
+        assert!(
+            error.contains(&format!("line {}", line.unwrap() + 1)),
+            "{error}"
         );
-        assert!(marked.version().same_content(node.version()));
-        let note = text.replace("\"agent\"", "\"note\"");
-        assert!(Node::parse("7f3a", &note).is_err());
     }
 
     #[test]

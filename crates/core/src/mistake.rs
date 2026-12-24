@@ -213,10 +213,6 @@ mod tests {
                 "version = \"a\"",
                 "version must be a whole number, without quotes",
             ),
-            (
-                "outdated = \"yes\"",
-                "outdated must be true or false, without quotes",
-            ),
             ("edges = 3", "edges must be a list in [ ]"),
             ("edges = [3]", "this must be a group of fields"),
         ] {

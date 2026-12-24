@@ -18,8 +18,7 @@ use std::{
     path::PathBuf,
 };
 use teia_core::{
-    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Running, Summary, Undoable, Verb,
-    Way, label,
+    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Undoable, Verb, Way, label,
     layout::{self, Row},
 };
 
@@ -291,6 +290,7 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
         let (verb, label) = match action.verb {
             Verb::Resume => (ui::Verb::Resume, "Resume"),
             Verb::Sleep => (ui::Verb::Sleep, "Sleep"),
+            Verb::Recap => (ui::Verb::Recap, "Recap"),
             Verb::Delete => (ui::Verb::Delete, "Delete"),
             _ => return None,
         };
@@ -679,36 +679,23 @@ fn focus(model: &Model, node: &Node) -> Focus {
     }
 }
 
-/// An agent's state and how it can go on, in words, because Focus has no buttons.
+/// What a text doesn't say by itself, because Focus has no buttons.
 fn about(model: &Model, node: &Node) -> String {
     match node.kind {
-        Kind::Agent if model.is_summarised(node) => "Writing its summary…".into(),
-        Kind::Agent => format!("{}\n{}", asleep(model, node), way_on(model, node)),
+        Kind::Agent => about_agent(model, node),
         Kind::Note | Kind::Terminal if node.body.is_empty() => "Nothing here yet".into(),
         Kind::Note | Kind::Terminal => String::new(),
     }
 }
 
-fn asleep(model: &Model, node: &Node) -> String {
-    match missing(model, node) {
-        Some(missing) => format!("Asleep. {}", sentence(&missing)),
-        None if node.body.is_empty() => "Asleep. It has no summary.".into(),
-        None => "Asleep. This is its summary.".into(),
-    }
-}
-
-fn way_on(model: &Model, node: &Node) -> String {
+/// Its icon says that it's asleep, so a recap needs no words, unless the agent can't go on from there.
+fn about_agent(model: &Model, node: &Node) -> String {
     let resume = model.action(Verb::Resume, &node.id);
     match resume.and_then(|action| action.refused) {
-        Some(why) => sentence(&format!("It can't resume: {why}")),
-        None => "Resume is in the … menu, beside its name.".into(),
+        Some(why) => format!("Asleep. It can't resume: {why}."),
+        None if node.body.is_empty() => "Asleep. Resume is in the … menu.".into(),
+        None => String::new(),
     }
-}
-
-/// A reason from elsewhere can have its full stop already.
-fn sentence(text: &str) -> String {
-    let is_whole = text.ends_with(['.', '!', '?', '…']);
-    format!("{text}{}", if is_whole { "" } else { "." })
 }
 
 /// As last told, because without Rex a terminal that ended is still gone.
@@ -726,11 +713,8 @@ fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
         id: node.id.as_str().into(),
         kind: kind(node.kind),
         title: node.title.as_str().into(),
-        status: match model.is_summarised(node) {
-            true => Status::Working,
-            false => status(node.kind, doing),
-        },
-        tip: tip(model, node, doing).into(),
+        status: status(node.kind, doing),
+        tip: tip(node, doing).into(),
         attention: attention(model, inside, node).into(),
     }
 }
@@ -766,38 +750,15 @@ fn status_name(kind: Kind, status: Status) -> &'static str {
 }
 
 /// The status, and below it the question, what it's at, or what the node says.
-fn tip(model: &Model, node: &Node, doing: Option<&Doing>) -> String {
-    if model.is_summarised(node) {
-        return "Working\nWriting its summary".into();
-    }
+fn tip(node: &Node, doing: Option<&Doing>) -> String {
     let status = status_name(node.kind, status(node.kind, doing));
     let more = match doing {
         Some(Doing::NeedsYou(on) | Doing::Working(on)) if !on.is_empty() => on.clone(),
         _ => node.gist(),
     };
-    let missing = missing(model, node).unwrap_or_default();
-    [status, &missing, &more]
-        .into_iter()
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// What a sleeping agent's summary lacks, and why.
-fn missing(model: &Model, node: &Node) -> Option<String> {
-    let running = model.running(node);
-    let is_owed = node.outdated || running.is_some_and(Running::owes_summary);
-    if node.kind != Kind::Agent || model.is_on(&node.id) || !is_owed {
-        return None;
-    }
-    let what = match node.body.is_empty() {
-        true => "It has no summary",
-        false => "Its summary is out of date",
-    };
-    Some(match running.and_then(|running| running.summary.as_ref()) {
-        Some(Summary::Failed(reason) | Summary::Rejected(reason)) => format!("{what}: {reason}"),
-        _ => what.into(),
-    })
+    let lines = [status, &more].into_iter();
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    lines.join("\n")
 }
 
 fn own_attention(model: &Model, node: &Node) -> &'static str {
@@ -997,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_has_sleep_or_resume_or_the_reason_against_it() {
+    fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
         let mut model = sample();
         update(&mut model, Message::Select("mail".into()));
         let pair = |label: &str, refused: &str| (label.to_owned(), refused.to_owned());
@@ -1019,41 +980,30 @@ mod tests {
             mail.terminal = Some(terminal_of("mail"));
         });
         update(&mut model, says([("mail", Doing::Idle)]));
-        assert_eq!(menu(&model), [pair("Sleep", ""), delete()]);
+        let recap = || pair("Recap", "");
+        assert_eq!(menu(&model), [pair("Sleep", ""), recap(), delete()]);
         let on = "1 shell still running".to_owned();
         update(&mut model, says([("mail", Doing::Working(on))]));
         let why =
             "\"Email receipts\" is working: 1 shell still running. Wait for it, or interrupt it.";
-        assert_eq!(menu(&model)[0], pair("Sleep", why));
+        assert_eq!(menu(&model)[..2], [pair("Sleep", why), recap()]);
+        update(
+            &mut model,
+            says([("mail", Doing::NeedsYou("Which?".into()))]),
+        );
+        assert_eq!(menu(&model)[1], recap());
+        update(&mut model, says([("mail", Doing::Ended)]));
+        assert_eq!(menu(&model), [pair("Sleep", ""), delete()]);
         update(&mut model, Message::Select("dev".into()));
         assert_eq!(menu(&model), [delete()], "a terminal doesn't sleep");
     }
 
     #[test]
-    fn a_sleeping_agent_says_what_its_summary_lacks() {
+    fn a_tip_has_the_status_and_the_gist_or_what_the_agent_is_at() {
         let mut model = sample();
         let (asleep, before) = told(&model, "mail");
         assert_eq!(asleep, Status::Resting);
         let gist = before.strip_prefix("Asleep\n").unwrap().to_owned();
-        change_running(&mut model, "mail", |mail| {
-            mail.prompted = Some(1);
-            mail.summary = Some(Summary::Writing);
-        });
-        assert_eq!(
-            told(&model, "mail"),
-            (Status::Working, "Working\nWriting its summary".into())
-        );
-        assert_eq!(view(&model).working, 1);
-        change_running(&mut model, "mail", |mail| {
-            mail.summary = Some(Summary::Failed("Not logged in".into()));
-        });
-        let failed = format!("Asleep\nIts summary is out of date: Not logged in\n{gist}");
-        assert_eq!(told(&model, "mail"), (Status::Resting, failed));
-        change_running(&mut model, "mail", |mail| mail.summary = None);
-        let owed = format!("Asleep\nIts summary is out of date\n{gist}");
-        assert_eq!(told(&model, "mail").1, owed);
-
-        // While it's on, that's nothing to say.
         update(&mut model, says([("mail", Doing::Idle)]));
         assert_eq!(told(&model, "mail").1, format!("Idle\n{gist}"));
         update(&mut model, says([("mail", Doing::Starting)]));
@@ -1061,6 +1011,7 @@ mod tests {
         assert_eq!(view(&model).working, 0, "it isn't at work yet");
         update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
         assert_eq!(told(&model, "mail").1, "Working\nTests");
+        assert_eq!(view(&model).working, 1);
     }
 
     #[test]
@@ -1086,7 +1037,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_summary_an_agent_says_why() {
+    fn without_a_recap_an_agent_says_that_it_sleeps() {
         let mut model = sample();
         let mail = |model: &mut Model| {
             let mut nodes = model.project.nodes.iter_mut();
@@ -1098,7 +1049,6 @@ mod tests {
             Some(Focus::Terminal { start: true, .. }) => "a new start".into(),
             _ => "something else".into(),
         };
-        let resume = "Resume is in the … menu, beside its name.";
         update(&mut model, Message::Open("mail".into()));
         assert_eq!(about(&model), "a new start");
         update(&mut model, says([("mail", Doing::Idle)]));
@@ -1106,22 +1056,12 @@ mod tests {
 
         // It goes to sleep, or Rex restarts. Either way it isn't started again.
         change_running(&mut model, "mail", |mail| {
-            mail.prompted = Some(1);
             mail.claude_session = Some("talk".into());
-            mail.summary = Some(Summary::Writing);
         });
         update(&mut model, Message::Transcripts(["talk".into()].into()));
         update(&mut model, says([]));
-        assert_eq!(about(&model), "Writing its summary…");
-        change_running(&mut model, "mail", |mail| {
-            mail.summary = Some(Summary::Failed("No network".into()));
-        });
-        assert_eq!(
-            about(&model),
-            format!("Asleep. It has no summary: No network.\n{resume}")
-        );
-        let tip = told(&model, "mail").1;
-        assert_eq!(tip, "Asleep\nIt has no summary: No network");
+        assert_eq!(about(&model), "Asleep. Resume is in the … menu.");
+        assert_eq!(told(&model, "mail").1, "Asleep");
 
         update(&mut model, Message::Select("card".into()));
         update(&mut model, Message::Select("mail".into()));
@@ -1129,13 +1069,13 @@ mod tests {
         update(&mut model, Message::Transcripts([].into()));
         assert_eq!(
             about(&model),
-            "Asleep. It has no summary: No network.\nIt can't resume: transcript expired."
+            "Asleep. It can't resume: transcript expired."
         );
         assert_eq!(menu(&model)[0].1, "transcript expired");
     }
 
     #[test]
-    fn a_summary_says_that_its_agent_is_asleep() {
+    fn a_recap_stands_alone_unless_its_agent_cannot_resume() {
         let mut model = sample();
         let about = |model: &Model| match view(model).focus {
             Some(Focus::Text { about, .. }) => about,
@@ -1144,13 +1084,13 @@ mod tests {
         update(&mut model, Message::Open("mail".into()));
         assert_eq!(
             about(&model),
-            "Asleep. This is its summary.\nIt can't resume: transcript not on this computer."
+            "Asleep. It can't resume: transcript not on this computer."
         );
         change_running(&mut model, "mail", |mail| {
             mail.claude_session = Some("talk".into());
         });
         update(&mut model, Message::Transcripts(["talk".into()].into()));
-        assert!(about(&model).ends_with("\nResume is in the … menu, beside its name."));
+        assert_eq!(about(&model), "");
         update(&mut model, Message::Select("sale".into()));
         assert_eq!(about(&model), "", "a note's text needs no words");
     }
@@ -1238,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_agent_shows_its_terminal_instead_of_its_summary() {
+    fn a_running_agent_shows_its_terminal_instead_of_its_recap() {
         let mut model = sample();
         update(&mut model, Message::Select("mail".into()));
         assert!(view(&model).focus.is_none());

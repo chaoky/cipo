@@ -144,8 +144,10 @@ pub enum Effect {
     Close(Terminal),
     /// Start the program of the node with this ID, without opening it.
     Start(String),
-    /// End it, and have its summary written.
+    /// End it.
     Sleep(String),
+    /// Ask its agent to write a recap.
+    Recap(String),
     /// Bring the selected node into view on the map.
     Reveal,
     /// Bring its row into view in the tree.
@@ -406,10 +408,9 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
         | Verb::AddEdge
         | Verb::RemoveEdge
         | Verb::EditKind
-        | Verb::Undo
-        | Verb::Summarise
-        | Verb::MarkOutdated => vec![],
+        | Verb::Undo => vec![],
         Verb::Resume => if_possible(model, verb, node, Effect::Start),
+        Verb::Recap => if_possible(model, verb, node, Effect::Recap),
         Verb::Sleep => {
             model.opening = None;
             if_possible(model, verb, node, Effect::Sleep)
@@ -465,12 +466,7 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
         }
         Verb::RemoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
-        Verb::Undo
-        | Verb::Edit
-        | Verb::Resume
-        | Verb::Sleep
-        | Verb::Summarise
-        | Verb::MarkOutdated => {}
+        Verb::Undo | Verb::Edit | Verb::Resume | Verb::Recap | Verb::Sleep => {}
     }
     effects
 }
@@ -882,6 +878,13 @@ fn take_in(model: &mut Model, news: News) {
         News::Offline(reason) => model.problems.offline = Some(reason),
         News::Doing(programs) => model.programs = programs,
         News::Refused(reason) => model.problems.refused = Some(reason),
+        News::Unreached(node) => {
+            let title = title_of(model, &node);
+            let why = format!(
+                "\"{title}\" can't take messages. Put it to sleep, resume it, and try again."
+            );
+            model.problems.refused = Some(why);
+        }
         News::Opened(node) => opened(model, &node),
         News::Failed { node, reason } => unopened(model, node, true, &reason),
         News::StillOpen(reason) => {
@@ -894,7 +897,7 @@ fn take_in(model: &mut Model, news: News) {
 /// Stays until the node opens after all, or is gone.
 fn unopened(model: &mut Model, node: String, is_off: bool, reason: &str) {
     opened(model, &node);
-    let title = model.project.get(&node).map_or(&node, |n| &n.title);
+    let title = title_of(model, &node);
     let what = if is_off {
         "didn't start"
     } else {
@@ -911,6 +914,10 @@ fn unopened(model: &mut Model, node: String, is_off: bool, reason: &str) {
     );
 }
 
+fn title_of<'a>(model: &'a Model, node: &'a str) -> &'a str {
+    model.project.get(node).map_or(node, |node| &node.title)
+}
+
 fn opened(model: &mut Model, node: &str) {
     model.problems.unopened.retain(|u| u.node != node);
 }
@@ -921,7 +928,7 @@ pub mod tests {
     use crate::notice::{Loss, Notice};
     use crate::programs::{Doing, Seen};
     use std::{iter, path::Path};
-    use teia_core::{Actor, Program, Running, Summary};
+    use teia_core::{Actor, Program, Running};
 
     pub fn sample() -> Model {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
@@ -972,7 +979,6 @@ pub mod tests {
         let mut model = sample();
         let mail = Running {
             claude_session: Some("talk".into()),
-            prompted: Some(2),
             ..Default::default()
         };
         model.local.nodes.insert("mail".into(), mail);
@@ -990,6 +996,7 @@ pub mod tests {
             match effects.into_iter().next() {
                 Some(Effect::Start(node)) => format!("start {node}"),
                 Some(Effect::Sleep(node)) => format!("sleep {node}"),
+                Some(Effect::Recap(node)) => format!("recap {node}"),
                 None => model.problems.refused.clone().unwrap_or_default(),
                 _ => "something else".into(),
             }
@@ -998,6 +1005,7 @@ pub mod tests {
         update(&mut model, Message::Select("card".into()));
         assert_eq!(act(&mut model, Verb::Resume), "start mail");
         assert_eq!(act(&mut model, Verb::Sleep), "", "it sleeps already");
+        assert_eq!(act(&mut model, Verb::Recap), "", "nobody would hear it");
 
         let mail = model.local.nodes.get_mut("mail").unwrap();
         mail.terminal = Some(terminal_of("mail"));
@@ -1006,31 +1014,18 @@ pub mod tests {
         assert_eq!(act(&mut model, Verb::Sleep), "sleep mail");
         update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
         assert!(act(&mut model, Verb::Sleep).contains("is working: Tests"));
+        assert_eq!(act(&mut model, Verb::Recap), "recap mail");
     }
 
     #[test]
-    fn only_a_sleeping_agent_whose_conversation_is_here_is_owed_a_summary() {
+    fn an_agent_that_does_not_hear_is_named_until_the_next_step() {
         let mut model = asleep();
-        let owed = |model: &Model| model.owed().len();
-        assert_eq!(owed(&model), 1);
-        update(&mut model, says([("mail", Doing::Idle)]));
-        assert_eq!(owed(&model), 0);
-        update(&mut model, says([("mail", Doing::Ended)]));
-        assert_eq!(owed(&model), 1);
-        let with = |change: fn(&mut Running)| {
-            let mut model = asleep();
-            change(model.local.nodes.get_mut("mail").unwrap());
-            model.owed().len()
-        };
-        assert_eq!(with(|mail| mail.summarised = Some(2)), 0);
-        assert_eq!(with(|mail| mail.prompted = None), 0);
-        assert_eq!(with(|mail| mail.summary = Some(Summary::Writing)), 0);
-        let failed = |mail: &mut Running| mail.summary = Some(Summary::Failed("x".into()));
-        assert_eq!(with(failed), 1);
-        let rejected = |mail: &mut Running| mail.summary = Some(Summary::Rejected("x".into()));
-        assert_eq!(with(rejected), 0, "it would only cost something again");
-        update(&mut model, Message::Transcripts([].into()));
-        assert_eq!(owed(&model), 0);
+        update(&mut model, Message::News(News::Unreached("mail".into())));
+        let why =
+            "\"Email receipts\" can't take messages. Put it to sleep, resume it, and try again.";
+        assert_eq!(model.problems.refused.as_deref(), Some(why));
+        update(&mut model, Message::Select("card".into()));
+        assert_eq!(model.problems.refused, None);
     }
 
     #[test]

@@ -29,7 +29,7 @@ pub struct Tools {
     pub start_agent: With<String, Started>,
     /// Starts the program of a terminal, unless it's on already.
     pub start_terminal: With<String, ()>,
-    /// Ends a node's program, and has the summary of an agent written. The error can be a [`Refusal`].
+    /// Ends a node's program. The error can be a [`Refusal`].
     pub stop: With<String, ()>,
     /// Asks what a node's program is doing.
     pub ask: With<String, Programs>,
@@ -118,7 +118,7 @@ struct Change {
     version: String,
     /// A new title: a few words, on one line.
     title: Option<String>,
-    /// A note's new markdown. It replaces the whole text.
+    /// New markdown for a note, or an agent's recap. It replaces the whole text.
     text: Option<String>,
     /// The folder its program runs in, which must exist. Relative to the project's folder. What runs
     /// already stays where it is.
@@ -198,7 +198,7 @@ impl Tools {
         Ok(json!({ "nodes": found }).to_string())
     }
 
-    /// Read a node: its text, which is the summary of an agent, and the edges that lead from it and to it.
+    /// Read a node: its text, which is the recap of an agent, and the edges that lead from it and to it.
     #[tool(annotations(read_only_hint = true))]
     fn read_node(&self, Parameters(read): Parameters<Read>) -> Result<String, String> {
         let project = self.load()?;
@@ -241,8 +241,8 @@ impl Tools {
         Ok(answer.to_string())
     }
 
-    /// Change a node's title, a note's text, or the folder a node's program runs in. What you leave out
-    /// stays. The user sees it at once.
+    /// Change a node's title, its text, or the folder its program runs in. What you leave out stays. The user
+    /// sees it at once.
     ///
     /// Read the node first, for its version. The answer has the new one, for your next edit.
     #[tool(annotations(destructive_hint = false))]
@@ -388,8 +388,8 @@ impl Tools {
 
     /// Put an agent to sleep, or close a terminal. Its node stays, and start_node starts it again.
     ///
-    /// An agent keeps its conversation, and a summary of it is written into its node a little later. If it's
-    /// working, or the user has typed something there, this is refused. You can't stop your own node.
+    /// An agent keeps its conversation. If it's working, or the user has typed something there, this is refused.
+    /// You can't stop your own node.
     #[tool(annotations(destructive_hint = false))]
     async fn stop_node(
         &self,
@@ -562,7 +562,6 @@ fn explain_refusal(refusal: Refusal) -> String {
         Refusal::Own(_)
         | Refusal::NothingToStart
         | Refusal::NoRex
-        | Refusal::MovedOn { .. }
         | Refusal::Unknown { .. }
         | Refusal::NotYours
         | Refusal::Moved { .. }
@@ -592,7 +591,7 @@ fn why_not_started(node: &Node, error: anyhow::Error) -> String {
     );
     match (error.is::<Refusal>(), is_lost && !node.body.is_empty()) {
         (_, true) => format!(
-            "{} Its summary is in read_node; create a new agent to go on from it.",
+            "{} Its recap is in read_node; create a new agent to go on from it.",
             explain(error)
         ),
         (true, false) => explain(error),
@@ -640,10 +639,6 @@ fn whole(project: &Project, node: &Node) -> Value {
     let mut answer = brief(node);
     answer["text"] = json!(node.body);
     answer["dir"] = json!(node.dir);
-    if node.outdated {
-        // The conversation went on after this text was written.
-        answer["outdated"] = true.into();
-    }
     answer["edges"] = node
         .edges
         .iter()
@@ -892,14 +887,15 @@ mod tests {
         let renamed = Change {
             title: some("Till"),
             dir: some("shop"),
+            text: some("## About\nA till"),
             ..change("pay", &first)
         };
         let second = json(edit(renamed))["version"].as_str().unwrap().to_owned();
         assert_eq!(second, version("pay"));
         let own = json(tools.read_node(Parameters(Read { id: None })));
         assert_eq!(
-            (&own["title"], &own["dir"]),
-            (&json!("Till"), &json!("shop"))
+            (&own["title"], &own["dir"], &own["text"]),
+            (&json!("Till"), &json!("shop"), &json!("## About\nA till"))
         );
 
         for (wrong, reason) in [
@@ -920,9 +916,9 @@ mod tests {
             (
                 Change {
                     text: some("X"),
-                    ..change("pay", &second)
+                    ..change("pay", &first)
                 },
-                "Only a note's text can be changed.",
+                "\"Till\" has changed since you read it.",
             ),
             (change("pay", &second), "Give a title, a text or a folder"),
             (
@@ -1000,11 +996,11 @@ mod tests {
         });
         assert_eq!(
             tools.start_node(id("pay")).await.unwrap_err(),
-            "\"Checkout\" can't be resumed: transcript expired. Its summary is in read_node; create a new \
+            "\"Checkout\" can't be resumed: transcript expired. Its recap is in read_node; create a new \
              agent to go on from it."
         );
         let none = tools.start_node(id("root")).await.unwrap_err();
-        assert!(!none.contains("summary"), "it has none: {none}");
+        assert!(!none.contains("recap"), "it has none: {none}");
         tools.start_agent = Box::new(|_| Box::pin(async { anyhow::bail!("there is no folder x") }));
         assert_eq!(
             tools.start_node(id("root")).await.unwrap_err(),

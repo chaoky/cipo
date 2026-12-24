@@ -1,31 +1,61 @@
 //! Claude's tools as Claude Code uses them: a `teia mcp` process, over standard input and output.
 
+mod fake_claude;
+
+use fake_claude::{run_hook, running, teia};
 use serde_json::{Value, json};
 use std::{
+    fs,
     io::{BufRead, BufReader, Write},
+    path::Path,
     process::{Command, Stdio},
 };
 
-#[test]
-fn a_cleared_conversation_is_followed() {
-    let folder = tempfile::tempdir().unwrap();
-    for id in ["first", "after-clear"] {
-        let mut hook = Command::new(env!("CARGO_BIN_EXE_teia"))
-            .arg("session")
-            .env(claude::PROJECT, folder.path())
-            .env(claude::NODE, "root")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let input = json!({ "session_id": id, "source": "clear" });
-        write!(hook.stdin.take().unwrap(), "{input}").unwrap();
-        let output = hook.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert!(output.stdout.is_empty(), "Claude would read it");
-        let local = teia_core::Local::load(folder.path()).unwrap();
-        assert_eq!(local.nodes["root"].claude_session.as_deref(), Some(id));
+/// Runs one for the node "root".
+fn hook(folder: &Path, name: &str, socket: Option<&str>, input: &str) {
+    let mut hook = teia(name);
+    hook.env(claude::PROJECT, folder).env(claude::NODE, "root");
+    if let Some(socket) = socket {
+        hook.env(claude::INBOX, socket);
     }
+    run_hook(&mut hook, input);
+}
+
+#[test]
+fn a_cleared_conversation_is_followed_with_its_socket() {
+    let folder = tempfile::tempdir().unwrap();
+    // One without messages has none.
+    for (id, socket) in [("first", Some("/tmp/1.sock")), ("after-clear", None)] {
+        let input = json!({ "session_id": id, "source": "clear" });
+        hook(folder.path(), "session", socket, &input.to_string());
+        let root = running(folder.path(), "root");
+        assert_eq!(root.claude_session.as_deref(), Some(id));
+        assert_eq!(root.socket.as_deref(), socket.map(Path::new));
+        assert!(root.unused);
+    }
+}
+
+#[test]
+fn a_prompt_says_which_conversation_is_in_use() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let start = json!({ "session_id": "talk", "source": "clear" });
+    hook(folder, "session", Some("/tmp/1.sock"), &start.to_string());
+    let prompt = |session: &str| json!({ "session_id": session }).to_string();
+    hook(folder, "turn", None, &prompt("talk"));
+    let used = running(folder, "root");
+    assert!(!used.unused && used.socket.is_some());
+    hook(folder, "turn", None, &prompt("another"));
+    let other = running(folder, "root");
+    assert_eq!(other.claude_session.as_deref(), Some("another"));
+    assert_eq!((other.unused, other.socket), (false, None));
+
+    // Claude Code would take an error for a reason to stop the prompt.
+    for nonsense in ["", "{}", "?"] {
+        hook(folder, "turn", None, nonsense);
+    }
+    fs::write(folder.join(".teia/.local/running.toml"), "?").unwrap();
+    hook(folder, "turn", None, &prompt("talk"));
 }
 
 #[test]

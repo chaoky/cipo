@@ -538,6 +538,7 @@ fn verb(verb: ui::Verb) -> Verb {
     match verb {
         ui::Verb::Resume => Verb::Resume,
         ui::Verb::Sleep => Verb::Sleep,
+        ui::Verb::Recap => Verb::Recap,
         ui::Verb::Delete => Verb::Delete,
     }
 }

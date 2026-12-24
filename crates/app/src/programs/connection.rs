@@ -27,6 +27,8 @@ pub enum News {
     StillOpen(String),
     /// What the user asked for wasn't done, for this reason.
     Refused(String),
+    /// The agent of this node couldn't be given a message.
+    Unreached(String),
 }
 
 pub enum Ask {
@@ -40,8 +42,12 @@ pub enum Ask {
     Close(Terminal),
     /// Starts the program of the node with this ID, without showing it.
     Start(String),
-    /// Ends it, and has its summary written.
+    /// Ends it.
     Sleep(String),
+    /// Asks its agent to write a recap.
+    Recap(String),
+    /// `running.toml` has changed.
+    LookAtNew,
 }
 
 /// A node's terminal, to be shown on a screen.
@@ -108,7 +114,9 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(Ne
                 Ask::Input(_) => {}
                 // It's noted in `running.toml`, and done as soon as there is a connection.
                 Ask::Close(_) => {}
-                Ask::Start(_) | Ask::Sleep(_) => {
+                // Connecting looks at everything.
+                Ask::LookAtNew => {}
+                Ask::Start(_) | Ask::Sleep(_) | Ask::Recap(_) => {
                     news(News::Refused(format!("{}.", Refusal::NoRex)));
                 }
             },
@@ -191,6 +199,8 @@ async fn obey(
         Ask::Close(terminal) => programs.close(&terminal).await?,
         Ask::Start(node) => programs.start_unseen(&node).await?,
         Ask::Sleep(node) => programs.sleep(&node).await?,
+        Ask::Recap(node) => programs.recap(&node).await?,
+        Ask::LookAtNew => programs.look_at_new().await?,
     }
     Ok(())
 }

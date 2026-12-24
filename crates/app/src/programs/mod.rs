@@ -6,9 +6,9 @@ mod close;
 mod connection;
 mod doing;
 mod limit;
+mod recap;
 mod sleep;
 mod start;
-mod summary;
 
 pub use agent::{follow_session, note_turn, start_agent};
 use close::close_noted;
@@ -19,13 +19,12 @@ pub use limit::check_message;
 pub use sleep::stop;
 pub use start::start_terminal;
 use start::{On, Wanted};
-pub use summary::{COMMAND as SUMMARISE, summarise, write_owed};
 
-use crate::{Config, app};
+use crate::Config;
 use anyhow::{Result, ensure};
 use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Actor, Command, Kind, Local, Running, Terminal, store};
+use teia_core::{Actor, Kind, Local, Running, Terminal, store};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
@@ -80,10 +79,6 @@ impl<'a> Programs<'a> {
         for terminal in programs.local.closing.clone() {
             programs.close(&terminal).await?;
         }
-        let nodes = programs.local.nodes.clone();
-        for node in nodes.keys().filter(|node| programs.running(node).is_none()) {
-            programs.mark_outdated(node);
-        }
         Ok(programs)
     }
 
@@ -115,11 +110,10 @@ impl<'a> Programs<'a> {
         self.unless_lost(started).map(drop)
     }
 
-    /// Ends a node's program. The window reads the files again once the summary is there.
+    /// Ends a node's program.
     async fn sleep(&mut self, node: &str) -> Result<()> {
-        let done = || app::post(app::App::reload);
         let (client, session) = (&self.client, &self.session);
-        let slept = sleep::sleep(self.config, client, session, node, &Actor::User, done).await;
+        let slept = sleep::sleep(self.config, client, session, node, &Actor::User).await;
         self.reload()?;
         let local = &self.local;
         self.seen
@@ -131,6 +125,41 @@ impl<'a> Programs<'a> {
             (self.news)(News::Refused(format!("{error:#}")));
         }
         self.unless_lost(slept).map(drop)
+    }
+
+    /// Asks an agent for a recap. Whether it writes one shows in its terminal.
+    async fn recap(&mut self, node: &str) -> Result<()> {
+        self.reload()?;
+        self.look(node).await?;
+        let running = self.running(node).and_then(|_| self.local.nodes.get(node));
+        let asked = match running.and_then(|running| running.socket.as_ref()) {
+            Some(socket) => recap::ask(self.config, node, socket).await.is_ok(),
+            None => false,
+        };
+        if !asked {
+            (self.news)(News::Unreached(node.into()));
+        }
+        Ok(())
+    }
+
+    /// Looks at the terminals that have been noted since. What Rex said about one before that was about nobody.
+    async fn look_at_new(&mut self) -> Result<()> {
+        self.reload()?;
+        let is_new = |node: &str, running: &Running| {
+            let seen = self.seen.get(node).map(|seen| &seen.terminal);
+            running.terminal.is_some() && running.terminal.as_ref() != seen
+        };
+        let nodes = self.local.nodes.iter();
+        let new = nodes.filter(|(node, running)| is_new(node, running));
+        let new: Vec<_> = new.map(|(node, _)| node.clone()).collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        for node in new {
+            self.look(&node).await?;
+        }
+        self.report();
+        Ok(())
     }
 
     /// Connects a node's terminal to a screen, starting its program if there is none and it may.
@@ -221,17 +250,6 @@ impl<'a> Programs<'a> {
         Ok(on)
     }
 
-    /// An agent that ended without Sleep still owes its summary. Whether that can be noted in its file changes
-    /// nothing else.
-    fn mark_outdated(&self, node: &str) {
-        let running = self.local.nodes.get(node);
-        if running.is_some_and(Running::owes_summary) {
-            let command = Command::MarkOutdated { node: node.into() };
-            let nothing = teia_core::Programs::new();
-            let _ = store::change(&self.config.project, command, &Actor::User, &nothing);
-        }
-    }
-
     async fn resize(&self, node: &str, size: Size) -> Result<()> {
         let Some(block) = self.block(node) else {
             return Ok(());
@@ -255,7 +273,7 @@ impl<'a> Programs<'a> {
             Event::Closed(block) => return self.closed(block),
         };
         if node_of(&self.local, block).is_none() {
-            // It may be an agent that `teia mcp` has started.
+            // It may be an agent that `teia mcp` has started. If that isn't noted yet, `look_at_new` finds it.
             self.reload()?;
         }
         let Some(node) = node_of(&self.local, block) else {
@@ -268,9 +286,6 @@ impl<'a> Programs<'a> {
             return Ok(());
         }
         let has_ended = now.is_some_and(|seen| seen.doing == Doing::Ended);
-        if has_ended {
-            self.mark_outdated(&node);
-        }
         if has_ended && let Some(view) = view.filter(|view| view.node.id == node) {
             view.screen.data(ENDED.into());
         }

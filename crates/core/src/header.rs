@@ -8,6 +8,21 @@ use crate::{
 use anyhow::Result;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
+/// Older versions marked a summary with this when it was out of date. It means nothing now, so it's passed over,
+/// and goes with the next change.
+const GONE: &str = "outdated";
+
+/// The header without that mark. The line stays, so that errors give the right numbers.
+pub fn without_gone(header: &str) -> String {
+    let is_gone = |line: &str| {
+        let field = line.split_once('=');
+        field.is_some_and(|(name, _)| name.trim() == GONE)
+    };
+    let lines = header.lines();
+    let lines = lines.map(|line| if is_gone(line) { "" } else { line });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Only the fields that differ are touched.
 pub fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String> {
     // The line break went with the fence below it.
@@ -24,12 +39,7 @@ pub fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String>
             None => drop(fields.remove("dir")),
         }
     }
-    if after.outdated != before.outdated {
-        match after.outdated {
-            true => set(&mut fields, "outdated", true.into()),
-            false => drop(fields.remove("outdated")),
-        }
-    }
+    fields.remove(GONE);
     if after.edges != before.edges {
         set_edges(&mut fields, &before.edges, &after.edges);
     }

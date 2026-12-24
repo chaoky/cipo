@@ -26,12 +26,12 @@ mod talk;
 mod undo;
 
 pub use command::{
-    Action, Actor, Command, Covered, Detail, Edit, Effect, Link, NewEdge, NewNode, NewSummary, Now,
-    Other, Program, Programs, Refusal, Source, Verb, Way, allowed, available,
+    Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
+    Programs, Refusal, Source, Verb, Way, allowed, available,
 };
 pub use graph::{Collapsed, Graph, Tree};
 pub use kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
-pub use local::{Local, Running, Summary, Terminal, write_local};
+pub use local::{Local, Running, Terminal, write_local};
 pub use node::{Edge, Kind, Node, Version, plain};
 pub use offers::offers;
 pub use project::{DEFAULT_EDGE, Project};

@@ -222,7 +222,7 @@ fn a_second_click_opens_a_note() {
 }
 
 #[test]
-fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
+fn a_sleeping_agent_shows_its_recap_and_links_lead_on() {
     let (_folder, app) = open();
     let teia = app.window().global::<Teia>();
     app.send(Message::Open("mail".into()));
@@ -232,7 +232,7 @@ fn a_sleeping_agent_shows_its_summary_and_links_lead_on() {
     app.send(Message::Open("pay".into()));
     assert!(
         teia.get_terminal(),
-        "an agent without a summary has a terminal"
+        "an agent without a recap has a terminal"
     );
 }
 

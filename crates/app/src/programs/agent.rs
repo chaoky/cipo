@@ -6,10 +6,13 @@ use super::{
 };
 use crate::Config;
 use anyhow::{Context, Result, bail};
-use claude::{Opened, Turn};
+use claude::Opened;
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use teia_core::Local;
 
 /// Claude Code takes a few seconds to start.
@@ -30,26 +33,31 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
     })
 }
 
-/// Remembers which conversation an agent is in now, so that opening it later goes on with that one.
-pub fn follow_session(project: &Path, node: &str, opened: Opened) -> Result<()> {
+/// Remembers which conversation an agent is in now, so that opening it later goes on with that one, and where
+/// that takes messages.
+pub fn follow_session(
+    project: &Path,
+    node: &str,
+    opened: Opened,
+    socket: Option<PathBuf>,
+) -> Result<()> {
     Local::update(project, |local| {
         let running = local.nodes.entry(node.into()).or_default();
         running.follow(opened.session, opened.is_new);
+        running.socket = socket;
     })
     .map(drop)
 }
 
-/// Notes that an agent's conversation has gone on, so that its summary is owed. Returns what Claude is to
-/// read with its prompt, which is nothing yet.
-pub fn note_turn(project: &Path, node: &str, turn: Turn) -> Result<Option<String>> {
+/// Notes that something was said in an agent's conversation, so it's the one that's open, and its transcript is
+/// worth something.
+pub fn note_turn(project: &Path, node: &str, session: String) -> Result<()> {
     Local::update(project, |local| {
         let running = local.nodes.entry(node.into()).or_default();
-        match turn.is_start {
-            true => running.begin_turn(turn.session),
-            false => running.end_turn(&turn.session),
-        }
-    })?;
-    Ok(None)
+        running.follow(session, false);
+        running.unused = false;
+    })
+    .map(drop)
 }
 
 /// Waits for the program to say what it's doing.

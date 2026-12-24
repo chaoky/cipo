@@ -300,11 +300,7 @@ mod tests {
         let mut model = sample();
         close(&mut model, &["pay", "stock"]);
         assert_eq!(search(&mut model, "provider SETUP"), ["card"]);
-        assert_eq!(
-            bright(&model),
-            ["card", "mail"],
-            "one says it in its summary"
-        );
+        assert_eq!(bright(&model), ["card", "mail"], "one says it in its recap");
         assert_eq!(closed(&model), ["stock"]);
         assert_eq!((&model.selected, model.focus), (&None, false));
         let cards = view(&model).map.cards;

@@ -10,7 +10,7 @@ pub enum Talk {
     Here,
     /// Claude Code has deleted it.
     Expired,
-    /// Its summary came from another computer, through git.
+    /// Its recap came from another computer, through git.
     Elsewhere,
 }
 
@@ -21,13 +21,13 @@ pub type Talks = BTreeMap<String, Talk>;
 pub fn talk(node: &Node, running: Option<&Running>, has_transcript: bool) -> Talk {
     let saved = running.is_some_and(|running| running.claude_session.is_some());
     let is_unused = running.is_some_and(|running| running.unused);
-    let has_summary = !node.body.is_empty();
+    let has_recap = !node.body.is_empty();
     match (node.kind, saved) {
         (Kind::Note | Kind::Terminal, _) => Talk::New,
         (Kind::Agent, true) if has_transcript => Talk::Here,
         (Kind::Agent, true) if is_unused => Talk::New,
         (Kind::Agent, true) => Talk::Expired,
-        (Kind::Agent, false) if has_summary => Talk::Elsewhere,
+        (Kind::Agent, false) if has_recap => Talk::Elsewhere,
         (Kind::Agent, _) => Talk::New,
     }
 }
@@ -41,8 +41,8 @@ mod tests {
     fn a_conversation_is_here_or_there_is_a_reason() {
         let mut node = project(&[("a", "")]).nodes.remove(0);
         node.kind = Kind::Agent;
-        let mut talk_of = |saved: bool, transcript, unused: bool, summary: &str| {
-            node.body = summary.into();
+        let mut talk_of = |saved: bool, transcript, unused: bool, recap: &str| {
+            node.body = recap.into();
             let running = Running {
                 claude_session: saved.then(|| "talk".into()),
                 unused,

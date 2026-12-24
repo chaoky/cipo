@@ -63,7 +63,7 @@ pub fn undoables(folder: &Path, project: &Project) -> Vec<Undoable> {
 pub fn own_latest(folder: &Path, agent: &str) -> Option<Undoable> {
     let is_own = |head: &Head| matches!(&head.by, Actor::Agent(id) if id == agent);
     let mut lines = not_undone(folder);
-    let (head, line) = lines.find(|(head, _)| is_own(head) && !head.did.is_status())?;
+    let (head, line) = lines.find(|(head, _)| is_own(head))?;
     let entry = read(&line).filter(|_| head.did.can_be_undone(&head.by))?;
     Some(entry.into())
 }

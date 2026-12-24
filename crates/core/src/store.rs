@@ -21,11 +21,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod summary;
-pub use summary::{
-    SummaryJob, Try, begin_summary, drop_kept, end_summary, keep_summary, kept_summary,
-};
-
 pub use crate::undo::own_latest;
 
 const PENDING: &str = "pending.json";
@@ -280,11 +275,7 @@ impl Plan {
             "the terminal of a deleted node can't be noted in running.toml"
         );
         write_down(folder, entry)?;
-        let on_edit = match entry.did {
-            Verb::Sleep => OnEdit::LeaveAlone,
-            _ => OnEdit::TakeBack,
-        };
-        let ending = finish(folder, entry, on_edit).context(
+        let ending = finish(folder, entry, OnEdit::TakeBack).context(
             "The change isn't finished. teia tries again the next time it reads the project",
         )?;
         let warning = match ending {
@@ -341,13 +332,6 @@ fn lock(folder: &Path) -> Result<File> {
 /// it, all of it is taken back. The same goes for a kind of edge with a new name, which would otherwise fall
 /// in two, unless the edit was made on top of that.
 fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
-    match entry.did {
-        // It closes something, and the mark on the summary only goes with it.
-        Verb::Sleep => return Ok(OnEdit::LeaveAlone),
-        // It's noted as written only if it's saved.
-        Verb::Summarise => return Ok(OnEdit::TakeBack),
-        _ => {}
-    }
     if entry.is_in_place() {
         return Ok(if all_have_their_edges(folder, entry)? {
             OnEdit::LeaveAlone
@@ -444,9 +428,7 @@ enum Step<'a> {
     /// Notes the terminals to close, so that none is forgotten.
     Close(&'a [Terminal]),
     /// The same for a node that stays, so it loses them now.
-    PutToSleep(&'a Entry),
-    /// Notes what the new summary covers.
-    Summarised(&'a Entry),
+    PutToSleep(&'a [Terminal]),
     /// Keeps the terminals of nodes that are back, if they aren't closed yet.
     Settle,
     /// Takes away the note that the change is still to be made.
@@ -458,8 +440,7 @@ fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
     let log = (!entry.files.is_empty()).then_some(Step::Log(entry));
     let local = match entry.did {
         Verb::Undo => Step::Settle,
-        Verb::Sleep => Step::PutToSleep(entry),
-        Verb::Summarise => Step::Summarised(entry),
+        Verb::Sleep => Step::PutToSleep(&entry.close),
         _ => Step::Close(&entry.close),
     };
     let files = entry.files.iter().map(Step::File);
@@ -538,18 +519,13 @@ impl Step<'_> {
             Self::Sync => sync(folder)?,
             Self::Log(entry) => {
                 log::append(folder, &serde_json::to_string(entry)?, log::FULL)?;
-                // A change that's missing before it is still missing.
-                if !entry.did.is_status() {
-                    log::catch_up(folder)?;
-                }
+                log::catch_up(folder)?;
             }
             Self::Close([]) => {}
             Self::Close(terminals) => note_terminals(folder, terminals)?,
-            Self::PutToSleep(entry) => {
-                let sleep = |local: &mut Local| local.put_to_sleep(&entry.node, &entry.close);
-                Local::update_locked(folder, sleep).map(drop)?;
+            Self::PutToSleep(terminals) => {
+                Local::update_locked(folder, |local| local.put_to_sleep(terminals)).map(drop)?;
             }
-            Self::Summarised(entry) => summary::note(folder, entry)?,
             Self::Settle => settle_locked(folder, &Project::read(folder)?).map(drop)?,
             Self::Forget => files::remove(&pending_file(folder))?,
         }
@@ -608,7 +584,6 @@ fn entry(
             .iter()
             .map(|Effect::Close(terminal)| terminal.clone())
             .collect(),
-        summarised: change.summarised,
     }
 }
 
@@ -701,8 +676,6 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
 
 #[cfg(test)]
 mod edge_tests;
-#[cfg(test)]
-mod sleep_tests;
 
 #[cfg(test)]
 mod tests {
@@ -789,6 +762,35 @@ mod tests {
         let entry = plan(folder, command).entry;
         write_down(folder, &entry).unwrap();
         entry
+    }
+
+    #[test]
+    fn sleep_only_takes_the_terminal_also_when_it_was_interrupted() {
+        for is_interrupted in [false, true] {
+            let folder = sample(&[("a", "b needs"), ("b", "")]);
+            let folder = folder.path();
+            let note = folder.join(".teia/nodes/a.md");
+            let agent = fs::read_to_string(&note).unwrap();
+            fs::write(&note, agent.replace("\"note\"", "\"agent\"") + "Recap\n").unwrap();
+            let offers = by_user(folder, delete("b")).unwrap().loaded.undo;
+            give_terminal(folder, "a");
+            let (files, logged) = (fs::read_to_string(&note).unwrap(), log(folder).len());
+            let sleep = Command::Sleep { node: "a".into() };
+            if is_interrupted {
+                planned(folder, sleep);
+            } else {
+                let done = change(folder, sleep, &Actor::User, &resting(folder));
+                assert_eq!(
+                    done.unwrap().unwrap().effects,
+                    [Effect::Close(terminal("a"))]
+                );
+            }
+            let after = load(folder).unwrap();
+            assert_eq!(after.local.nodes["a"].terminal, None);
+            assert_eq!(after.local.to_close(&after.project), [terminal("a")]);
+            assert_eq!(fs::read_to_string(&note).unwrap(), files);
+            assert_eq!((log(folder).len(), after.undo), (logged, offers));
+        }
     }
 
     #[test]

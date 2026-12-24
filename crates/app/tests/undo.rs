@@ -769,7 +769,7 @@ fn labels(shop: &Shop) -> Vec<String> {
     kinds.iter().map(|kind| kind.label.to_string()).collect()
 }
 
-/// "Gamma" is an agent without a summary, so its menu only has Sleep while it has a terminal.
+/// "Gamma" is an agent without a recap, so its menu only has Sleep while it has a terminal.
 fn with_an_agent_that_is_on() -> Shop {
     let shop = open();
     let text = "+++\nkind = \"agent\"\ntitle = \"Gamma\"\n+++\n";

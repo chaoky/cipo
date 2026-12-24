@@ -239,7 +239,7 @@ component SearchBox inherits Rectangle {
             selection-foreground-color: Theme.ink;
             accessible-role: text-input;
             accessible-label: "Search nodes";
-            accessible-description: "Titles, notes and summaries. Ctrl+K";
+            accessible-description: "Titles, notes and recaps. Ctrl+K";
             accessible-placeholder-text: "Search";
             accessible-value: self.text;
             accessible-action-set-value(text) => {
@@ -279,7 +279,7 @@ component SearchBox inherits Rectangle {
 
             Tooltip {
                 Tip {
-                    name: "Search titles, notes and summaries";
+                    name: "Search titles, notes and recaps";
                     more: "Ctrl+K";
                 }
             }
