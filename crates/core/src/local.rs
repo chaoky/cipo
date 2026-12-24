@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -24,6 +24,10 @@ pub struct Local {
     pub closing: Vec<Terminal>,
     #[serde(default)]
     pub nodes: BTreeMap<String, Running>,
+    /// Deleted nodes whose files are in `.local/trash/`. No new node gets one of their IDs, or undoing the
+    /// deletion would find it taken, and deleting the new one would replace the old file there.
+    #[serde(skip)]
+    pub trashed: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +71,20 @@ impl Running {
     }
 }
 
+/// The IDs of the files in `.local/trash/`. Without the folder, nothing was deleted on this computer.
+fn trashed(folder: &Path) -> Result<BTreeSet<String>> {
+    let path = cipo_folder(folder).join(".local").join("trash");
+    let entries = match fs::read_dir(&path) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(in_file(&path, &unreadable(e))),
+    };
+    let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    Ok(names
+        .filter_map(|name| Some(name.strip_suffix(".md")?.to_owned()))
+        .collect())
+}
+
 /// Where a terminal is in Rex. Saved as a pair.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(from = "(String, String)", into = "(String, String)")]
@@ -108,11 +126,15 @@ impl Local {
 
     pub fn load(folder: &Path) -> Result<Self> {
         let path = cipo_folder(folder).join(".local").join(Self::FILE);
-        match fs::read_to_string(&path) {
-            Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(in_file(&path, &unreadable(e))),
-        }
+        let local = match fs::read_to_string(&path) {
+            Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(in_file(&path, &unreadable(e))),
+        };
+        Ok(Self {
+            trashed: trashed(folder)?,
+            ..local
+        })
     }
 
     /// Changes the file as it is now, because the window and every `cipo mcp` write to it. Returns
@@ -291,5 +313,17 @@ mod tests {
         assert!(both.to_close(&project(&[("a", "")])).is_empty());
         both.closed(&terminal);
         assert_eq!(both.terminals().count(), 0);
+    }
+
+    #[test]
+    fn knows_which_nodes_are_in_the_trash_without_saving_it() {
+        let folder = tempfile::tempdir().unwrap();
+        write_local(folder.path(), "trash/3fa9.md", "+++\n+++\n").unwrap();
+        write_local(folder.path(), "trash/notes.txt", "").unwrap();
+        let local = Local::update(folder.path(), |_| {}).unwrap();
+        assert_eq!(local.trashed, ["3fa9".to_owned()].into());
+        assert_eq!(Local::load(folder.path()).unwrap(), local);
+        let text = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+        assert!(!text.contains("3fa9"), "{text}");
     }
 }

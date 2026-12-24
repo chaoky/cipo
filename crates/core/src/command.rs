@@ -748,7 +748,8 @@ pub fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
 }
 
 /// Not the ID of a deleted node that this computer still knows, or the new one would get its
-/// conversation. Nor one that an edge still leads to, or that edge would lead to the new one.
+/// conversation or take its place in the trash. Nor one that an edge still leads to, or that edge would
+/// lead to the new one.
 fn free_id(now: &Now, title: &str) -> String {
     first_free(|id| is_taken(now, id), |attempt| random_id(title, attempt))
 }
@@ -756,7 +757,8 @@ fn free_id(now: &Now, title: &str) -> String {
 fn is_taken(now: &Now, id: &str) -> bool {
     let mut edges = now.project.all().flat_map(|node| &node.edges);
     let is_there = now.project.node(id).is_some() || now.project.flaw(id).is_some();
-    is_there || now.local.nodes.contains_key(id) || edges.any(|edge| edge.to == id)
+    let is_known = now.local.nodes.contains_key(id) || now.local.trashed.contains(id);
+    is_there || is_known || edges.any(|edge| edge.to == id)
 }
 
 fn first_free(taken: impl Fn(&str) -> bool, id: impl Fn(u32) -> String) -> String {
@@ -1184,7 +1186,8 @@ pub mod tests {
         let id = free_id(&now, "New");
         assert!(id < "0040".into(), "{id}");
 
-        // Nor is one that's archived, or whose file is broken, or that an edge still leads to.
+        // Nor is one that's archived, or whose file is broken, or in the trash, or that an edge still
+        // leads to.
         let mut damaged = project.clone();
         damaged.nodes[0].edges = (0..30)
             .map(|n| Edge {
@@ -1199,14 +1202,19 @@ pub mod tests {
             })
             .collect();
         damaged.archived = damaged.nodes.split_off(0);
+        let trashed = Local {
+            trashed: (60..62).map(|n| format!("{n:04x}")).collect(),
+            ..now.local.clone()
+        };
         let id = free_id(
             &Now {
                 project: &damaged,
+                local: &trashed,
                 ..now
             },
             "New",
         );
-        assert!("003c" <= &id[..] && id < "0040".into(), "{id}");
+        assert!("003e" <= &id[..] && id < "0040".into(), "{id}");
     }
 
     /// One node of this kind, with this text.

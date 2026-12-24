@@ -450,6 +450,7 @@ mod tests {
             rex: "one".into(),
             closing: ["2", "3"].map(|b| running(b).terminal.unwrap()).into(),
             nodes: [("a".into(), running("1")), ("b".into(), running("2"))].into(),
+            ..Default::default()
         };
         let blocks = ["1", "3"].map(|b| from_saved(&running(b).terminal.unwrap()));
         assert_eq!(node_of(&saved, "2").as_deref(), Some("b"));
