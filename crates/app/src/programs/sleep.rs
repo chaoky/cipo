@@ -18,11 +18,12 @@ pub async fn sleep(
     let programs = look_at(config, client, session, &[id.into()]).await?;
     let command = Command::Sleep { node: id.into() };
     let done = store::change(&config.project, command, actor, &programs)??;
-    let mut closed = Ok(());
     for Effect::Close(terminal) in &done.effects {
-        closed = close_noted(config, client, session, terminal).await;
+        close_noted(config, client, session, terminal)
+            .await
+            .context("it sleeps, but its terminal is still open")?;
     }
-    closed.context("it sleeps, but its terminal is still open")
+    Ok(())
 }
 
 /// For a tool of Claude's. One that's off already needs no Rex.
