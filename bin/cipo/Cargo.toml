@@ -4,24 +4,41 @@ version.workspace = true
 edition.workspace = true
 description = "The cipo window: a mind map of Claude Code agents, notes and terminals"
 
+[[bin]]
+name = "cipo"
+path = "src/main.rs"
+required-features = ["native"]
+
 [features]
+default = ["native"]
+# Rex, Claude Code, the terminal's screen and watching files. Without it the window builds for a
+# browser too, and runs with a stand-in for Rex (see `backend`).
+native = [
+    "dep:claude",
+    "dep:mcp-client",
+    "dep:notify",
+    "dep:rustix",
+    "dep:term",
+    "dep:tokio",
+    "rex/client",
+]
 # Development only, for `devenv up`. Also needs SLINT_LIVE_PREVIEW set while compiling. Named here so
 # that its crates are in Cargo.lock.
 live-preview = ["slint/live-preview"]
 
 [dependencies]
 anyhow = { workspace = true }
-claude = { workspace = true }
-mcp-client = { workspace = true }
-notify = { workspace = true }
+claude = { workspace = true, optional = true }
+mcp-client = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
 rex = { workspace = true }
-rustix = { workspace = true }
+rustix = { workspace = true, optional = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
 cipo-core = { workspace = true }
 cipo-ui = { workspace = true }
-term = { workspace = true }
-tokio = { workspace = true }
+term = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 rex = { workspace = true, features = ["testing"] }

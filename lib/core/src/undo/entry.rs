@@ -2,12 +2,12 @@
 
 use crate::{
     Actor, Detail, Node, Terminal, Verb, files::inside, files::move_file, files::read_bytes,
-    files::remove, files::write, settings::SETTINGS,
+    files::remove, files::write, fs, settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    fmt, fs,
+    fmt,
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -213,7 +213,7 @@ impl Move {
     /// both folders.
     pub(crate) fn state(&self, project: &Path) -> Result<State> {
         let (from, to) = (self.from().find(project)?, self.place().find(project)?);
-        let is_there = |path: &Path| path.symlink_metadata().is_ok();
+        let is_there = |path: &Path| fs::symlink_metadata(path).is_ok();
         Ok(match (is_there(&from), is_there(&to)) {
             (true, false) if self.can_be_used(&from) => State::Before,
             (false, true) => State::After,

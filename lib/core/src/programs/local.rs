@@ -1,12 +1,11 @@
 use crate::{
-    Project, files::cipo_folder, files::inside, files::local_folder, files::lock, files::write,
+    Project, files::cipo_folder, files::inside, files::local_folder, files::lock, files::write, fs,
     mistake::in_file, mistake::read_toml, mistake::unreadable,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Path, PathBuf},
 };
 

@@ -5,6 +5,7 @@ pub mod clock;
 mod command;
 mod edges;
 mod files;
+mod fs;
 mod map;
 mod mistake;
 mod programs;
@@ -32,3 +33,7 @@ pub use settings::Settings;
 pub use store::{Done, Loaded};
 pub use undo::Undoable;
 pub use undo::entry::Place;
+
+/// The files in memory that stand in for a disk where there is none, such as in a browser.
+#[cfg(not(unix))]
+pub use fs::memory;

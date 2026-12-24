@@ -7,16 +7,13 @@
 use crate::{
     Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
     Verb, clock, command::Change, command::NO_TALKS, command::Write, command::apply,
-    edges::kinds::settled, files, files::cipo_folder, files::local_folder, files::read_bytes,
+    edges::kinds::settled, files, files::cipo_folder, fs, fs::File, files::local_folder, files::read_bytes,
     files::sync_folder, label, project::Texts, undo, undo::Undoable, undo::entry::Entry,
     undo::entry::FileChange, undo::entry::Move, undo::entry::Place, undo::entry::Shelf,
     undo::entry::State, undo::log, undo::undoables,
 };
 use anyhow::{Context, Result, bail, ensure};
-use std::{
-    fs::File,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub use crate::undo::own_latest;
 
@@ -278,7 +275,7 @@ impl Plan {
     fn carry_out(self, folder: &Path) -> Result<Result<Done, Refusal>> {
         let entry = &self.entry;
         ensure!(
-            !pending_file(folder).exists(),
+            !fs::exists(pending_file(folder)),
             "a terminal to close can't be noted in running.toml"
         );
         write_down(folder, entry)?;
@@ -385,7 +382,7 @@ fn all_have_their_edges(folder: &Path, entry: &Entry) -> Result<bool> {
 /// Waits for a change that's being made. If it was interrupted, finishes it.
 pub(crate) fn lock_for_reading(folder: &Path) -> Result<Option<File>> {
     let lock = files::lock_for_reading(folder)?;
-    if !pending_file(folder).exists() {
+    if !fs::exists(pending_file(folder)) {
         return Ok(lock);
     }
     drop(lock);
@@ -571,7 +568,7 @@ fn sync(folder: &Path) -> Result<()> {
     // These two come with the first node in them.
     let archive = cipo.join(Shelf::Archive.folder());
     let new = [archive, local.join("trash")].into_iter();
-    let new = new.filter(|folder| folder.exists());
+    let new = new.filter(|folder| fs::exists(folder));
     let mut folders = [Project::nodes_folder(folder)].into_iter().chain(new);
     folders.try_for_each(|folder| sync_folder(&folder))?;
     sync_folder(&cipo)?;

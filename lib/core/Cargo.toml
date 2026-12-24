@@ -7,12 +7,15 @@ description = "Nodes, the files they live in, and their layout in the tree and o
 [dependencies]
 anyhow = { workspace = true }
 memchr = { workspace = true }
-rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tempfile = { workspace = true }
 toml = { workspace = true }
 toml_edit = { workspace = true }
+
+# Only for the real file system. Elsewhere `fs` keeps the files in memory.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

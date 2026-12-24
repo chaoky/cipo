@@ -1,80 +1,14 @@
 //! The thread that talks to Rex, and keeps the connection up.
 
-use super::{Programs, Seen};
+use super::{Ask, News, Programs, View};
 use crate::Config;
 use anyhow::{Context, Result};
-use cipo_core::{Command, Node, Refusal, Terminal};
-use rex::{Client, Input, Size, Stream, Theme};
-use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use term::Screen;
+use cipo_core::Refusal;
+use rex::{Client, Size, Stream, Theme};
+use std::{future, time::Duration};
 use tokio::sync::mpsc;
 
 const RETRY: Duration = Duration::from_secs(1);
-
-pub enum News {
-    Online,
-    Offline(String),
-    /// Every node that has a program.
-    Doing(BTreeMap<String, Seen>),
-    /// A node's terminal is on the screen.
-    Opened(String),
-    /// It isn't, although there is a connection.
-    Failed {
-        node: String,
-        reason: String,
-    },
-    /// What the programs are doing that this command is about.
-    Looked {
-        command: Command,
-        programs: cipo_core::Programs,
-    },
-    /// The terminal of a deleted or archived node couldn't be closed, for this reason.
-    StillOpen {
-        terminal: Terminal,
-        reason: String,
-    },
-    /// What the user asked for wasn't done, for this reason.
-    Refused(String),
-    /// The agent of this node couldn't be given a message.
-    Unreached(String),
-}
-
-pub(crate) enum Ask {
-    View(Box<View>),
-    /// Stop showing. The program goes on.
-    Leave,
-    Resize(Size),
-    /// For the terminal that's showing.
-    Input(Input),
-    /// Ends the program of a node that was deleted or archived, unless the node is back.
-    Close(Terminal),
-    /// Starts the program of the node with this ID, without showing it.
-    Start(String),
-    /// Ends it.
-    Sleep(String),
-    /// Finds out what the programs of these nodes are doing. The answer is `News::Looked`, with the command that
-    /// needs it.
-    LookFirst {
-        command: Command,
-        nodes: Vec<String>,
-    },
-    /// Asks its agent to write a recap.
-    Recap(String),
-    /// `running.toml` has changed.
-    LookAtNew,
-}
-
-/// A node's terminal, to be shown on a screen.
-pub(crate) struct View {
-    pub number: u64,
-    pub node: Node,
-    pub dir: PathBuf,
-    /// The user has just opened it, so its program may start. Only once: after Rex restarts, it's shown again,
-    /// and an agent stays asleep.
-    pub start: bool,
-    pub size: Size,
-    pub screen: Arc<Screen>,
-}
 
 type Asked = mpsc::UnboundedReceiver<Ask>;
 

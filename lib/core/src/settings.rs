@@ -1,10 +1,11 @@
+use crate::fs;
 use crate::{
     edges::kinds::Hue, edges::kinds::Pattern, edges::sections, files::cipo_folder,
     mistake::in_file, mistake::read_toml, mistake::unreadable,
 };
 use anyhow::{Result, ensure};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
+use std::{collections::BTreeMap, io::ErrorKind, path::Path};
 
 /// The name of their file.
 pub(crate) const SETTINGS: &str = "cipo.toml";

@@ -1,13 +1,15 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
 use crate::{
-    edges::Field, edges::TableMessage, editing::source, terminal::Pane, ui, ui::AppWindow,
+    backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
     view::Name, view::NewLink, view::Shown, view::Table,
 };
 use anyhow::Result;
 use cipo_core::{Kind, Pattern, Verb, layout};
-use slint::{Color, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
+#[cfg(feature = "native")]
+use slint::Color;
+use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
@@ -42,6 +44,7 @@ impl Window {
             offers: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
+        #[cfg(feature = "native")]
         Theme::get(&window.ui).set_mono(term::installed_font("monospace").into());
         let cipo = window.cipo();
         cipo.set_card_width(layout::CARD.width);
@@ -344,16 +347,6 @@ impl Window {
         cipo.set_shown_turn(cipo.get_shown_turn() + 1);
     }
 
-    /// The colours that programs in a terminal see.
-    pub(crate) fn terminal_theme(&self) -> rex::Theme {
-        let theme = Theme::get(&self.ui);
-        rex::Theme {
-            foreground: rgb(theme.get_terminal_text()),
-            background: rgb(theme.get_terminal()),
-            cursor: rgb(theme.get_yellow()),
-        }
-    }
-
     pub(crate) fn on_message(&self, send: impl Fn(Message) + Clone + 'static) {
         let cipo = self.cipo();
         let with_text = |message: fn(String) -> Message| {
@@ -434,9 +427,9 @@ impl Window {
     }
 
     /// `with` runs something with the terminal in Focus.
-    pub(crate) fn on_terminal(&self, with: impl Fn(&dyn Fn(&Pane)) + Clone + 'static) {
+    pub(crate) fn on_terminal(&self, with: impl Fn(&dyn Fn(&dyn Screen)) + Clone + 'static) {
         let cipo = self.cipo();
-        with(&|pane| cipo.set_screen(ModelRc::from(pane.rows.clone())));
+        with(&|pane| cipo.set_screen(pane.rows()));
         cipo.on_screen_resized({
             let with = with.clone();
             move |width, height, scale| with(&|pane| pane.resized((width, height), scale))
@@ -454,6 +447,17 @@ impl Window {
             move |event, x, y| with(&|pane| pane.mouse(&event, (x, y)))
         });
         cipo.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
+    }
+}
+
+/// The colours that programs in a terminal see.
+#[cfg(feature = "native")]
+pub(crate) fn terminal_theme(ui: &AppWindow) -> rex::Theme {
+    let theme = Theme::get(ui);
+    rex::Theme {
+        foreground: rgb(theme.get_terminal_text()),
+        background: rgb(theme.get_terminal()),
+        cursor: rgb(theme.get_yellow()),
     }
 }
 
@@ -555,6 +559,7 @@ fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
     model.iter()
 }
 
+#[cfg(feature = "native")]
 fn rgb(color: Color) -> rex::Rgb {
     [color.red(), color.green(), color.blue()]
 }
