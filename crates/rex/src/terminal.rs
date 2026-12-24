@@ -1,6 +1,6 @@
 //! What Rex can do with terminals.
 
-use crate::{Client, Input, Spawn};
+use crate::{Client, Input, Spawn, Theme};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
@@ -127,6 +127,14 @@ impl Client {
         });
         self.call("session.own_block", take).await?;
         self.method(block, "resize", size.json()).await.map(drop)
+    }
+
+    /// Changes the colours of the terminal, also for what's on it already. Like a resize, this only
+    /// takes effect for the owner, so call it after that.
+    pub async fn set_theme(&self, block: &Block, theme: Theme) -> Result<()> {
+        self.method(block, "set_theme", theme.json())
+            .await
+            .map(drop)
     }
 
     /// Rex turns this into the bytes the running program expects.

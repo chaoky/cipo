@@ -94,6 +94,8 @@ impl<'a> Programs<'a> {
             None => self.start(view).await?,
         };
         self.client.resize(&block, view.size).await?;
+        // An agent that `teia mcp` started doesn't have them yet.
+        self.client.set_theme(&block, self.theme).await?;
         let stream = Stream::open(&self.client, &block).await?;
         view.screen.start(view.number, stream.nonce);
         self.look(&view.node.id).await?;

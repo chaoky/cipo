@@ -64,7 +64,7 @@ impl Program {
 }
 
 impl Theme {
-    fn json(self) -> Value {
+    pub(crate) fn json(self) -> Value {
         json!({
             "foreground": hex(self.foreground),
             "background": hex(self.background),
