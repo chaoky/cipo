@@ -121,7 +121,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **Sleep** is in the `…` menu of an agent that's on. It only closes the agent. Text that was typed but not sent would be lost, so then it's refused with the reason. A background shell counts as working.
 - **An agent starts only when somebody asks**: by opening it, with Resume, or with `start_node`. One that goes to sleep while it's open in Focus, or is lost when Rex restarts, stays asleep.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory.
-- **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
+- **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too. Text that was typed in an agent but not sent blocks Sleep, Archive and Delete as well, because undo can't bring it back.
 - **Limit:** `max_working_agents` in `cipo.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: Cipó helps to stay within it, but there can be more.
   - An agent can't send a message to one that isn't working yet, and is told why.
   - The pill in the bar shows how much of it is used.

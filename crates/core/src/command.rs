@@ -490,7 +490,10 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
             .or_else(|| file_in_the_way(now, verb, node))
             .or_else(|| busy(now, node))
             .or_else(|| unsent(now, node)),
-        Verb::Delete => own(verb, node, actor).or_else(|| busy(now, node)),
+        // Undo brings the node back, but not what was typed in its prompt.
+        Verb::Delete => own(verb, node, actor)
+            .or_else(|| busy(now, node))
+            .or_else(|| unsent(now, node)),
         Verb::Sleep => own(verb, node, actor)
             .or_else(|| busy(now, node))
             .or_else(|| unsent(now, node)),
@@ -915,6 +918,10 @@ pub mod tests {
                 let older = [(terminal_of("a before"), Program::Resting)];
                 assert_eq!(refused(&runs, older.into()), Some(Refusal::Unknown));
                 assert_eq!(refused(&runs, says(Program::Resting)), None);
+                assert_eq!(
+                    refused(&runs, says(Program::Unsent)),
+                    Some(Refusal::Unsent { title: title() })
+                );
                 assert_eq!(refused(&nothing, Programs::new()), None);
             }
             // An agent is working when it asks, whatever Rex says.

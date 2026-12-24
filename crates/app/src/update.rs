@@ -421,7 +421,14 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     match verb {
         // It can be undone, so nobody is asked. Its text was saved just now, so its version isn't what
         // the user saw.
-        Verb::Delete => vec![Effect::Apply(Command::Delete { node, seen: None })],
+        Verb::Delete => {
+            let nodes = vec![node.clone()];
+            vec![look_first(
+                model,
+                Command::Delete { node, seen: None },
+                nodes,
+            )]
+        }
         Verb::Create
         | Verb::Edit
         | Verb::AddEdge
@@ -445,19 +452,23 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     }
 }
 
-/// Whether somebody has typed in an agent and not sent it is only looked up now. Without a program, Rex isn't
-/// needed.
+/// The node and everything inside it, by the kind that the tree follows.
 fn archive(model: &Model, node: String) -> Effect {
     let inside = model.project.get(&node);
     let inside = inside.map(|node| model.project.with_inside(node, &model.followed));
     let ids = inside.into_iter().flatten().map(|node| node.id.clone());
-    let nodes: Vec<_> = ids.collect();
+    let nodes = ids.collect();
+    let kind = model.followed.clone();
+    look_first(model, Command::Archive { node, kind }, nodes)
+}
+
+/// Whether somebody has typed in an agent and not sent it is only looked up now. Without a program, Rex isn't
+/// needed.
+fn look_first(model: &Model, command: Command, nodes: Vec<String>) -> Effect {
     let has_program = |id: &String| {
         let running = model.local.nodes.get(id);
         running.is_some_and(|running| running.terminal.is_some())
     };
-    let kind = model.followed.clone();
-    let command = Command::Archive { node, kind };
     if nodes.iter().any(has_program) {
         Effect::LookFirst { command, nodes }
     } else {
@@ -1351,6 +1362,31 @@ pub mod tests {
         let looked = Message::News(News::Looked { command, programs });
         let effects = update(&mut model, looked);
         assert!(matches!(&effects[..], [Effect::ApplyKnowing(..)]));
+    }
+
+    #[test]
+    fn programs_are_asked_before_deleting_and_nobody_without_one() {
+        let mut model = sample();
+        let delete = |node: &str| {
+            let node = node.into();
+            let verb = Verb::Delete;
+            Message::Do { verb, node }
+        };
+        let effects = update(&mut model, delete("dev"));
+        assert!(matches!(
+            &effects[..],
+            [Effect::Apply(Command::Delete { .. })]
+        ));
+
+        let mut local = model.local.clone();
+        local.nodes.entry("mail".into()).or_default().terminal = Some(terminal_of("mail"));
+        update(&mut model, Message::Local(local));
+        let effects = update(&mut model, delete("mail"));
+        let [Effect::LookFirst { command, nodes }] = &effects[..] else {
+            panic!("unsent text would be lost: {effects:?}");
+        };
+        assert!(matches!(command, Command::Delete { node, seen: None } if node == "mail"));
+        assert_eq!(nodes, &["mail"]);
     }
 
     /// What the window hears once a node is gone.

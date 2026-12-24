@@ -300,7 +300,8 @@ impl Tools {
     /// archive_node instead.
     ///
     /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
-    /// closed, and a working one is refused. You can't delete your own node. undo brings it back.
+    /// closed. One that's working, or has text that the user hasn't sent, is refused. You can't delete your own
+    /// node. undo brings it back.
     #[tool(annotations(destructive_hint = true))]
     async fn delete_node(
         &self,
