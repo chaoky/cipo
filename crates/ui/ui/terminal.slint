@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Keyboard, Teia } from "types.slint";
 
 // The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse.
 export component Terminal inherits Rectangle {
@@ -10,10 +10,20 @@ export component Terminal inherits Rectangle {
     clip: true;
 
     keys := FocusScope {
+        property <int> turn: Teia.keyboard-turn;
+        changed turn => {
+            if (Teia.keyboard == Keyboard.content) {
+                self.focus();
+            }
+        }
         init => {
-            self.focus();
+            if (!Teia.name-comes-first()) {
+                self.focus();
+            }
         }
         focus-gained(reason) => {
+            Teia.took-keyboard();
+            Teia.keyboard = Keyboard.content;
             Teia.screen-focus(true);
         }
         focus-lost(reason) => {

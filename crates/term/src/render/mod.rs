@@ -9,7 +9,7 @@ mod font;
 mod look;
 mod paint;
 
-pub use font::CellSize;
+pub use font::{CellSize, installed_font};
 
 use anyhow::Result;
 use canvas::Canvas;

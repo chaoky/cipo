@@ -3,7 +3,9 @@ import { Theme } from "theme.slint";
 import {
     BlockKind,
     Card,
+    Conflict,
     EdgeKind,
+    Keyboard,
     Kind,
     NodeInfo,
     Status,
@@ -14,14 +16,17 @@ import {
 import { Bar } from "bar.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
-import { Menu, MenuItem } from "menu.slint";
+import { Menu } from "menu.slint";
 import { Problems } from "problems.slint";
 import { Sidebar } from "sidebar.slint";
+import { Toast, ToastButton } from "toast.slint";
 
 export {
     BlockKind,
     Card,
+    Conflict,
     EdgeKind,
+    Keyboard,
     Kind,
     NodeInfo,
     Status,
@@ -87,11 +92,16 @@ export component AppWindow inherits Window {
         }
     }
 
-    // The shortcuts only work while something here has the keyboard. A terminal takes it when it
-    // opens, and nothing has it once that closes.
-    private property <bool> typing: Teia.focus && Teia.terminal;
-    changed typing => {
-        if (!root.typing) {
+    // The shortcuts only work while something here has the keyboard. When what has it goes away, nothing does.
+    private property <bool> lost: (Teia.keyboard == Keyboard.name && !Teia.naming) || (Teia.keyboard == Keyboard.content && !Teia.focus) || (Teia.keyboard == Keyboard.toast && Teia.conflict.text == "");
+    changed lost => {
+        if (!root.lost) {
+            return;
+        }
+        if (Teia.keyboard == Keyboard.toast) {
+            Teia.give-keyboard(Teia.before-toast);
+        }
+        if (root.lost || Teia.keyboard == Keyboard.other) {
             shortcuts.focus();
         }
     }
@@ -118,6 +128,16 @@ export component AppWindow inherits Window {
                 return accept;
             }
             return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.F2 && root.menu == Open.nothing && Teia.has-selection && !Teia.naming) {
+                Teia.rename(Teia.selected.id, "");
+                return accept;
+            }
+            return reject;
+        }
+        focus-gained(reason) => {
+            Teia.took-keyboard();
         }
 
         HorizontalLayout {
@@ -149,29 +169,57 @@ export component AppWindow inherits Window {
                         visible: !Teia.focus;
                     }
 
-                    if Teia.focus: Focus { }
+                    if Teia.focus: Focus {
+                        y: 0;
+                        height: parent.height - (toast.visible ? toast.height + 12px : 0px);
+                    }
+
+                    toast := Toast {
+                        visible: Teia.conflict.text != "";
+                        x: 12px;
+                        y: parent.height - self.height - 12px;
+                        width: min(self.preferred-width, parent.width - 24px);
+                        text: Teia.conflict.text;
+
+                        ToastButton {
+                            label: Teia.conflict.keep;
+                            clicked => {
+                                Teia.keep-mine(Teia.conflict.node);
+                            }
+                        }
+
+                        ToastButton {
+                            label: Teia.conflict.drop;
+                            clicked => {
+                                Teia.use-theirs(Teia.conflict.node);
+                            }
+                        }
+                    }
                 }
             }
         }
 
         if root.menu == Open.new-node: Menu {
+            property <[{ kind: Kind, label: string, icon: image }]> kinds: [
+                { kind: Kind.agent, label: "Agent", icon: @image-url("icons/agent.svg") },
+                { kind: Kind.note, label: "Note", icon: @image-url("icons/note.svg") },
+                { kind: Kind.terminal, label: "Terminal", icon: @image-url("icons/terminal.svg") },
+            ];
             place-x: root.menu-x;
             place-y: root.menu-y;
-            dismissed => {
-                root.menu = Open.nothing;
+            count: self.kinds.length;
+            label(index) => {
+                return self.kinds[index].label;
             }
-
-            for item in [
-                { kind: Kind.agent, name: "Agent", icon: @image-url("icons/agent.svg") },
-                { kind: Kind.note, name: "Note", icon: @image-url("icons/note.svg") },
-                { kind: Kind.terminal, name: "Terminal", icon: @image-url("icons/terminal.svg") },
-            ]: MenuItem {
-                icon: item.icon;
-                label: item.name;
-                clicked => {
-                    root.menu = Open.nothing;
-                    Teia.create(item.kind, root.menu-from);
-                }
+            icon(index) => {
+                return self.kinds[index].icon;
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                root.close-menu();
+                Teia.create(self.kinds[index].kind, root.menu-from);
             }
         }
 
@@ -185,17 +233,19 @@ export component AppWindow inherits Window {
         if root.menu == Open.edge-kinds: Menu {
             place-x: root.menu-x;
             place-y: root.menu-y;
-            dismissed => {
-                root.menu = Open.nothing;
+            count: Teia.kinds.length;
+            label(index) => {
+                return Teia.kinds[index].label;
             }
-
-            for kind in Teia.kinds: MenuItem {
-                icon: kind.name == Teia.followed.name ? @image-url("icons/check.svg") : @image-url("");
-                label: kind.label;
-                clicked => {
-                    root.menu = Open.nothing;
-                    Teia.follow(kind.name);
-                }
+            icon(index) => {
+                return Teia.kinds[index].name == Teia.followed.name ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                root.close-menu();
+                Teia.follow(Teia.kinds[index].name);
             }
         }
     }

@@ -3,8 +3,8 @@ import "fonts/SchibstedGrotesk.ttf";
 // Every colour and shared size, from the mock-up. Nothing else in the UI names a colour.
 export global Theme {
     out property <string> font: "Schibsted Grotesk";
-    // A generic name, so it's the font the user has chosen for their terminal.
-    out property <string> mono: "monospace";
+    // The font the user has chosen for their terminal. The app looks up its name.
+    in property <string> mono: "monospace";
 
     // Surfaces, darkest first.
     out property <color> terminal: #210612;
@@ -28,6 +28,10 @@ export global Theme {
     out property <color> ink-soft: #6b2541;
     out property <color> shadow: #00000088;
     out property <color> yellow: #ffd84a;
+
+    // The source of a note: its marks, and a task that's done.
+    out property <color> mark: #a8708a;
+    out property <color> done: #a9efc5;
 
     // Cards.
     out property <color> card: #641b3b;

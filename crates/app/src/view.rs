@@ -4,7 +4,8 @@ use crate::{
     model::Model,
     programs::Doing,
     text,
-    ui::{self, Card, EdgeKind, NodeInfo, Status, TextBlock, TreeRow},
+    typing::DraftState,
+    ui::{self, Card, Conflict, EdgeKind, NodeInfo, Status, TextBlock, TreeRow},
 };
 use std::path::PathBuf;
 use teia_core::{
@@ -28,9 +29,24 @@ pub struct Shown {
     /// The first line of the worst one, and all of them in full.
     pub problem: String,
     pub problems: String,
+    /// Something typed that the user has to choose about.
+    pub conflict: Option<Conflict>,
+    pub naming: Option<Name>,
     pub selected: Option<NodeInfo>,
     /// What's open at full size, if anything is.
     pub focus: Option<Focus>,
+}
+
+/// A name that's being edited.
+pub struct Name {
+    /// The key of the row it's in, unless it's in the bar.
+    pub row: Option<String>,
+    pub text: String,
+    /// It isn't the node's title any more.
+    pub touched: bool,
+    /// It couldn't be saved when the user left it.
+    pub stuck: bool,
+    pub new: bool,
 }
 
 pub struct Map {
@@ -47,24 +63,37 @@ pub enum Focus {
         /// Its program is gone, and Enter starts a new one.
         ended: bool,
     },
-    Text(Vec<TextBlock>),
+    Text {
+        blocks: Vec<TextBlock>,
+        /// It's a note's.
+        editable: bool,
+    },
+    Editor {
+        node: String,
+        text: String,
+        /// Where the cursor starts, in bytes.
+        caret: usize,
+    },
 }
 
 pub fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
     let graph = model.graph();
-    let problems = model.problems.all();
+    let unsaved = model.typing.problems(&model.project);
+    let problems = model.problems.all(&unsaved);
+    let rows = layout::rows(&graph, &model.collapsed);
+    let loose = layout::loose_rows(&graph);
     Shown {
         kinds: kinds(model),
         followed: edge_kind(&model.followed),
-        rows: layout::rows(&graph, &model.collapsed)
+        naming: name(model, &rows, &loose),
+        rows: rows
             .iter()
             .map(|row| tree_row(model, &graph, row))
             .collect(),
-        loose: graph
-            .loose
+        loose: loose
             .iter()
-            .map(|node| tree_row(model, &graph, &Row { node, depth: 0 }))
+            .map(|row| tree_row(model, &graph, row))
             .collect(),
         map: map(model, &graph),
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
@@ -72,12 +101,51 @@ pub fn view(model: &Model) -> Shown {
         max_working: model.project.settings.max_working_agents,
         problem: summary(&problems),
         problems: problems.join("\n\n"),
+        conflict: conflict(model),
         selected: model.selected().map(|node| info(model, &graph, node)),
-        focus: model
-            .selected()
-            .filter(|_| model.focus)
-            .map(|node| focus(model, node)),
+        focus: editor(model).or_else(|| {
+            let node = model.selected().filter(|_| model.focus);
+            node.map(|node| focus(model, node))
+        }),
     }
+}
+
+fn name(model: &Model, rows: &[Row], loose: &[Row]) -> Option<Name> {
+    let naming = model.typing.naming.as_ref()?;
+    let is_shown = |key: &&String| rows.iter().chain(loose).any(|row| row.key == **key);
+    Some(Name {
+        row: naming.row.as_ref().filter(is_shown).cloned(),
+        text: naming.text.clone(),
+        touched: naming.text != naming.was,
+        stuck: naming.problem.is_some(),
+        new: naming.new,
+    })
+}
+
+fn conflict(model: &Model) -> Option<Conflict> {
+    let (id, draft) = model.typing.conflict(model.selected.as_deref())?;
+    let as_new = ("Keep as a new note", "Drop it");
+    let (what, (keep, drop)) = match draft.state {
+        DraftState::Deleted => ("was deleted", as_new),
+        DraftState::NotANote => ("stopped being a note", as_new),
+        _ => ("was changed", ("Keep mine", "Use theirs")),
+    };
+    Some(Conflict {
+        node: id.into(),
+        text: format!("\"{}\" {what} while you typed", draft.title).into(),
+        keep: keep.into(),
+        drop: drop.into(),
+    })
+}
+
+/// Also for a note that was deleted while the user typed.
+fn editor(model: &Model) -> Option<Focus> {
+    let (editing, draft) = model.typing.open_draft().filter(|_| model.focus)?;
+    Some(Focus::Editor {
+        node: editing.node.clone(),
+        text: draft.text.clone(),
+        caret: editing.caret,
+    })
 }
 
 /// One line, for the bar.
@@ -107,6 +175,7 @@ fn edge_kind(name: &str) -> EdgeKind {
 
 fn tree_row(model: &Model, graph: &Graph, row: &Row) -> TreeRow {
     TreeRow {
+        key: row.key.as_str().into(),
         node: info(model, graph, row.node),
         depth: row.depth as i32,
         inside: graph.inside(row.node).len() as i32,
@@ -150,7 +219,13 @@ fn focus(model: &Model, node: &Node) -> Focus {
             ended: ended(model, node),
         }
     } else {
-        Focus::Text(text::blocks(&node.body))
+        // A text that isn't saved yet is still the user's.
+        let draft = model.typing.drafts.get(&node.id);
+        let text = draft.map_or(&node.body, |draft| &draft.text);
+        Focus::Text {
+            blocks: text::blocks(text),
+            editable: node.kind == Kind::Note,
+        }
     }
 }
 
@@ -333,7 +408,10 @@ mod tests {
         update(&mut model, Message::Select("mail".into()));
         assert!(view(&model).focus.is_none());
         update(&mut model, Message::Open("mail".into()));
-        assert!(matches!(view(&model).focus, Some(Focus::Text(_))));
+        assert!(matches!(view(&model).focus, Some(Focus::Text {
+                editable: false,
+                ..
+            })));
         ask(&mut model, &["mail"]);
         assert!(matches!(
             view(&model).focus,

@@ -46,7 +46,7 @@ impl Font {
                 height: 1,
             },
             ascent: 0,
-            family: installed(family),
+            family: installed_font(family),
             size,
             fonts: FontSystem::new(),
             pictures: SwashCache::new(),
@@ -155,8 +155,9 @@ fn placed(buffer: &Buffer) -> Vec<PhysicalGlyph> {
 }
 
 /// The font the system has set for a generic name such as `monospace`. The font library doesn't read
-/// that setting, and picks any face it likes when its own default isn't installed.
-fn installed(family: &str) -> String {
+/// that setting, and picks any face it likes when its own default isn't installed. Slint doesn't either,
+/// and picks one with letters of any width.
+pub fn installed_font(family: &str) -> String {
     Command::new("fc-match")
         .args(["-f", "%{family[0]}", family])
         .output()

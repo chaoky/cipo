@@ -31,6 +31,10 @@ Write for the reader: the flow of data should be clear at a glance.
   and may return `Effect`s; `view.rs` works out what to show. Neither touches Slint, files or Rex,
   so test new behaviour there first.
 - `app.rs` runs that loop, and `window.rs` puts the result into Slint.
+- `typing.rs` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
+  preceded by `StopTyping`, which saves. Never drop a draft before its file has it.
+- `Teia.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
+  that names it, or letters would end up in the wrong place.
 - `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides

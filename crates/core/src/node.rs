@@ -1,3 +1,4 @@
+use crate::header;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
@@ -104,9 +105,20 @@ impl Node {
 
     pub fn to_text(&self) -> Result<String> {
         let header = toml::to_string(self)? + &edge_lines(&self.edges);
-        let body = self.body.trim();
-        let end = if body.is_empty() { "" } else { "\n" };
-        Ok(format!("{FENCE}\n{header}{FENCE}\n{body}{end}"))
+        Ok(with_fences(&header, &file_body(&self.body)))
+    }
+
+    /// Changes only what differs in the text of its file, so that the user's comments in the header stay.
+    pub fn to_text_over(&self, old: &str) -> Result<String> {
+        let (header, body) = split(old)?;
+        let before = Self::parse(&self.id, old)?;
+        let header = header::with_changes(header, &before, self)?;
+        let body = if self.body.trim() == before.body {
+            body.into()
+        } else {
+            file_body(&self.body)
+        };
+        Ok(with_fences(&header, &body))
     }
 
     pub fn version(&self) -> Version {
@@ -131,6 +143,16 @@ impl Node {
             .map(plain)
             .unwrap_or_default()
     }
+}
+
+fn with_fences(header: &str, body: &str) -> String {
+    format!("{FENCE}\n{header}{FENCE}\n{body}")
+}
+
+fn file_body(text: &str) -> String {
+    let text = text.trim();
+    let end = if text.is_empty() { "" } else { "\n" };
+    format!("{text}{end}")
 }
 
 /// One edge per line, which keeps diffs small.
@@ -174,7 +196,7 @@ fn says_something(line: &str) -> bool {
 }
 
 /// A line of markdown without its marks.
-fn plain(line: &str) -> String {
+pub fn plain(line: &str) -> String {
     let line = ["- [ ] ", "- "]
         .iter()
         .find_map(|p| line.strip_prefix(p))
@@ -224,6 +246,33 @@ The template is ready. **Nothing sends yet.**
         assert_eq!(node.edges[1].kind, "depends on");
         assert!(node.body.starts_with("## Where it stopped"));
         assert_eq!(node.to_text().unwrap(), FILE);
+    }
+
+    #[test]
+    fn saving_over_a_file_keeps_everything_that_did_not_change() {
+        let node = Node::parse("7f3a", FILE).unwrap();
+        assert_eq!(node.to_text_over(FILE).unwrap(), FILE);
+        let file = FILE
+            .replace("title =", "# Ask Ana first\n  title  =")
+            .replace("receipts\"", "receipts\" # or invoices")
+            .replace("done**\n", "done**\n\n\n");
+        let edited = Node {
+            title: "Say \"hi\"".into(),
+            version: 13,
+            ..node.clone()
+        };
+        let expected = file
+            .replace("\"Email receipts\"", "'Say \"hi\"'")
+            .replace("version = 12", "version = 13");
+        assert_eq!(edited.to_text_over(&file).unwrap(), expected);
+
+        let rewritten = Node {
+            body: "New\n\n".into(),
+            ..node
+        };
+        let text = rewritten.to_text_over(&file).unwrap();
+        assert!(text.starts_with(file.split_once("## Where").unwrap().0));
+        assert!(text.ends_with("+++\nNew\n"));
     }
 
     #[test]

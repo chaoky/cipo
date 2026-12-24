@@ -65,6 +65,7 @@ pub fn change(
 ) -> Result<Result<Done, Refusal>> {
     let _lock = lock(folder)?;
     match plan(folder, command, actor, programs)? {
+        Ok(plan) if plan.entry.is_empty() => Ok(Ok(plan.done(folder, None))),
         Ok(plan) => plan.carry_out(folder),
         Err(refusal) => Ok(Err(refusal)),
     }
@@ -107,13 +108,13 @@ fn plan(
 
 impl Plan {
     fn carry_out(self, folder: &Path) -> Result<Result<Done, Refusal>> {
-        let entry = self.entry;
+        let entry = &self.entry;
         ensure!(
             !pending_file(folder).exists(),
             "the terminal of a deleted node can't be noted in running.toml"
         );
-        write_down(folder, &entry)?;
-        let ending = finish(folder, &entry, OnEdit::TakeBack).context(
+        write_down(folder, entry)?;
+        let ending = finish(folder, entry, OnEdit::TakeBack).context(
             "The change isn't finished. teia tries again the next time it reads the project",
         )?;
         let warning = match ending {
@@ -124,17 +125,21 @@ impl Plan {
                 return Ok(Err(Refusal::Changed { title }));
             }
         };
-        Ok(Ok(Done {
+        Ok(Ok(self.done(folder, warning)))
+    }
+
+    fn done(self, folder: &Path, warning: Option<String>) -> Done {
+        Done {
             loaded: Loaded {
                 project: self.after,
                 local: Local::load(folder).unwrap_or_default(),
             },
             before: self.before,
-            verb: entry.did,
-            node: entry.node,
+            verb: self.entry.did,
+            node: self.entry.node,
             effects: self.effects,
             warning,
-        }))
+        }
     }
 }
 
@@ -378,7 +383,13 @@ fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<Fi
         })
     };
     let changes = writes.iter().map(|write| match write {
-        Write::Save(node) => Ok(vec![node_file(&node.id, Some(node.to_text()?))?]),
+        Write::Save(node) => {
+            let text = match texts.get(&node.id) {
+                Some(old) => node.to_text_over(old)?,
+                None => node.to_text()?,
+            };
+            Ok(vec![node_file(&node.id, Some(text))?])
+        }
         // It's in the trash before it's gone from the nodes.
         Write::Remove(id) => {
             let removed = node_file(id, None)?;
@@ -520,6 +531,34 @@ mod tests {
         ] {
             assert!(change(folder, command, &actor, programs).unwrap().is_err());
         }
+        assert_eq!(everything(folder), before);
+    }
+
+    #[test]
+    fn an_edit_is_saved_and_one_without_a_difference_leaves_no_trace() {
+        let folder = sample(&[("a", "b needs"), ("b", "")]);
+        let folder = folder.path();
+        let file = folder.join(".teia/nodes/a.md");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("title", "# mine\ntitle")).unwrap();
+        let edit = |text: &str| {
+            let a = load(folder).unwrap().project.get("a").unwrap().clone();
+            Command::Edit(crate::Edit {
+                node: "a".into(),
+                seen: a.version(),
+                title: None,
+                text: Some(text.into()),
+                dir: None,
+            })
+        };
+        by_user(folder, edit("New")).unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("# mine\ntitle") && saved.ends_with("+++\nNew\n"));
+        assert_eq!(log(folder)[0].did, Verb::Edit);
+
+        let before = everything(folder);
+        let done = by_user(folder, edit("New\n")).unwrap();
+        assert_eq!(done.loaded.project.get("a").unwrap().version, 2);
         assert_eq!(everything(folder), before);
     }
 

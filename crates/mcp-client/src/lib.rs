@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
 use teia_core::{
-    Actor, Command, DEFAULT_EDGE, Done, Edge, Effect, Kind, NewNode, Node, Programs, Project,
+    Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, NewNode, Node, Programs, Project,
     Refusal, Source, Terminal, Version, store,
 };
 
@@ -100,6 +100,21 @@ struct Create {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct Change {
+    /// The node's ID.
+    id: String,
+    /// The version you read. If the node has changed since, nothing is changed.
+    version: String,
+    /// A new title: a few words, on one line.
+    title: Option<String>,
+    /// A note's new markdown. It replaces the whole text.
+    text: Option<String>,
+    /// The folder its program runs in, which must exist. Relative to the project's folder. What runs
+    /// already stays where it is.
+    dir: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct Delete {
     /// The node's ID.
     id: String,
@@ -167,6 +182,32 @@ impl Tools {
         Ok(answer.to_string())
     }
 
+    /// Change a node's title, a note's text, or the folder a node's program runs in. What you leave out
+    /// stays. The user sees it at once.
+    ///
+    /// Read the node first, for its version. The answer has the new one, for your next edit.
+    #[tool(annotations(destructive_hint = false))]
+    fn edit_node(&self, Parameters(change): Parameters<Change>) -> Result<String, String> {
+        let seen = read_version(&change.version)?;
+        if let Some(dir) = &change.dir {
+            self.check_folder(&change.id, dir)?;
+        }
+        let edit = Edit {
+            node: change.id,
+            seen,
+            title: change.title,
+            text: change.text,
+            dir: change.dir,
+        };
+        let done = self.change(Command::Edit(edit), &Programs::new())?;
+        let node = done.loaded.project.get(&done.node);
+        let mut answer = json!({ "version": node.map(|node| node.version().to_string()) });
+        if let Some(warning) = done.warning {
+            answer["warning"] = warning.into();
+        }
+        Ok(answer.to_string())
+    }
+
     /// Delete a node and the edges that lead to it. Nodes it leads to stay.
     ///
     /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
@@ -198,6 +239,24 @@ impl Tools {
 
     fn load(&self) -> Result<Project, String> {
         Project::load(&self.project).map_err(explain)
+    }
+
+    /// The rules read no files, so this is checked here. They refuse an empty name and a missing node.
+    fn check_folder(&self, id: &str, dir: &str) -> Result<(), String> {
+        let project = self.load()?;
+        let Some(node) = project.get(id) else {
+            return Ok(());
+        };
+        let dir = dir.trim();
+        let moved = Node {
+            dir: Some(dir.into()),
+            ..node.clone()
+        };
+        if project.dir_of(&moved).is_dir() {
+            Ok(())
+        } else {
+            Err(format!("There is no folder \"{dir}\"."))
+        }
     }
 
     fn change(&self, command: Command, programs: &Programs) -> Result<Done, String> {
@@ -283,6 +342,7 @@ fn brief(node: &Node) -> Value {
 fn whole(project: &Project, node: &Node) -> Value {
     let mut answer = brief(node);
     answer["text"] = json!(node.body);
+    answer["dir"] = json!(node.dir);
     answer["edges"] = node
         .edges
         .iter()
@@ -309,7 +369,9 @@ impl ServerHandler for Tools {
                 "You are a node on the user's map in teia, beside other agents, notes and \
                  terminals. read_node without an ID shows your own. Change the map with these tools, \
                  not by editing its files. A tool that answers without an error has worked, so don't \
-                 check it. You can change any node, so there's no need to ask its agent. \
+                 check it. You can change any node, so there's no need to ask its agent. edit_node needs \
+                 the version you read, and is refused if the user has changed the node since: read \
+                 it again, and keep what they wrote. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \
                  work, send it a message only if you can't do it, with the reason. Say nothing back \
@@ -473,6 +535,74 @@ mod tests {
         assert!(error.starts_with("\"latest\" isn't a version"), "{error}");
         delete(&tools, "pay", Some(&read())).await.unwrap();
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_edit_needs_the_version_that_was_read() {
+        let (folder, tools) = tools();
+        std::fs::create_dir(folder.path().join("shop")).unwrap();
+        let version = |id: &str| {
+            let id = Some(id.into());
+            let node = json(tools.read_node(Parameters(Read { id })));
+            node["version"].as_str().unwrap().to_owned()
+        };
+        let change = |id: &str, version: &str| Change {
+            id: id.into(),
+            version: version.into(),
+            title: None,
+            text: None,
+            dir: None,
+        };
+        let edit = |change| tools.edit_node(Parameters(change));
+        let some = |text: &str| Some(text.to_owned());
+
+        let first = version("pay");
+        let renamed = Change {
+            title: some("Till"),
+            dir: some("shop"),
+            ..change("pay", &first)
+        };
+        let second = json(edit(renamed))["version"].as_str().unwrap().to_owned();
+        assert_eq!(second, version("pay"));
+        let own = json(tools.read_node(Parameters(Read { id: None })));
+        assert_eq!((&own["title"], &own["dir"]), (&json!("Till"), &json!("shop")));
+
+        for (wrong, reason) in [
+            (
+                Change {
+                    title: some("X"),
+                    ..change("pay", &first)
+                },
+                "\"Till\" has changed since you read it.",
+            ),
+            (
+                Change {
+                    dir: some("nowhere"),
+                    ..change("pay", &second)
+                },
+                "There is no folder \"nowhere\".",
+            ),
+            (
+                Change {
+                    text: some("X"),
+                    ..change("pay", &second)
+                },
+                "Only a note's text can be changed.",
+            ),
+            (change("pay", &second), "Give a title, a text or a folder"),
+            (
+                Change {
+                    dir: some("shop"),
+                    ..change("x", &second)
+                },
+                "There is no node \"x\".",
+            ),
+            (change("pay", "2"), "\"2\" isn't a version"),
+        ] {
+            let error = edit(wrong).unwrap_err();
+            assert!(error.starts_with(reason), "{error}");
+        }
+        assert_eq!(version("pay"), second);
     }
 
     #[tokio::test]

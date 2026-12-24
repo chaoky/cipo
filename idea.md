@@ -59,9 +59,9 @@ The template is ready. **Nothing sends yet.**
 
 - `dir` is copied from the node it's created from and can be changed, so many nodes can share a repo.
 - `outdated = true` is only for agents. It marks a summary as older than its conversation.
-- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing.
+- `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing. An edit replaces a note's whole text, and only notes have a text to edit.
 - Edges are stored in the node they go out from, one per line, so git diffs stay small. Their order there is the order in the tree and on the map.
-- **The header is TOML**, between `+++` lines as in Hugo and Zola. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
+- **The header is TOML**, between `+++` lines as in Hugo and Zola. Comments in it are kept when teia saves. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is an error naming the file and line, never a guess. Edge kinds stay open, because users can add their own.
 - **A mistake in `teia.toml`** stops nothing. teia uses the default settings, or in an open window the last good ones, and the bar says what's wrong.
 - **Why not a graph format:** JSON Canvas needs a position and size for every node, and keeps a note's text in one JSON string, which diffs badly. PG Format fits nodes and edges, but not long markdown text. Both put the whole graph in one file, so parallel edits would collide.
 
@@ -178,6 +178,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Talk | `send_message`, `send_input` |
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
+- **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, and only in notes.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. Until there's undo, the trash is how to get it back.
 - **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
@@ -236,10 +237,10 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 
 ### Names and notes
 
-- **Renaming:** double-click a name in the tree or the bar, or press F2. A kind of edge is renamed in the edges table. Enter or clicking elsewhere saves, and Escape cancels.
+- **Renaming:** double-click a name in the tree or the bar, or press F2. A single click in the tree only selects. A new node's name is ready to type. A kind of edge is renamed in the edges table. Enter or clicking elsewhere saves, and Escape cancels.
 - **Notes and summaries** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
-- **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode.
-- **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, so styling never moves the text.
+- **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode. If the note changes on disk while something is unsaved, the user chooses which text to keep. A save that fails is tried again every 10 seconds. Closing the window with unsaved text warns once.
+- **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, and styling only changes colours, so it never moves the text.
 
 ### Rules everywhere
 
@@ -301,11 +302,11 @@ Crates are split so that an edit rebuilds as little as possible. Only `ui` and `
 | Turning Slint's key events into Rex's, wheel steps, finding plain-text URLs | `app` |
 
 - **Drawing is fast enough on the CPU.** In a release build, a full redraw of a dense 200x60 screen took 8.6 ms, and a three-row change under 0.5 ms. Slint showed the images pixel for pixel without a display.
-- **Fonts:** `cosmic-text` doesn't read the system's choice for `monospace`, so `term` asks `fc-match`.
+- **Fonts:** `cosmic-text` doesn't read the system's choice for `monospace`, so `term` asks `fc-match`. Slint doesn't either, so note editing uses the same answer.
 - **Block characters** need drawing as rectangles, and wide fallback glyphs need scaling, or gaps and overlaps show.
 - **Keyboard:** Slint's key events have no physical key, numpad or input method (IME) support. Start with them. If that isn't enough, Slint's winit hook gives the raw events.
 
-Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws paragraphs, lists, links and inline code. As of 1.19 its changelog doesn't mention headings, code blocks or checkboxes, so we plan to draw those as separate elements. Slint's text input can't mix styles, so edit mode places a transparent input over a styled copy of the same text. The mock-up works the same way, but it still has to be tested in Slint.
+Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws paragraphs, lists, links and inline code. As of 1.19 its changelog doesn't mention headings, code blocks or checkboxes, so those are drawn as separate elements. Slint's text input can't mix styles, so edit mode places a transparent input over a styled copy of the same text. The two line up exactly at scales 1, 1.25 and 1.5, as long as the copy changes nothing but colours. The field draws its cursor in its own see-through colour, so the editor draws one itself. A note over 8 kB is edited in one colour: a key took 57 ms at 20 kB with the copy, and 27 ms without.
 
 ## Version 1
 
@@ -320,12 +321,12 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 
 ### Left out of the minimal version
 
-- Editing, renaming, deleting in the window, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
-- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node` and `delete_node`.
+- The `…` menu, deleting in the window, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
+- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node` and `delete_node`.
 
 ### Still to test
 
-- Slint: a real keyboard, with dead keys and an input method. Also note editing with a transparent input over a styled copy.
+- Slint: a real keyboard, with dead keys and an input method, also in the note editor.
 - Claude Code: that `sessionTitle` replaces a name set with `/rename`, and that forks get their own name.
 - Rex: the `error` text, and the status while only a background task is left. `blocked` already arrives with a kind and a message, such as "trust this folder".
 

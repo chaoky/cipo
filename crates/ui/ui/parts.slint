@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Kind } from "types.slint";
+import { Keyboard, Kind, Teia } from "types.slint";
 
 export component Icon inherits Image {
     in property <color> color: Theme.text;
@@ -49,46 +49,88 @@ component Tip inherits Rectangle {
 export component Press inherits Rectangle {
     in property <string> label;
     in property <string> more;
+    // The bold line of the hover tip.
+    in property <string> tip: root.label;
     in property <bool> enabled: true;
+    // Leaves what's being typed open.
+    in property <bool> keeps-typing;
     in property <color> ring: Theme.yellow;
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
+    // Also called for each click of a double click.
     callback clicked();
+    callback double-clicked();
+    // With the keyboard or a screen reader. The same as a click, unless it's replaced.
+    callback activated();
+    callback key-pressed(event: KeyEvent) -> EventResult;
+    callback got-keyboard();
+
+    activated => {
+        root.clicked();
+    }
+
+    public function take-keyboard() {
+        scope.focus();
+    }
 
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.more;
     accessible-enabled: root.enabled;
     accessible-action-default => {
-        root.press();
+        root.activate();
     }
 
-    function press() {
+    function activate() {
         if (root.enabled) {
-            root.clicked();
+            root.end-typing();
+            root.activated();
+        }
+    }
+
+    function end-typing() {
+        if (!root.keeps-typing) {
+            Teia.end-typing();
         }
     }
 
     scope := FocusScope {
         focus-on-click: false;
+        focus-gained(reason) => {
+            if (!root.keeps-typing) {
+                Teia.took-keyboard();
+            }
+            root.got-keyboard();
+        }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") {
-                root.press();
+                // Held down, it's still about what had the keyboard before.
+                if (!event.repeat) {
+                    root.activate();
+                }
                 return accept;
             }
-            return reject;
+            return root.key-pressed(event);
         }
     }
 
     touch := TouchArea {
         mouse-cursor: root.enabled ? pointer : not-allowed;
         clicked => {
-            root.press();
+            if (root.enabled) {
+                root.end-typing();
+                root.clicked();
+            }
+        }
+        double-clicked => {
+            if (root.enabled) {
+                root.double-clicked();
+            }
         }
 
         Tooltip {
             Tip {
-                name: root.label;
+                name: root.tip;
                 more: root.more;
             }
         }
@@ -100,6 +142,85 @@ export component Press inherits Rectangle {
         border-width: 2px;
         border-color: root.ring;
         border-radius: root.ring-radius;
+    }
+}
+
+// A node's name while it's edited.
+export component NameField inherits TextInput {
+    // The key of the row it's in, or empty in the bar.
+    in property <string> row-key;
+    // It's done in the bar, which takes the keyboard back.
+    callback left();
+
+    vertical-alignment: center;
+    text <=> Teia.name;
+    selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.ink;
+    accessible-role: text-input;
+    accessible-label: "Name";
+    accessible-value <=> self.text;
+
+    function take-keyboard() {
+        if (Teia.keyboard == Keyboard.name) {
+            self.focus();
+        }
+    }
+
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        self.take-keyboard();
+    }
+    changed has-focus => {
+        if (self.has-focus) {
+            Teia.keyboard = Keyboard.name;
+        }
+    }
+
+    init => {
+        self.take-keyboard();
+        if (Teia.naming-touched) {
+            // The field was made anew while the user typed, because its row has moved.
+            self.set-selection-offsets(self.text.character-count * 4, self.text.character-count * 4);
+        } else {
+            self.select-all();
+        }
+    }
+
+    edited => {
+        Teia.name-typed(self.text);
+    }
+
+    key-pressed(event) => {
+        // Its new name can move the row, and this field is gone with the old one.
+        let row = root.row-key;
+        if (event.text == Key.Return) {
+            // Held down, it's still about the menu that made the node.
+            if (!event.repeat) {
+                Teia.name-done();
+                root.leave(row);
+            }
+            return accept;
+        }
+        if (event.text == Key.Escape) {
+            Teia.name-cancelled();
+            root.leave(row);
+            return accept;
+        }
+        return reject;
+    }
+
+    function leave(row: string) {
+        if (Teia.naming) {
+            return;
+        }
+        if (Teia.naming-new && Teia.focus) {
+            Teia.give-keyboard(Keyboard.content);
+        } else if (row != "") {
+            Teia.keyboard-row = row;
+            Teia.give-keyboard(Keyboard.row);
+        } else {
+            root.left();
+        }
     }
 }
 

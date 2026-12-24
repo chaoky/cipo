@@ -26,6 +26,13 @@ pub struct Entry {
     pub close: Vec<Terminal>,
 }
 
+impl Entry {
+    /// Whether it changes nothing.
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.close.is_empty()
+    }
+}
+
 /// A file's exact text. `None` when there is no file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChange {

@@ -2,7 +2,7 @@
 name = "mcp-client"
 version.workspace = true
 edition.workspace = true
-description = "The MCP server behind `teia mcp`, which lets agents search, read and create nodes"
+description = "The MCP server behind `teia mcp`, which lets agents search, read and change nodes"
 
 [dependencies]
 anyhow = { workspace = true }

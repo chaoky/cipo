@@ -1,15 +1,16 @@
 use crate::{
     Config,
-    model::Model,
+    model::{Closing, Model},
     programs::{self, Ask, News},
     terminal::{Pane, Unreadable},
     ui::AppWindow,
+    typing::Save,
     update::{Effect, Failed, Message, update},
     view::view,
     window::Window,
 };
 use anyhow::Result;
-use slint::{ComponentHandle, Timer};
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
@@ -22,6 +23,13 @@ use tokio::sync::mpsc::UnboundedSender;
 /// How long a terminal that can't be read is left alone.
 const RETRY: Duration = Duration::from_secs(1);
 
+/// How long typed text may be only in the window. Each save is written through to the disk, so it isn't
+/// done with every key.
+const SAVE_AFTER: Duration = Duration::from_secs(2);
+
+/// When to try again after a save has failed.
+const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
+
 thread_local! {
     /// Other threads can only reach the app through the event loop, which passes nothing along.
     static CURRENT: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
@@ -30,11 +38,13 @@ thread_local! {
 /// Runs something with the app, on the window's own thread.
 pub fn post(run: impl FnOnce(&App) + Send + 'static) {
     // Fails only when the window is gone, and the app with it.
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(app) = CURRENT.with(|current| current.borrow().upgrade()) {
-            run(&app);
-        }
-    });
+    let _ = slint::invoke_from_event_loop(move || with_current(run));
+}
+
+fn with_current(run: impl FnOnce(&App)) {
+    if let Some(app) = CURRENT.with(|current| current.borrow().upgrade()) {
+        run(&app);
+    }
 }
 
 pub struct App {
@@ -44,6 +54,8 @@ pub struct App {
     pane: Pane,
     /// For the thread that talks to Rex.
     ask: UnboundedSender<Ask>,
+    /// Runs while there's typed text to save.
+    save: Timer,
 }
 
 impl App {
@@ -63,6 +75,7 @@ impl App {
             window,
             pane,
             ask,
+            save: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -76,6 +89,13 @@ impl App {
 
     /// The one way to change something.
     pub fn send(&self, message: Message) {
+        if message.ends_typing() && self.model.borrow().typing.is_active() {
+            self.take(Message::StopTyping);
+        }
+        self.take(message);
+    }
+
+    fn take(&self, message: Message) {
         let effects = update(&mut self.model.borrow_mut(), message);
         self.show();
         effects.into_iter().for_each(|effect| self.run(effect));
@@ -84,12 +104,38 @@ impl App {
     fn run(&self, effect: Effect) {
         match effect {
             Effect::Reveal => self.window.reveal_selected(),
-            Effect::Apply(command) => self.apply(command),
+            Effect::Apply(command) => {
+                let applied = self.apply(command);
+                self.send(Message::Applied(applied));
+            }
+            Effect::Save(save) => {
+                let saved = self.apply(match &save {
+                    Save::Edit(edit) => Command::Edit(edit.clone()),
+                    Save::New { note, .. } => Command::Create(note.clone()),
+                });
+                self.send(Message::Saved(save, saved));
+            }
+            Effect::SaveSoon => {
+                if self.save.interval() != SAVE_AFTER {
+                    self.save.stop();
+                }
+                self.save_in(SAVE_AFTER);
+            }
+            Effect::SaveLater => self.save_in(SAVE_AGAIN_AFTER),
             Effect::Close(terminal) => {
                 // Fails only once the thread has stopped. The terminal is noted in `running.toml`, so
                 // the next one closes it.
                 let _ = self.ask.send(Ask::Close(terminal));
             }
+        }
+    }
+
+    /// Leaves a save that's planned already as it is.
+    fn save_in(&self, time: Duration) {
+        if !self.save.running() {
+            self.save.start(TimerMode::SingleShot, time, || {
+                with_current(|app| app.send(Message::Save));
+            });
         }
     }
 
@@ -120,13 +166,13 @@ impl App {
         self.window.show(shown);
     }
 
-    fn apply(&self, command: Command) {
+    fn apply(&self, command: Command) -> Result<Done, Failed> {
         let applied = self.try_apply(command);
         if let Err(Failed::Refused(_)) = applied {
             // The rules saw newer files than the user does.
             self.reload();
         }
-        self.send(Message::Applied(applied));
+        applied
     }
 
     fn try_apply(&self, command: Command) -> Result<Done, Failed> {
@@ -136,6 +182,15 @@ impl App {
             .map_err(Failed::Refused)
     }
 
+    /// Not while something typed would be lost without the user knowing.
+    fn close(&self) -> CloseRequestResponse {
+        self.send(Message::Closing);
+        match self.model.borrow().closing {
+            Closing::Yes => CloseRequestResponse::HideWindow,
+            _ => CloseRequestResponse::KeepWindowShown,
+        }
+    }
+
     /// The window belongs to the app, so its callbacks hold the app weakly.
     fn listen(self: &Rc<Self>) {
         let app = Rc::downgrade(self);
@@ -143,6 +198,11 @@ impl App {
             if let Some(app) = app.upgrade() {
                 app.send(message);
             }
+        });
+        let app = Rc::downgrade(self);
+        self.window().window().on_close_requested(move || {
+            let app = app.upgrade();
+            app.map_or(CloseRequestResponse::HideWindow, |app| app.close())
         });
         let app = Rc::downgrade(self);
         self.window.on_terminal(move |run| {

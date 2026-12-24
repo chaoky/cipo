@@ -1,4 +1,7 @@
-use crate::programs::{Doing, Seen};
+use crate::{
+    programs::{Doing, Seen},
+    typing::Typing,
+};
 use std::collections::BTreeMap;
 use teia_core::{Collapsed, DEFAULT_EDGE, Graph, Kind, Node, Programs, Project};
 
@@ -14,6 +17,17 @@ pub struct Model {
     pub selected: Option<String>,
     /// Whether the selected node is open at full size, instead of the map.
     pub focus: bool,
+    pub typing: Typing,
+    pub closing: Closing,
+}
+
+/// Whether the window may close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closing {
+    No,
+    /// It stayed open once, because something isn't saved.
+    Warned,
+    Yes,
 }
 
 #[derive(Default)]
@@ -51,6 +65,8 @@ impl Model {
             collapsed: Collapsed::new(),
             selected: None,
             focus: false,
+            typing: Typing::default(),
+            closing: Closing::No,
         }
     }
 
@@ -110,12 +126,15 @@ impl Model {
 }
 
 impl Problems {
-    /// First what the user waits for, and then the worst.
-    pub fn all(&self) -> Vec<&str> {
+    /// First what the user waits for, and then the worst. `unsaved` is about what they typed.
+    pub fn all<'a>(&'a self, unsaved: &'a [String]) -> Vec<&'a str> {
         let unopened = self.unopened.iter().map(|unopened| &unopened.problem);
-        [&self.refused, &self.broken, &self.files, &self.offline]
-            .into_iter()
-            .flatten()
+        self.refused
+            .iter()
+            .chain(unsaved)
+            .chain(&self.broken)
+            .chain(&self.files)
+            .chain(&self.offline)
             .chain(unopened)
             .chain(&self.settings)
             .map(String::as_str)

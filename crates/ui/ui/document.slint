@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Teia, TextBlock } from "types.slint";
-import { Icon } from "parts.slint";
+import { BlockKind, Keyboard, Teia, TextBlock } from "types.slint";
+import { Icon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
     in property <string> code;
@@ -36,25 +36,94 @@ component Bullet inherits VerticalLayout {
     }
 }
 
-component Checkbox inherits VerticalLayout {
+component Box inherits Rectangle {
     in property <bool> done;
+    border-radius: 4px;
+    border-width: 1.5px;
+    border-color: Theme.outline;
+
+    if root.done: Icon {
+        width: 12px;
+        height: 12px;
+        source: @image-url("icons/check.svg");
+    }
+}
+
+// A summary's is only a picture, because an agent writes that itself.
+component Checkbox inherits VerticalLayout {
+    in property <TextBlock> block;
+    private property <bool> done: root.block.kind == BlockKind.done;
     padding-top: 3px;
     alignment: start;
 
-    Rectangle {
+    if !Teia.editable: Box {
+        width: 18px;
+        height: 18px;
+        done: root.done;
+        accessible-role: checkbox;
+        accessible-checked: root.done;
+        accessible-label: root.block.plain;
+    }
+
+    if Teia.editable: Press {
         width: 18px;
         height: 18px;
         border-radius: 4px;
-        border-width: 1.5px;
-        border-color: Theme.outline;
+        label: root.block.plain;
+        tip: root.done ? "Untick" : "Tick";
         accessible-role: checkbox;
+        accessible-checkable: true;
         accessible-checked: root.done;
-        accessible-label: "Task";
+        clicked => {
+            Teia.tick(root.block.line);
+        }
 
-        if root.done: Icon {
-            width: 12px;
-            height: 12px;
-            source: @image-url("icons/check.svg");
+        Box {
+            done: root.done;
+        }
+    }
+}
+
+// Reports a second press soon after the first, and how far down it is. A link takes every press on its
+// text, so a touch area below it would never hear of one, and a touch area above it would block the link,
+// which follows on release. A focus scope takes a press only while it doesn't have the keyboard. So of two,
+// one hears each press, and both leave the release to the link.
+component Twice inherits TouchArea {
+    callback twice(share: float);
+    private property <bool> recent;
+
+    function hear(reason: FocusReason) {
+        if (reason != FocusReason.pointer-click) {
+            return;
+        }
+        Teia.took-keyboard();
+        Teia.keyboard = Keyboard.content;
+        root.recent = !root.recent;
+        if (!root.recent) {
+            root.twice(root.mouse-y / root.height);
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.recent;
+        triggered => {
+            root.recent = false;
+            // To the whole text, because this block can go away.
+            if (Teia.keyboard == Keyboard.content) {
+                Teia.give-keyboard(Keyboard.content);
+            }
+        }
+    }
+
+    VerticalLayout {
+        @children
+    }
+
+    for scope in Teia.editable ? 2 : 0: FocusScope {
+        focus-on-tab-navigation: false;
+        focus-gained(reason) => {
+            root.hear(reason);
         }
     }
 }
@@ -64,8 +133,18 @@ component Block inherits VerticalLayout {
     padding-top: root.block.kind == BlockKind.heading ? 14px : 0px;
     padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
 
-    if root.block.kind == BlockKind.code: Code {
-        code: root.block.code;
+    function edit(share: float) {
+        Teia.edit-text-at(root.block.line, root.block.lines, share);
+    }
+
+    if root.block.kind == BlockKind.code: Twice {
+        twice(share) => {
+            root.edit(share);
+        }
+
+        Code {
+            code: root.block.code;
+        }
     }
 
     if root.block.kind != BlockKind.code: HorizontalLayout {
@@ -74,44 +153,258 @@ component Block inherits VerticalLayout {
         if root.block.kind == BlockKind.bullet: Bullet { }
 
         if root.block.kind == BlockKind.task || root.block.kind == BlockKind.done: Checkbox {
-            done: root.block.kind == BlockKind.done;
+            block: root.block;
         }
 
-        StyledText {
+        Twice {
             horizontal-stretch: 1;
-            text: root.block.text;
-            default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-            default-color: Theme.terminal-text;
-            link-color: Theme.accent;
-            link-clicked(link) => {
-                Teia.go-to(link);
+            twice(share) => {
+                root.edit(share);
+            }
+
+            StyledText {
+                text: root.block.text;
+                default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
+                default-color: Theme.terminal-text;
+                link-color: Theme.accent;
+                link-clicked(link) => {
+                    Teia.go-to(link);
+                }
             }
         }
     }
 }
 
-export component Document inherits ScrollView {
+component Page inherits ScrollView {
+    // A click beside the text.
+    callback beside();
     horizontal-scrollbar-policy: always-off;
 
-    HorizontalLayout {
-        alignment: start;
+    ground := TouchArea {
+        clicked => {
+            root.beside();
+        }
+        double-clicked => {
+            if (Teia.editable) {
+                Teia.edit-text();
+            }
+        }
 
-        VerticalLayout {
-            width: min(root.visible-width, 660px);
-            padding: 12px;
-            padding-bottom: 24px;
-            spacing: 7px;
+        HorizontalLayout {
             alignment: start;
 
-            for block in Teia.text: Block {
-                block: block;
-            }
+            VerticalLayout {
+                width: min(root.visible-width, 660px);
+                min-height: root.visible-height;
+                padding: 12px;
+                padding-bottom: 24px;
+                spacing: 7px;
+                alignment: start;
 
-            if Teia.text.length == 0: Text {
-                text: "Nothing here yet";
-                font-size: 16px;
-                color: Theme.resting;
+                for block in Teia.text: Block {
+                    block: block;
+                }
+
+                if Teia.text.length == 0: Text {
+                    text: "Nothing here yet";
+                    font-size: 16px;
+                    color: Theme.resting;
+                }
             }
+        }
+    }
+}
+
+// The source of a note. Slint's text field has one colour only, so it's nearly see-through and lies over a
+// copy with colours. Both are laid out in the same way, so the letters are in the same places. The field
+// draws its cursor in the colour of its text, so there's one here instead.
+component Editor inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+
+    property <string> node: Teia.writing-node;
+    changed node => {
+        root.place-cursor();
+    }
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        if (Teia.keyboard == Keyboard.content) {
+            input.focus();
+        }
+    }
+
+    function place-cursor() {
+        input.set-selection-offsets(Teia.caret, Teia.caret);
+        if (!Teia.name-comes-first()) {
+            Teia.keyboard = Keyboard.content;
+            input.focus();
+        }
+    }
+
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, input.preferred-height + 36px);
+
+    // Beside the text.
+    TouchArea {
+        x: min(root.visible-width, 660px);
+        width: parent.width - self.x;
+        clicked => {
+            Teia.text-done();
+        }
+    }
+
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: min(root.visible-width, 660px) - 24px;
+        height: parent.height - 36px;
+
+        // Below the field, because it would take the mouse.
+        if !input.visible-ink: StyledText {
+            width: 100%;
+            height: 100%;
+            text: Teia.draft-colors;
+            default-font-family: Theme.mono;
+            default-font-size: 15px;
+            default-color: Theme.terminal-text;
+        }
+
+        if input.text == "" && !input.composing: Text {
+            x: 0;
+            y: 0;
+            text: "Write here, in markdown";
+            font-family: Theme.mono;
+            font-size: 15px;
+            color: Theme.edge;
+        }
+
+        input := TextInput {
+            // Letters that are being composed, as with an input method, are only in the field.
+            property <bool> composing: self.preedit-text != "";
+            property <bool> visible-ink: self.composing || !Teia.draft-colored;
+            property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+            property <length> cursor-x;
+            property <length> cursor-y;
+            width: 100%;
+            height: 100%;
+            single-line: false;
+            wrap: word-wrap;
+            text <=> Teia.draft;
+            font-family: Theme.mono;
+            font-size: 15px;
+            // Slint doesn't draw the selection either when the text is fully transparent.
+            color: self.visible-ink ? Theme.terminal-text : Theme.terminal-text.with-alpha(1 / 255);
+            selection-background-color: Theme.yellow.with-alpha(0.27);
+            selection-foreground-color: Theme.bright;
+            accessible-role: text-input;
+            accessible-label: "Text of the note";
+            accessible-value <=> self.text;
+            init => {
+                root.place-cursor();
+            }
+            edited => {
+                Teia.text-typed(self.text);
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    Teia.keyboard = Keyboard.content;
+                    if (Teia.naming) {
+                        Teia.name-left();
+                    }
+                }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    Teia.text-done();
+                    return accept;
+                }
+                return reject;
+            }
+            cursor-position-changed(place) => {
+                self.cursor-x = place.x;
+                self.cursor-y = place.y;
+            }
+            changed width => {
+                // Lines break in other places, and this tells where the cursor is now.
+                self.set-selection-offsets(self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+            }
+        }
+
+        if input.has-focus && !input.visible-ink && !input.selecting: Rectangle {
+            x: input.cursor-x;
+            y: input.cursor-y;
+            width: 2px;
+            height: line.preferred-height;
+            background: Theme.yellow;
+        }
+
+        line := Text {
+            visible: false;
+            text: "x";
+            font-family: Theme.mono;
+            font-size: 15px;
+        }
+    }
+}
+
+// Notes and summaries. All of it takes the keyboard as one, so that Enter can edit a note.
+export component Document inherits Rectangle {
+    property <bool> writing: Teia.writing;
+    changed writing => {
+        root.keep-keyboard();
+    }
+    property <string> node: Teia.selected.id;
+    changed node => {
+        root.keep-keyboard();
+    }
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        root.keep-keyboard();
+    }
+    init => {
+        root.keep-keyboard();
+    }
+
+    function keep-keyboard() {
+        if (!Teia.writing && Teia.keyboard == Keyboard.content) {
+            reader.focus();
+        }
+    }
+
+    reader := FocusScope {
+        property <bool> by-tab;
+        enabled: !Teia.writing;
+        accessible-role: region;
+        accessible-label: "Text of " + Teia.selected.title;
+        accessible-action-default => {
+            if (Teia.editable) {
+                Teia.edit-text();
+            }
+        }
+        focus-gained(reason) => {
+            Teia.took-keyboard();
+            Teia.keyboard = Keyboard.content;
+            self.by-tab = reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            if (Teia.editable && !Teia.writing && !event.repeat && (event.text == Key.Return || event.text == Key.F2)) {
+                Teia.edit-text();
+                return accept;
+            }
+            return reject;
+        }
+
+        if Teia.writing: Editor { }
+
+        if !Teia.writing: Page {
+            beside => {
+                reader.focus();
+            }
+        }
+
+        if self.has-focus && self.by-tab: Rectangle {
+            border-width: 2px;
+            border-color: Theme.yellow;
+            border-radius: 8px;
         }
     }
 }

@@ -1,11 +1,12 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Status, Teia, TreeRow } from "types.slint";
-import { Icon, KindIcon, Press } from "parts.slint";
+import { Keyboard, Status, Teia, TreeRow } from "types.slint";
+import { Icon, KindIcon, NameField, Press } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
     callback add(x: length, y: length);
+    private property <bool> naming: Teia.naming && Teia.naming-row == root.item.key;
     private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered;
 
     height: 40px;
@@ -18,12 +19,47 @@ component Row inherits Rectangle {
         border-radius: 8px;
         ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
         clicked => {
+            Teia.select(root.item.node.id);
+        }
+        double-clicked => {
+            root.rename();
+        }
+        activated => {
             if (root.item.selected) {
                 Teia.open(root.item.node.id);
             } else {
                 Teia.select(root.item.node.id);
             }
         }
+        key-pressed(event) => {
+            if (event.text == Key.F2) {
+                root.rename();
+                return accept;
+            }
+            return reject;
+        }
+        got-keyboard => {
+            Teia.keyboard-row = root.item.key;
+            Teia.keyboard = Keyboard.row;
+        }
+    }
+
+    function rename() {
+        Teia.rename(root.item.node.id, root.item.key);
+    }
+
+    function take-keyboard() {
+        if (Teia.keyboard == Keyboard.row && Teia.keyboard-row == root.item.key) {
+            press.take-keyboard();
+        }
+    }
+
+    property <int> turn: Teia.keyboard-turn;
+    changed turn => {
+        root.take-keyboard();
+    }
+    init => {
+        root.take-keyboard();
     }
 
     HorizontalLayout {
@@ -63,7 +99,15 @@ component Row inherits Rectangle {
             width: 8px;
         }
 
-        Text {
+        if root.naming: NameField {
+            row-key: root.item.key;
+            horizontal-stretch: 1;
+            font-size: 15px;
+            font-weight: 700;
+            color: root.item.selected ? Theme.ink : Theme.text;
+        }
+
+        if !root.naming: Text {
             text: root.item.node.title;
             horizontal-stretch: 1;
             vertical-alignment: center;

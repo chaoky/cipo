@@ -104,6 +104,13 @@ export component CardView inherits Rectangle {
                 Teia.select(root.card.node.id);
             }
         }
+        key-pressed(event) => {
+            if (event.text == Key.F2) {
+                Teia.rename(root.card.node.id, "");
+                return accept;
+            }
+            return reject;
+        }
 
         if root.dashed: DashedOutline {
             radius: root.radius;

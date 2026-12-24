@@ -2,6 +2,9 @@ import { Theme } from "theme.slint";
 
 export enum Kind { agent, note, terminal }
 
+// Who has the keyboard: a name or a tree row, what's open in Focus, a toast's button, or something else.
+export enum Keyboard { other, name, row, content, toast }
+
 export enum Status { none, resting, idle, working, needs-you }
 
 // A kind of edge. The name is what the files say.
@@ -22,6 +25,8 @@ export struct NodeInfo {
 }
 
 export struct TreeRow {
+    // A node can have several rows, and each has its own.
+    key: string,
     node: NodeInfo,
     depth: int,
     // How many are inside.
@@ -47,6 +52,20 @@ export struct TextBlock {
     text: styled-text,
     // Code is shown as it is.
     code: string,
+    // Without its marks, for a screen reader.
+    plain: string,
+    // The first line of the source it's made from, and how many there are.
+    line: int,
+    lines: int,
+}
+
+// Something the user typed that the file of its note doesn't go with any more. The buttons say what they
+// can do about it.
+export struct Conflict {
+    node: string,
+    text: string,
+    keep: string,
+    drop: string,
 }
 
 // What the window shows, and what it asks for. The `app` crate fills this in.
@@ -95,9 +114,77 @@ export global Teia {
     // Where a link in a text leads.
     callback go-to(link: string);
 
+    // A name that's being edited: in the row with this key, or in the bar.
+    in property <bool> naming;
+    in property <string> naming-row;
+    // It's no longer the name the node has.
+    in property <bool> naming-touched;
+    // It couldn't be saved when the user left it.
+    in property <bool> naming-stuck;
+    // The user has just made this node, so after its name they go on to what's in it.
+    in property <bool> naming-new;
+    in-out property <string> name;
+    callback rename(id: string, row: string);
+    callback name-typed(name: string);
+    callback name-done();
+    callback name-cancelled();
+    callback name-left();
+
+    // Both a name and a text are saved as soon as the user does something else. What only the UI knows
+    // about calls `end-typing`, and what gets the keyboard calls `took-keyboard`.
+    callback stop-typing();
+    public function end-typing() {
+        if (root.naming || root.writing) {
+            root.stop-typing();
+        }
+    }
+    public function took-keyboard() {
+        root.keyboard = Keyboard.other;
+        root.end-typing();
+    }
+
+    // The one place that says who has the keyboard. Elements are made anew when files change, and Slint then
+    // gives the keyboard to nobody. So a new element takes it if this names it, and otherwise never does:
+    // what the user types must not end up somewhere else. `give-keyboard` hands it on. Only what the user
+    // has just opened in Focus takes it unasked, after a new node's name.
+    in-out property <Keyboard> keyboard;
+    // The key of the row, if a row has it.
+    in-out property <string> keyboard-row;
+    in-out property <int> keyboard-turn;
+    // Who had it before the toast.
+    in-out property <Keyboard> before-toast;
+    public function give-keyboard(to: Keyboard) {
+        root.keyboard = to;
+        root.keyboard-turn += 1;
+    }
+    public pure function name-comes-first() -> bool {
+        return root.naming && !root.naming-stuck && root.keyboard == Keyboard.name;
+    }
+
+    in property <Conflict> conflict;
+    callback keep-mine(node: string);
+    callback use-theirs(node: string);
+
     // Focus: either a terminal or text.
     in property <bool> terminal;
     in property <[TextBlock]> text;
+    // Whether it's a note's, which can be edited and ticked.
+    in property <bool> editable;
+    // Edits the text, from the line at this share of a block's height.
+    callback edit-text-at(line: int, lines: int, share: float);
+    callback edit-text();
+    callback tick(line: int);
+    // The source of a note is open for editing.
+    in property <bool> writing;
+    in property <string> writing-node;
+    // Where its cursor starts, in bytes.
+    in property <int> caret;
+    in-out property <string> draft;
+    // The same text in colours, unless it's too long for that.
+    in property <bool> draft-colored;
+    in property <styled-text> draft-colors;
+    callback text-typed(text: string);
+    callback text-done();
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;

@@ -17,6 +17,7 @@ pub enum Actor {
 #[derive(Clone, Debug)]
 pub enum Command {
     Create(NewNode),
+    Edit(Edit),
     Delete {
         node: String,
         /// The version it was decided on. `None` takes the node as it is.
@@ -34,6 +35,18 @@ pub struct NewNode {
     pub from: Option<Source>,
 }
 
+/// What a node gets instead of what it has. The rest stays.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    pub node: String,
+    /// The version it was decided on.
+    pub seen: Version,
+    pub title: Option<String>,
+    /// All of a note's text.
+    pub text: Option<String>,
+    pub dir: Option<String>,
+}
+
 /// Where an edge comes from, and its kind.
 #[derive(Clone, Debug)]
 pub struct Source {
@@ -47,11 +60,12 @@ pub struct Source {
 pub enum Verb {
     /// On a node: adds one that it leads to.
     Create,
+    Edit,
     Delete,
 }
 
 impl Verb {
-    const ALL: [Self; 2] = [Self::Create, Self::Delete];
+    const ALL: [Self; 3] = [Self::Create, Self::Edit, Self::Delete];
 }
 
 /// What Rex last said about a node's program.
@@ -163,6 +177,7 @@ pub fn available(now: &Now, node: &Node, actor: &Actor) -> Vec<Action> {
 pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refusal> {
     match command {
         Command::Create(new) => create(now, new, actor),
+        Command::Edit(new) => edit(now, new, actor),
         Command::Delete { node, seen } => delete(now, &node, seen, actor),
     }
 }
@@ -170,7 +185,8 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
 /// The one place that says what may be done to a node.
 fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
     match verb {
-        Verb::Create => None,
+        // Also while its program works, and an agent may edit its own node.
+        Verb::Create | Verb::Edit => None,
         Verb::Delete => own(node, actor).or_else(|| busy(now, node)),
     }
 }
@@ -227,6 +243,42 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
             .map(|terminal| Effect::Close(terminal.clone()))
             .into_iter()
             .collect(),
+    })
+}
+
+/// Without a difference, there's nothing to write.
+fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
+    let node = allowed(now, Verb::Edit, &new.node, actor)?;
+    let edited = with_edit(node, &new)?;
+    unchanged(node, Some(new.seen))?;
+    let write = (!edited.version().same_content(node.version())).then_some(Write::Save(edited));
+    Ok(Change {
+        verb: Verb::Edit,
+        node: new.node,
+        writes: write.into_iter().collect(),
+        effects: vec![],
+    })
+}
+
+fn with_edit(node: &Node, new: &Edit) -> Result<Node, Refusal> {
+    let wrong = |reason: &str| Err(Refusal::Wrong(reason.into()));
+    if new.title.is_none() && new.text.is_none() && new.dir.is_none() {
+        return wrong("Give a title, a text or a folder to change.");
+    }
+    if new.text.is_some() && node.kind != Kind::Note {
+        return wrong("Only a note's text can be changed. An agent writes its own summary.");
+    }
+    let line = |text: &Option<String>, what| {
+        let line = text.as_ref().map(|text| one_line(text, what));
+        line.transpose()
+    };
+    let new = new.clone();
+    Ok(Node {
+        title: line(&new.title, "A title")?.unwrap_or_else(|| node.title.clone()),
+        dir: line(&new.dir, "A folder")?.or_else(|| node.dir.clone()),
+        body: new.text.unwrap_or_else(|| node.body.clone()),
+        version: node.version + 1,
+        ..node.clone()
     })
 }
 
@@ -369,6 +421,16 @@ mod tests {
         }
     }
 
+    fn nothing_new(node: &Node) -> Edit {
+        Edit {
+            node: node.id.clone(),
+            seen: node.version(),
+            title: None,
+            text: None,
+            dir: None,
+        }
+    }
+
     fn new(title: &str, from: Option<(&str, &str)>) -> NewNode {
         NewNode {
             kind: Kind::Note,
@@ -402,6 +464,10 @@ mod tests {
         for Action { verb, refused } in available(&now, node, actor) {
             let command = match verb {
                 Verb::Create => Command::Create(new("X", Some(("a", "leads to")))),
+                Verb::Edit => Command::Edit(Edit {
+                    title: Some("New".into()),
+                    ..nothing_new(node)
+                }),
                 Verb::Delete => delete("a"),
             };
             assert_eq!(apply(&now, command, actor).err(), refused);
@@ -495,6 +561,85 @@ mod tests {
             )
         };
         assert_eq!(try_after(edge), None);
+    }
+
+    #[test]
+    fn an_edit_changes_what_it_names_and_nothing_else() {
+        let mut project = project(&[("a", "b"), ("b", "")]);
+        project.nodes[0].body = "Old".into();
+        project.nodes[1].kind = Kind::Agent;
+        let now = Now {
+            project: &project,
+            // It works, and Rex doesn't answer.
+            local: &local(&["a", "b"]),
+            programs: &Programs::new(),
+        };
+        let [note, by] = &project.nodes[..] else {
+            panic!("two nodes");
+        };
+        let try_as = |actor: &Actor, edit: Edit| apply(&now, Command::Edit(edit), actor);
+        let edit = |edit: Edit| try_as(&Actor::User, edit);
+        let some = |text: &str| Some(text.to_owned());
+
+        let renamed = Edit {
+            title: some(" New "),
+            ..nothing_new(note)
+        };
+        let change = edit(renamed.clone()).unwrap();
+        let expected = Node {
+            title: "New".into(),
+            version: note.version + 1,
+            ..note.clone()
+        };
+        assert_eq!(saved(&change), [&expected]);
+        let own = Edit {
+            dir: some("shop"),
+            ..nothing_new(by)
+        };
+        let change = try_as(&agent("b"), own).unwrap();
+        assert_eq!(saved(&change)[0].dir.as_deref(), Some("shop"));
+
+        // Files are trimmed, so this is the same text.
+        let same = Edit {
+            text: some("Old\n"),
+            title: some("a"),
+            ..nothing_new(note)
+        };
+        assert!(edit(same).unwrap().writes.is_empty());
+
+        let stale = Edit {
+            seen: by.version(),
+            ..renamed
+        };
+        let title = "a".into();
+        assert_eq!(edit(stale).unwrap_err(), Refusal::Changed { title });
+        let nobody = Edit {
+            node: "x".into(),
+            ..nothing_new(note)
+        };
+        assert_eq!(edit(nobody).unwrap_err(), Refusal::NoNode("x".into()));
+        let (nothing, summary) = (nothing_new(note), nothing_new(by));
+        let with = |title, text, dir| Edit {
+            title,
+            text,
+            dir,
+            ..nothing_new(note)
+        };
+        for (wrong, reason) in [
+            (nothing, "Give a title, a text or a folder to change."),
+            (with(some(" "), None, None), "A title can't be empty."),
+            (with(some("a\nb"), None, None), "A title is one line."),
+            (with(None, None, some("")), "A folder can't be empty."),
+            (
+                Edit {
+                    text: some("x"),
+                    ..summary
+                },
+                "Only a note's text can be changed. An agent writes its own summary.",
+            ),
+        ] {
+            assert_eq!(edit(wrong).unwrap_err(), Refusal::Wrong(reason.into()));
+        }
     }
 
     #[test]

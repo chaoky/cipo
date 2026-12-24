@@ -140,6 +140,7 @@ export component Map inherits Rectangle {
 
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
+                Teia.end-typing();
                 root.gliding = false;
                 self.from-x = root.pan-x;
                 self.from-y = root.pan-y;

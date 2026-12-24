@@ -1,0 +1,57 @@
+import { Theme } from "theme.slint";
+import { Keyboard, Teia } from "types.slint";
+import { Press } from "parts.slint";
+
+export component ToastButton inherits Press {
+    keeps-typing: true;
+    got-keyboard => {
+        if (Teia.keyboard != Keyboard.toast) {
+            Teia.before-toast = Teia.keyboard;
+            Teia.keyboard = Keyboard.toast;
+        }
+    }
+    ring: Theme.ink-soft;
+    border-radius: 8px;
+    min-width: words.preferred-width + 24px;
+    height: 44px;
+    background: self.hovered ? Theme.paper-hover : transparent;
+
+    words := Text {
+        text: root.label;
+        font-size: 15px;
+        font-weight: 700;
+        color: Theme.ink;
+    }
+}
+
+// Something that has happened, with buttons for what to do about it.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    background: Theme.paper;
+    border-radius: 12px;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Theme.shadow;
+    accessible-role: region;
+    accessible-label: root.text;
+    accessible-live-region: polite;
+
+    HorizontalLayout {
+        padding: 4px;
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            horizontal-stretch: 1;
+            min-width: 0;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+
+        @children
+    }
+}

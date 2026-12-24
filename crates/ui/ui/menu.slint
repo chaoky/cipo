@@ -1,16 +1,20 @@
 import { Theme } from "theme.slint";
 import { Icon, Press } from "parts.slint";
 
-export component MenuItem inherits Press {
+component MenuItem inherits Press {
     in property <image> icon;
+    in property <string> refused;
+    in property <bool> current;
     height: 42px;
     border-radius: 8px;
-    ring: Theme.card-asleep;
-    background: self.hovered ? Theme.paper-hover : transparent;
+    more: root.refused;
+    enabled: root.refused == "";
+    background: root.current ? Theme.paper-hover : transparent;
 
     HorizontalLayout {
         padding-left: 10px;
         spacing: 10px;
+        opacity: root.enabled ? 1 : 0.5;
 
         Icon {
             source: root.icon;
@@ -27,14 +31,55 @@ export component MenuItem inherits Press {
     }
 }
 
-// A list of items near a place in the window. A click anywhere else dismisses it.
+// A list of items near a place in the window. It has the keyboard while it's open. A click anywhere else
+// dismisses it, and Escape does so for every menu, in `AppWindow`.
 export component Menu inherits TouchArea {
     in property <length> place-x;
     in property <length> place-y;
+    in property <int> count;
+    pure callback label(index: int) -> string;
+    pure callback icon(index: int) -> image;
+    // Why an item can't be chosen now. Empty when it can.
+    pure callback refused(index: int) -> string;
+    callback chosen(index: int);
     callback dismissed();
+    private property <int> current;
+
+    // A click on an item that's greyed out leaves the menu open, so that the reason can be read.
+    function choose(index: int) {
+        if (index < root.count && root.refused(index) == "") {
+            root.chosen(index);
+        }
+    }
 
     clicked => {
         root.dismissed();
+    }
+
+    keys := FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                root.current = mod(root.current + 1, max(1, root.count));
+            } else if (event.text == Key.UpArrow) {
+                root.current = mod(root.current + root.count - 1, max(1, root.count));
+            } else if (event.text == Key.Home) {
+                root.current = 0;
+            } else if (event.text == Key.End) {
+                root.current = root.count - 1;
+            } else if (event.text == Key.Tab || event.text == Key.Backtab) {
+                root.dismissed();
+            } else if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat) {
+                    root.choose(root.current);
+                }
+            } else {
+                return reject;
+            }
+            return accept;
+        }
     }
 
     Rectangle {
@@ -51,7 +96,20 @@ export component Menu inherits TouchArea {
         items := VerticalLayout {
             padding: 6px;
 
-            @children
+            for index in root.count: MenuItem {
+                label: root.label(index);
+                icon: root.icon(index);
+                refused: root.refused(index);
+                current: index == root.current;
+                changed hovered => {
+                    if (self.hovered) {
+                        root.current = index;
+                    }
+                }
+                clicked => {
+                    root.choose(index);
+                }
+            }
         }
     }
 }

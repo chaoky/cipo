@@ -1,12 +1,13 @@
 import { Theme } from "theme.slint";
 import { Teia } from "types.slint";
-import { IconButton, KindIcon, Press } from "parts.slint";
+import { IconButton, KindIcon, NameField, Press } from "parts.slint";
 import { Meter } from "meter.slint";
 
 // One row, or two where there's no room for that: the controls, and below them the title.
 export component Bar inherits Rectangle {
     in property <bool> narrow;
     callback show-problems();
+    private property <bool> naming: Teia.naming && (Teia.naming-row == "" || !Teia.sidebar);
 
     height: root.narrow ? 100px : 56px;
     min-width: 0;
@@ -25,17 +26,44 @@ export component Bar inherits Rectangle {
             color: Teia.status-color(Teia.selected.status, Teia.selected.kind);
         }
 
-        title := Text {
-            text: Teia.has-selection ? Teia.selected.title : "";
+        if Teia.has-selection || root.naming: title := Press {
+            label: Teia.selected.title;
+            more: "Double-click or press F2 to rename";
             horizontal-stretch: 1;
             min-width: 0;
-            vertical-alignment: center;
-            overflow: elide;
-            font-size: 17px;
-            font-weight: 700;
-            color: Theme.text;
-            accessible-role: text;
-            accessible-label: self.text;
+            border-radius: 8px;
+            double-clicked => {
+                self.activated();
+            }
+            activated => {
+                Teia.rename(Teia.selected.id, "");
+            }
+
+            if root.naming: NameField {
+                width: 100%;
+                height: 100%;
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+                left => {
+                    title.take-keyboard();
+                }
+            }
+
+            if !root.naming: Text {
+                width: 100%;
+                height: 100%;
+                text: Teia.selected.title;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+        }
+
+        if !Teia.has-selection && !root.naming: Rectangle {
+            horizontal-stretch: 1;
         }
 
         if Teia.problem != "": Press {

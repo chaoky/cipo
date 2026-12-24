@@ -33,6 +33,8 @@ const COLUMNS: usize = 4;
 pub struct Row<'a> {
     pub node: &'a Node,
     pub depth: usize,
+    /// The IDs from the root to it. A node can have several rows.
+    pub key: String,
 }
 
 /// A node has a row under each node that leads to it. A loop stops where it meets itself.
@@ -41,6 +43,16 @@ pub fn rows<'a>(graph: &Graph<'a>, collapsed: &Collapsed) -> Vec<Row<'a>> {
     roots
         .flat_map(|root| rows_from(graph, collapsed, &[*root]))
         .collect()
+}
+
+/// Those without an edge of the kind, which are listed below the tree.
+pub fn loose_rows<'a>(graph: &Graph<'a>) -> Vec<Row<'a>> {
+    let row = |node: &&'a Node| Row {
+        node,
+        depth: 0,
+        key: node.id.clone(),
+    };
+    graph.loose.iter().map(row).collect()
 }
 
 /// `way` is the nodes from a root to this one.
@@ -52,7 +64,9 @@ fn rows_from<'a>(graph: &Graph<'a>, collapsed: &Collapsed, way: &[&'a Node]) -> 
         .iter()
         .filter(|target| !way.iter().any(|passed| passed.id == target.id))
         .flat_map(|target| rows_from(graph, collapsed, &[way, &[*target]].concat()));
-    iter::once(Row { node, depth }).chain(below).collect()
+    let ids: Vec<_> = way.iter().map(|node| &node.id[..]).collect();
+    let key = ids.join("/");
+    iter::once(Row { node, depth, key }).chain(below).collect()
 }
 
 /// A node on the map, at its top left corner.

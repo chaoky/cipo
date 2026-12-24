@@ -42,6 +42,10 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 14. **Changing an agent's folder may break resuming its conversation.** Done: allowed. Checked with Claude Code 2.1.355:
     `--resume` works from any folder.
 
+14a. **Long notes were slow to type in.** Done: notes over 8,000 bytes are edited in one colour, which halves the time per key
+    (20 kB: 57 to 27 ms, measured with software drawing). At 100 kB it's still slow, about 110 ms.
+14b. **Retry a save that failed?** Done: yes, every 10 seconds, for texts. An unsaved name keeps its field open instead.
+
 ### Edges
 15. **A shortcut for the edges table?** `idea.md` has none. Done: Ctrl+Shift+E, so it can be reached from a terminal.
 16. **Colours in `teia.toml`: names or hex?** Done: seven names, because hex would allow unreadable colours.
@@ -60,4 +64,46 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 23. **Which model writes summaries?** Done: the conversation's own. A long conversation is read at full price.
 24. **Hold back a summary when the working limit is reached?** Done: no, it only counts in the pill.
 
+### Search, saved output and archive
+25. **Ctrl+K while in a terminal** opens search, as `idea.md` says. **You may notice**: it takes "delete to end of line"
+    away from the shell and Claude Code.
+26. **Should searching `acao` find `ação`?** Done: not yet. It's a small change if you want it.
+27. **Save a sleeping agent's terminal output?** Done: no, as `idea.md` says; its conversation is kept anyway.
+28. **May Claude read a terminal's output?** Done: yes, through `read_node`, only when asked for and at most 500 lines.
+29. **Save the output of busy terminals that aren't on screen?** Done: every 5 minutes, and when a command ends.
+30. **Archiving a branch also takes nodes inside it that others lead to.** Done: yes, as `idea.md` says. The menu shows how
+    many, and Undo brings them back.
+31. **Undo for Restore?** Done: no, archive it again instead.
+32. **Which edges does Claude's `archive_node` follow?** Done: `branches` unless it names another kind. The answer lists
+    everything archived.
+33. **A node whose file just broke** stays visible, greyed out. Otherwise Focus would close in the middle of a hand edit.
+34. **Undoing an archive brings the still running shell back** only in the window, for terminals, within 60 seconds.
+
+### Pins, dragging, forks, tools and polish
+35. **Claude's messages: teia's inbox, Claude Code's `SendMessage`, or both?** Done: both. `SendMessage` needs a running agent
+    and starts a paid turn; the inbox reaches sleeping agents and starts nothing. teia's tool is called
+    `leave_message` instead of `idea.md`'s `send_message`, so Claude doesn't mix them up.
+36. **May Claude's `send_input` type into agents?** Done: no, stricter than `idea.md`. One agent could otherwise approve
+    another's permission prompt. Also refused at password prompts and while you're typing there.
+37. **`send_input` gets around your `Bash(…)` permission rules**, because it types into a shell. Can't be prevented: Claude
+    Code's own permission check for the tool applies, and its description says so. To reverse: remove the tool.
+38. **Alt+Left when the source is already at the top?** Done: refused, saying how to remove the edge instead.
+39. **Moving a node into something inside it?** Done: refused. With Ctrl it's allowed, which adds an edge.
+40. **A `move_edge` tool for Claude?** Done: no, add and remove are enough.
+41. **What is a fork called?** Done: `<title> fork`.
+42. **New shortcuts no design names:** Ctrl+Shift+O lists links, Ctrl+Shift+F searches the terminal.
+43. **A terminal link whose text names a different site?** Done: teia asks first. Only http and https links open.
+44. **A folder without a map, inside a project that has one?** Done: offers the one above, doesn't open it by itself.
+45. **Two agents with the same title:** Claude Code renames the newer one, so messages could reach the wrong agent. This
+    happens today. Done: teia gives each session a unique name, such as `New agent (7f3a)`.
+
+## Slips
+
+- The scout for steps 9 to 11 started a helper agent, which its instructions forbade. It stopped the helper and used nothing
+  from it, but that may have used some of your Claude quota. It isn't in the paid prompt count above.
+
 ## Blocked or unverified
+
+- Comments in edges written by hand as `[[edges]]` tables may be lost when edges change. Seen in the code, not tested.
+- If the row with the keyboard disappears, shortcuts may stop until the next click.
+- Dead keys and input methods haven't been tried with a real keyboard. Please type `ã`, `ç` and `é` in a note.

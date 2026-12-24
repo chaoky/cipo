@@ -78,7 +78,13 @@ fn an_agent_can_look_around_and_leave_a_note() {
         .collect();
     assert_eq!(
         names,
-        ["create_node", "delete_node", "read_node", "search_nodes"]
+        [
+            "create_node",
+            "delete_node",
+            "edit_node",
+            "read_node",
+            "search_nodes"
+        ]
     );
 
     let mut call = |id: u64, name: &str, arguments: Value| {

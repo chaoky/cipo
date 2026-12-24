@@ -1,13 +1,16 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Model, Unopened},
+    model::{Closing, Model, Unopened},
     programs::News,
+    text,
+    typing::{Leave, Naming, Save, TextProblem},
 };
 use teia_core::{
-    Collapsed, Command, Done, Effect as Outside, Graph, Kind, Loaded, NewNode, Project, Refusal,
-    Source, Terminal, Verb,
+    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, NewNode, Node, Project,
+    Refusal, Source, Terminal, Verb, layout,
 };
+use std::fmt;
 
 pub enum Message {
     Select(String),
@@ -28,16 +31,54 @@ pub enum Message {
     GoTo(String),
     /// Shows another kind of edge in the tree and on the map.
     Follow(String),
+    /// Edits a node's name in the row with this key, or in the bar.
+    Rename {
+        node: String,
+        row: Option<String>,
+    },
+    NameTyped(String),
+    /// With Enter.
+    NameDone,
+    NameCancelled,
+    /// The keyboard went from the name to the text.
+    NameLeft,
+    /// Edits the text of the selected note, from a place in it or its end.
+    EditText(Option<Place>),
+    TextTyped(String),
+    TextDone,
+    /// The user turns to something else, so what they typed is saved.
+    StopTyping,
+    /// Some time has passed since the user typed.
+    Save,
+    /// Saves the text that was typed in the note with this ID, whatever happened to its file.
+    KeepMine(String),
+    /// Gives it up.
+    UseTheirs(String),
+    /// Ticks the task on this line of the selected note, or unticks it.
+    Tick(usize),
+    /// The user closes the window.
+    Closing,
     /// The project's files were read again.
     Loaded(Result<Loaded, String>),
     /// What became of a command.
     Applied(Result<Done, Failed>),
+    /// What became of something that was typed.
+    Saved(Save, Result<Done, Failed>),
     News(News),
     /// What Rex sends for a node's terminal can't be shown.
     Unreadable {
         node: String,
         reason: String,
     },
+}
+
+/// Where the user clicked in a text.
+pub struct Place {
+    /// The lines of the block they clicked.
+    pub line: usize,
+    pub lines: usize,
+    /// How far down in the block, from 0 to 1.
+    pub share: f32,
 }
 
 pub enum Failed {
@@ -51,6 +92,12 @@ pub enum Failed {
 #[derive(Debug)]
 pub enum Effect {
     Apply(Command),
+    /// Save what was typed. The answer is `Message::Saved`.
+    Save(Save),
+    /// Save the texts in a moment, unless that's planned already.
+    SaveSoon,
+    /// Try again later, unless something is saved sooner.
+    SaveLater,
     /// End the program of a node that was deleted.
     Close(Terminal),
     /// Bring the selected node into view.
@@ -58,9 +105,10 @@ pub enum Effect {
 }
 
 pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
-    if message.is_from_user() {
+    if message.is_next_step() {
         model.problems.refused = None;
         model.problems.broken = None;
+        model.closing = Closing::No;
     }
     match message {
         Message::Select(id) => return select(model, &id),
@@ -68,10 +116,14 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Open(id) => {
             let effects = select(model, &id);
             model.focus = model.selected.is_some();
+            open_empty(model);
             return effects;
         }
         Message::Toggle(id) => toggle(&mut model.collapsed, id),
-        Message::SwitchView => model.focus = !model.focus && model.selected.is_some(),
+        Message::SwitchView => {
+            model.focus = !model.focus && model.selected.is_some();
+            open_empty(model);
+        }
         Message::NextNeeding => {
             if let Some(id) = next_needing(model) {
                 return select(model, &id);
@@ -93,11 +145,38 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
             model.followed = kind;
             show_selected(model);
         }
+        Message::Rename { node, row } => return rename(model, &node, row),
+        Message::NameTyped(name) => {
+            if let Some(naming) = &mut model.typing.naming {
+                naming.text = name;
+            }
+        }
+        Message::NameDone => return leave_name(model, Leave::Enter),
+        Message::NameCancelled => model.typing.naming = None,
+        Message::NameLeft => return leave_name(model, Leave::Elsewhere),
+        Message::EditText(place) => edit_text(model, place),
+        Message::TextTyped(text) => {
+            let unsaved = model.typing.type_text(text);
+            return unsaved.then_some(Effect::SaveSoon).into_iter().collect();
+        }
+        Message::TextDone | Message::StopTyping => return stop_typing(model),
+        Message::Save => return save(model, None),
+        Message::KeepMine(node) => {
+            let new = model.typing.keep_mine(&model.project, &node);
+            return new.map_or_else(|| save(model, None), |new| vec![Effect::Save(new)]);
+        }
+        Message::UseTheirs(node) => {
+            model.typing.use_theirs(&model.project, &node);
+            close_missing(model);
+        }
+        Message::Tick(line) => return tick(model, line),
+        Message::Closing => return close(model),
         Message::Loaded(Ok(loaded)) => {
             // Left by a program that deleted a node and was stopped before it could close them.
             let left = loaded.local.to_close(&loaded.project);
             use_project(model, loaded.project);
-            return left.into_iter().map(Effect::Close).collect();
+            let again = model.typing.is_waiting().then_some(Effect::SaveSoon);
+            return left.into_iter().map(Effect::Close).chain(again).collect();
         }
         Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
         Message::Applied(Ok(done)) => return applied(model, done),
@@ -105,6 +184,7 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
             model.problems.refused = Some(refusal.to_string());
         }
         Message::Applied(Err(Failed::Broken(reason))) => model.problems.broken = Some(reason),
+        Message::Saved(save, result) => return saved(model, save, result),
         Message::News(news) => take_in(model, news),
         Message::Unreadable { node, reason } => unopened(model, node, "can't be shown", &reason),
     }
@@ -112,12 +192,48 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
 }
 
 impl Message {
-    /// The others happen by themselves.
-    fn is_from_user(&self) -> bool {
-        !matches!(
+    /// The user goes on to something else, so `StopTyping` comes first. It's a message of its own,
+    /// because saving can fail, and what's next depends on that.
+    pub fn ends_typing(&self) -> bool {
+        match self {
+            Self::Select(_)
+            | Self::Deselect
+            | Self::Open(_)
+            | Self::Toggle(_)
+            | Self::SwitchView
+            | Self::NextNeeding
+            | Self::Create { .. }
+            | Self::GoTo(_)
+            | Self::Follow(_)
+            | Self::Rename { .. }
+            | Self::EditText(_)
+            | Self::Tick(_)
+            | Self::Closing => true,
+            Self::NameTyped(_)
+            | Self::NameDone
+            | Self::NameCancelled
+            | Self::NameLeft
+            | Self::TextTyped(_)
+            | Self::TextDone
+            | Self::StopTyping
+            | Self::Save
+            | Self::KeepMine(_)
+            | Self::UseTheirs(_)
+            | Self::Loaded(_)
+            | Self::Applied(_)
+            | Self::Saved(..)
+            | Self::News(_)
+            | Self::Unreadable { .. } => false,
+        }
+    }
+
+    /// The user has read what went wrong with the last thing they did.
+    fn is_next_step(&self) -> bool {
+        let answers = matches!(
             self,
-            Self::Loaded(_) | Self::Applied(_) | Self::News(_) | Self::Unreadable { .. }
-        )
+            Self::NameTyped(_) | Self::TextTyped(_) | Self::KeepMine(_) | Self::UseTheirs(_)
+        );
+        answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
 }
 
@@ -130,8 +246,186 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
         .collect();
     if done.verb == Verb::Create {
         effects.extend(select(model, &done.node));
+        let row = first_row(model, &done.node);
+        start_naming(model, &done.node, row, true);
     }
     effects
+}
+
+/// A node can have several rows, and only one gets the field.
+fn first_row(model: &Model, id: &str) -> Option<String> {
+    let graph = model.graph();
+    let rows = layout::rows(&graph, &model.collapsed).into_iter();
+    let mut rows = rows.chain(layout::loose_rows(&graph));
+    let row = rows.find(|row| row.node.id == id);
+    row.map(|row| row.key)
+}
+
+fn rename(model: &mut Model, node: &str, row: Option<String>) -> Vec<Effect> {
+    // The bar shows the selected node.
+    let effects = match row {
+        Some(_) => vec![],
+        None => select(model, node),
+    };
+    start_naming(model, node, row, false);
+    effects
+}
+
+/// A name that couldn't be saved keeps its field, or it would be lost.
+fn start_naming(model: &mut Model, node: &str, row: Option<String>, new: bool) {
+    let node = model.project.get(node);
+    if let (Some(node), None) = (node, &model.typing.naming) {
+        model.typing.naming = Some(Naming::new(node, row, new));
+    }
+}
+
+fn leave_name(model: &mut Model, leave: Leave) -> Vec<Effect> {
+    let name = model.typing.finish_name(&model.project, leave);
+    save(model, name)
+}
+
+fn stop_typing(model: &mut Model) -> Vec<Effect> {
+    model.typing.editing = None;
+    model.typing.tidy();
+    close_missing(model);
+    leave_name(model, Leave::Elsewhere)
+}
+
+/// Saves every text that can be, and this name.
+fn save(model: &mut Model, name: Option<String>) -> Vec<Effect> {
+    let edits = model.typing.edits(&model.project, name);
+    let edits = edits.into_iter().map(Save::Edit);
+    edits.map(Effect::Save).collect()
+}
+
+fn edit_text(model: &mut Model, place: Option<Place>) {
+    let line = place.map(|place| text::clicked_line(&place));
+    if let Some(node) = model.project.get(model.selected.as_deref().unwrap_or_default())
+        && node.kind == Kind::Note
+    {
+        model.typing.edit(node, line);
+    }
+}
+
+/// There's nothing to see in an empty note, so it opens for writing.
+fn open_empty(model: &mut Model) {
+    let empty = |node: &Node| node.body.is_empty() && !model.typing.drafts.contains_key(&node.id);
+    if model.focus && model.selected().is_some_and(empty) {
+        edit_text(model, None);
+    }
+}
+
+fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
+    let Some(id) = &model.selected else {
+        return vec![];
+    };
+    if let Some(draft) = model.typing.drafts.get_mut(id) {
+        if let Some(text) = text::ticked(&draft.text, line) {
+            draft.text = text;
+        }
+        return save(model, None);
+    }
+    let node = model.selected().filter(|node| node.kind == Kind::Note);
+    let edit = node.and_then(|node| {
+        Some(Effect::Apply(Command::Edit(Edit {
+            node: node.id.clone(),
+            seen: node.version(),
+            title: None,
+            text: Some(text::ticked(&node.body, line)?),
+            dir: None,
+        })))
+    });
+    edit.into_iter().collect()
+}
+
+/// Stays open once if something typed isn't saved, and shows it.
+fn close(model: &mut Model) -> Vec<Effect> {
+    let text = model.typing.unsaved();
+    let text = text.map(|(id, draft)| (id.to_owned(), draft.title.clone()));
+    let name = model.typing.naming.as_ref().map(|name| &name.was);
+    let Some(title) = text.as_ref().map(|(_, title)| title).or(name) else {
+        model.closing = Closing::Yes;
+        return vec![];
+    };
+    if model.closing == Closing::Warned {
+        model.closing = Closing::Yes;
+        return vec![];
+    }
+    model.closing = Closing::Warned;
+    model.problems.refused = Some(format!(
+        "\"{title}\" isn't saved. Close the window again to lose what you typed."
+    ));
+    let there = text.filter(|(id, _)| model.project.get(id).is_some());
+    let Some((id, _)) = there else {
+        return vec![];
+    };
+    let effects = select(model, &id);
+    model.focus = true;
+    effects
+}
+
+fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Effect> {
+    match (save, result) {
+        (Save::Edit(edit), Ok(done)) => {
+            model.typing.saved(&edit);
+            use_saved(model, done);
+            vec![]
+        }
+        (Save::New { lost, .. }, Ok(done)) => {
+            model.typing.drafts.remove(&lost);
+            let was_open = model.typing.editing.take_if(|open| open.node == lost);
+            let id = done.node.clone();
+            use_saved(model, done);
+            if model.typing.editing.is_some() {
+                // The user is writing in another note.
+                return vec![];
+            }
+            let effects = select(model, &id);
+            if was_open.is_some() {
+                model.focus = true;
+                edit_text(model, None);
+            }
+            effects
+        }
+        // The newer files are here by now, so what still fits is sent once more.
+        (Save::Edit(edit), Err(Failed::Refused(Refusal::Changed { .. })))
+            if is_newer(model, &edit) =>
+        {
+            match edit.title {
+                Some(_) => leave_name(model, Leave::Elsewhere),
+                None => self::save(model, None),
+            }
+        }
+        (save, Err(failed)) => {
+            let problem = TextProblem {
+                reason: failed.to_string(),
+                can_pass: !matches!(failed, Failed::Refused(Refusal::Wrong(_))),
+            };
+            model.typing.not_saved(&save, problem);
+            let later = model.typing.is_waiting().then_some(Effect::SaveLater);
+            later.into_iter().collect()
+        }
+    }
+}
+
+fn use_saved(model: &mut Model, done: Done) {
+    use_project(model, done.loaded.project);
+    model.problems.refused = done.warning;
+}
+
+/// Whether the node isn't as it was for this edit.
+fn is_newer(model: &Model, edit: &Edit) -> bool {
+    let node = model.project.get(&edit.node);
+    node.is_none_or(|node| !node.version().same_content(edit.seen))
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(f),
+            Self::Broken(reason) => f.write_str(reason),
+        }
+    }
 }
 
 /// Selects a node, or nothing when there is none with this ID.
@@ -142,6 +436,7 @@ fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     };
     model.selected = Some(node.id.clone());
     show_selected(model);
+    open_empty(model);
     vec![Effect::Reveal]
 }
 
@@ -204,7 +499,15 @@ fn use_project(model: &mut Model, mut project: Project) {
     }
     problems.unopened.retain(|u| project.get(&u.node).is_some());
     model.project = project;
-    if model.selected().is_none() {
+    if let Some(title) = model.typing.follow(&model.project) {
+        problems.refused = Some(format!("\"{title}\" was deleted."));
+    }
+    close_missing(model);
+}
+
+/// The text of a deleted note stays open while the user still has to choose what becomes of it.
+fn close_missing(model: &mut Model) {
+    if model.selected().is_none() && !model.typing.is_orphan() {
         deselect(model);
     }
 }
@@ -359,18 +662,18 @@ pub mod tests {
         fail(&mut model, "card", "no shell");
         fail(&mut model, "dev", "no room");
         ask(&mut model, &["mail", "card"]);
-        let [dev, card] = model.problems.all()[..] else {
+        let [dev, card] = model.problems.all(&[])[..] else {
             panic!("one for each node");
         };
         assert!(dev.ends_with("didn't start: no room"), "{dev}");
         assert!(card.ends_with("didn't start: no shell"), "{card}");
 
         update(&mut model, Message::News(News::Opened("dev".into())));
-        assert_eq!(model.problems.all().len(), 1);
+        assert_eq!(model.problems.all(&[]).len(), 1);
         let mut project = model.project.clone();
         project.nodes.retain(|n| n.id != "card");
         update(&mut model, Message::Loaded(Ok(loaded(project))));
-        assert!(model.problems.all().is_empty());
+        assert!(model.problems.all(&[]).is_empty());
     }
 
     #[test]
@@ -381,16 +684,16 @@ pub mod tests {
         update(&mut model, fail());
         update(&mut model, Message::Loaded(Ok(loaded(project.clone()))));
         ask(&mut model, &["dev"]);
-        assert_eq!(model.problems.all(), ["the disk is full"]);
+        assert_eq!(model.problems.all(&[]), ["the disk is full"]);
         create(&mut model);
         update(&mut model, done(Verb::Create, "dev", project.clone()));
-        assert!(model.problems.all().is_empty());
+        assert!(model.problems.all(&[]).is_empty());
 
         // The files were the reason, so mending them is enough.
         update(&mut model, Message::Loaded(Err("pay.md".into())));
         update(&mut model, fail());
         update(&mut model, Message::Loaded(Ok(loaded(project))));
-        assert!(model.problems.all().is_empty());
+        assert!(model.problems.all(&[]).is_empty());
     }
 
     fn create(model: &mut Model) {
@@ -412,16 +715,16 @@ pub mod tests {
         let project = model.project.clone();
         update(&mut model, Message::Loaded(Ok(loaded(project))));
         let both = ["There is no node \"x\".", "Rex isn't running"];
-        assert_eq!(model.problems.all(), both);
+        assert_eq!(model.problems.all(&[]), both);
         update(&mut model, Message::Select("dev".into()));
-        assert_eq!(model.problems.all(), ["Rex isn't running"]);
+        assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
 
         refuse(&mut model);
         create(&mut model);
-        assert_eq!(model.problems.all(), ["Rex isn't running"]);
+        assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
         update(&mut model, Message::News(News::StillOpen("no".into())));
         let still_open = "Deleted, but its terminal is still open: no";
-        assert_eq!(model.problems.all()[0], still_open);
+        assert_eq!(model.problems.all(&[])[0], still_open);
     }
 
     #[test]
@@ -442,7 +745,7 @@ pub mod tests {
         let effects = update(&mut model, Message::Applied(Ok(deleted)));
         assert!(matches!(&effects[..], [Effect::Close(t)] if *t == terminal));
         assert!(model.selected.is_none() && !model.focus);
-        assert_eq!(model.problems.all(), ["no log"]);
+        assert_eq!(model.problems.all(&[]), ["no log"]);
     }
 
     #[test]
@@ -470,10 +773,114 @@ pub mod tests {
         update(&mut model, Message::News(News::StillOpen("no".into())));
         let project = model.project.clone();
         update(&mut model, Message::Loaded(Ok(loaded(project))));
-        let [problem] = model.problems.all()[..] else {
+        let [problem] = model.problems.all(&[])[..] else {
             panic!("the terminal is still open");
         };
         assert!(problem.starts_with("Deleted, but"));
+    }
+
+    /// The project with this node's title or text changed, as if by somebody else.
+    fn changed(model: &Model, id: &str, change: impl Fn(&mut Node)) -> Project {
+        let mut project = model.project.clone();
+        change(project.nodes.iter_mut().find(|node| node.id == id).unwrap());
+        project
+    }
+
+    fn write(model: &mut Model, id: &str, text: &str) {
+        update(model, Message::Open(id.into()));
+        update(model, Message::EditText(None));
+        update(model, Message::TextTyped(text.into()));
+    }
+
+    fn name(model: &mut Model, id: &str, name: &str) {
+        let (node, row) = (id.into(), None);
+        update(model, Message::Rename { node, row });
+        update(model, Message::NameTyped(name.into()));
+    }
+
+    /// What's saved of each node: its ID, title and text.
+    fn saves(effects: &[Effect]) -> Vec<(&str, Option<&str>, Option<&str>)> {
+        let edits = effects.iter().filter_map(|effect| match effect {
+            Effect::Save(Save::Edit(edit)) => Some(edit),
+            _ => None,
+        });
+        edits
+            .map(|edit| (&edit.node[..], edit.title.as_deref(), edit.text.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn claude_can_rename_a_note_while_the_user_types_in_it() {
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        let project = changed(&model, "paynote", |node| node.title = "Paying".into());
+        let version = project.get("paynote").unwrap().version();
+        update(&mut model, Message::Loaded(Ok(loaded(project))));
+        let effects = update(&mut model, Message::Save);
+        assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
+        let [Effect::Save(Save::Edit(edit))] = &effects[..] else {
+            panic!("{effects:?}");
+        };
+        assert!(edit.seen.same_content(version));
+        assert!(model.typing.conflict(None).is_none());
+    }
+
+    #[test]
+    fn a_changed_text_waits_for_the_users_choice() {
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        let project = changed(&model, "paynote", |node| node.body = "Theirs".into());
+        update(&mut model, Message::Loaded(Ok(loaded(project))));
+        assert!(update(&mut model, Message::Save).is_empty());
+        assert_eq!(model.typing.conflict(None).unwrap().1.text, "Mine");
+        let effects = update(&mut model, Message::KeepMine("paynote".into()));
+        assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
+    }
+
+    #[test]
+    fn an_empty_or_unchanged_name_saves_nothing() {
+        let mut model = sample();
+        let title = model.project.get("card").unwrap().title.clone();
+        for text in ["", "  ", &title] {
+            name(&mut model, "card", text);
+            assert!(update(&mut model, Message::NameDone).is_empty());
+            assert!(model.typing.naming.is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_somebody_else_changed_needs_a_second_enter() {
+        let mut model = sample();
+        name(&mut model, "card", "Mine");
+        let project = changed(&model, "card", |node| node.title = "Theirs".into());
+        update(&mut model, Message::Loaded(Ok(loaded(project))));
+        assert!(update(&mut model, Message::NameDone).is_empty());
+        assert!(update(&mut model, Message::StopTyping).is_empty());
+        let effects = update(&mut model, Message::NameDone);
+        assert_eq!(saves(&effects), [("card", Some("Mine"), None)]);
+    }
+
+    #[test]
+    fn the_name_and_the_text_of_a_node_are_one_edit() {
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        name(&mut model, "paynote", "Paying");
+        let effects = update(&mut model, Message::StopTyping);
+        assert_eq!(saves(&effects), [("paynote", Some("Paying"), Some("Mine"))]);
+    }
+
+    #[test]
+    fn the_window_closes_at_once_unless_something_is_unsaved() {
+        let mut model = sample();
+        update(&mut model, Message::Closing);
+        assert!(model.closing == Closing::Yes);
+
+        let mut model = sample();
+        write(&mut model, "paynote", "Mine");
+        update(&mut model, Message::Closing);
+        assert!(model.closing == Closing::Warned);
+        update(&mut model, Message::Closing);
+        assert!(model.closing == Closing::Yes);
     }
 
     #[test]
@@ -501,7 +908,7 @@ pub mod tests {
         let away = News::Offline("Rex isn't running".into());
         update(&mut model, Message::News(away));
         assert!(update(&mut model, Message::NextNeeding).is_empty());
-        assert_eq!(model.problems.all(), ["Rex isn't running"]);
+        assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
         update(&mut model, Message::News(News::Online));
         assert!(!update(&mut model, Message::NextNeeding).is_empty());
     }
