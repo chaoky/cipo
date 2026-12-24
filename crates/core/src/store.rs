@@ -5,9 +5,9 @@
 //! next finishes one that was interrupted, so teia never sees half of it.
 
 use crate::{
-    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Running, Settings,
-    Terminal, Verb,
-    command::{Change, Write, apply},
+    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal, Verb,
+    clock,
+    command::{Change, NO_TALKS, Write, apply},
     entry::{Entry, FileChange, Place, State},
     files::{self, local_folder, read_bytes, sync_folder, teia_folder},
     kinds::settled,
@@ -19,7 +19,11 @@ use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+};
+
+mod summary;
+pub use summary::{
+    SummaryJob, Try, begin_summary, drop_kept, end_summary, keep_summary, kept_summary,
 };
 
 const PENDING: &str = "pending.json";
@@ -107,7 +111,7 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
     }
     let after = with_changes(&before, &files)?;
     let entry = Entry {
-        at: now(),
+        at: clock::seconds(),
         by: actor.clone(),
         did: Verb::Undo,
         files,
@@ -143,12 +147,22 @@ fn settle_locked(folder: &Path, project: &Project) -> Result<Local> {
     Local::update_locked(folder, |local| local.closing = closing)
 }
 
+/// A program that was just started for a node.
+#[derive(Clone, Debug)]
+pub struct Started {
+    pub terminal: Terminal,
+    /// The conversation it goes on with, if it's an agent.
+    pub claude_session: Option<String>,
+    /// That conversation starts now.
+    pub is_new: bool,
+}
+
 /// Notes a program that was just started for a node. `false` if the node was deleted meanwhile: then its
 /// terminal is to be closed, as if the deletion had come after this.
 pub fn note_started(
     folder: &Path,
     id: &str,
-    running: Running,
+    started: Started,
     prepare: impl FnOnce(&mut Local),
 ) -> Result<bool> {
     let _lock = lock(folder)?;
@@ -157,9 +171,13 @@ pub fn note_started(
     Local::update_locked(folder, |local| {
         prepare(local);
         if !is_there {
-            local.closing.extend(running.terminal.clone());
+            local.closing.push(started.terminal.clone());
         }
-        local.nodes.insert(id.into(), running);
+        let running = local.nodes.entry(id.into()).or_default();
+        running.terminal = Some(started.terminal);
+        if let Some(session) = started.claude_session {
+            running.follow(session, started.is_new);
+        }
     })?;
     Ok(is_there)
 }
@@ -227,6 +245,8 @@ fn plan(
         project: &before,
         local: &local,
         programs,
+        talks: &NO_TALKS,
+        has_rex: true,
     };
     let change = match apply(&now, command, actor) {
         Ok(change) => change,
@@ -258,7 +278,11 @@ impl Plan {
             "the terminal of a deleted node can't be noted in running.toml"
         );
         write_down(folder, entry)?;
-        let ending = finish(folder, entry, OnEdit::TakeBack).context(
+        let on_edit = match entry.did {
+            Verb::Sleep => OnEdit::LeaveAlone,
+            _ => OnEdit::TakeBack,
+        };
+        let ending = finish(folder, entry, on_edit).context(
             "The change isn't finished. teia tries again the next time it reads the project",
         )?;
         let warning = match ending {
@@ -315,6 +339,13 @@ fn lock(folder: &Path) -> Result<File> {
 /// it, all of it is taken back. The same goes for a kind of edge with a new name, which would otherwise fall
 /// in two, unless the edit was made on top of that.
 fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
+    match entry.did {
+        // It closes something, and the mark on the summary only goes with it.
+        Verb::Sleep => return Ok(OnEdit::LeaveAlone),
+        // It's noted as written only if it's saved.
+        Verb::Summarise => return Ok(OnEdit::TakeBack),
+        _ => {}
+    }
     if entry.is_in_place() {
         return Ok(if all_have_their_edges(folder, entry)? {
             OnEdit::LeaveAlone
@@ -410,6 +441,10 @@ enum Step<'a> {
     Log(&'a Entry),
     /// Notes the terminals to close, so that none is forgotten.
     Close(&'a [Terminal]),
+    /// The same for a node that stays, so it loses them now.
+    PutToSleep(&'a Entry),
+    /// Notes what the new summary covers.
+    Summarised(&'a Entry),
     /// Keeps the terminals of nodes that are back, if they aren't closed yet.
     Settle,
     /// Takes away the note that the change is still to be made.
@@ -419,15 +454,17 @@ enum Step<'a> {
 fn steps(entry: &Entry) -> impl Iterator<Item = Step<'_>> {
     // Without files, only the terminals were left to note.
     let log = (!entry.files.is_empty()).then_some(Step::Log(entry));
-    let terminals = match entry.did {
+    let local = match entry.did {
         Verb::Undo => Step::Settle,
+        Verb::Sleep => Step::PutToSleep(entry),
+        Verb::Summarise => Step::Summarised(entry),
         _ => Step::Close(&entry.close),
     };
     let files = entry.files.iter().map(Step::File);
     files
         .chain([Step::Sync])
         .chain(log)
-        .chain([terminals, Step::Forget])
+        .chain([local, Step::Forget])
 }
 
 fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
@@ -497,9 +534,20 @@ impl Step<'_> {
         match self {
             Self::File(file) => return file.make(folder),
             Self::Sync => sync(folder)?,
-            Self::Log(entry) => log::append(folder, &serde_json::to_string(entry)?, log::FULL)?,
+            Self::Log(entry) => {
+                log::append(folder, &serde_json::to_string(entry)?, log::FULL)?;
+                // A change that's missing before it is still missing.
+                if !entry.did.is_status() {
+                    log::catch_up(folder)?;
+                }
+            }
             Self::Close([]) => {}
             Self::Close(terminals) => note_terminals(folder, terminals)?,
+            Self::PutToSleep(entry) => {
+                let sleep = |local: &mut Local| local.put_to_sleep(&entry.node, &entry.close);
+                Local::update_locked(folder, sleep).map(drop)?;
+            }
+            Self::Summarised(entry) => summary::note(folder, entry)?,
             Self::Settle => settle_locked(folder, &Project::read(folder)?).map(drop)?,
             Self::Forget => files::remove(&pending_file(folder))?,
         }
@@ -535,7 +583,7 @@ fn entry(
 ) -> Entry {
     let node = after.get(&change.node).or(before.get(&change.node));
     Entry {
-        at: now(),
+        at: clock::seconds(),
         by: actor.clone(),
         did: change.verb,
         node: change.node.clone(),
@@ -550,13 +598,8 @@ fn entry(
             .iter()
             .map(|Effect::Close(terminal)| terminal.clone())
             .collect(),
+        summarised: change.summarised,
     }
-}
-
-/// In seconds since 1970.
-fn now() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.unwrap_or_default().as_secs()
 }
 
 /// `texts` is what the change was decided on. A file that's different by now counts as edited.
@@ -648,6 +691,8 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
 
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod sleep_tests;
 
 #[cfg(test)]
 mod tests {
@@ -742,7 +787,7 @@ mod tests {
         let folder = folder.path();
         give_terminal(folder, "b");
         let before = everything(folder);
-        let working = Programs::from([(terminal("b"), Program::Working)]);
+        let working = Programs::from([(terminal("b"), Program::Working(String::new()))]);
         for (command, actor, programs) in [
             (delete("b"), Actor::User, &working),
             (delete("b"), Actor::User, &Programs::new()),
@@ -1040,11 +1085,12 @@ mod tests {
         let folder = sample(&[("a", ""), ("b", "")]);
         let folder = folder.path();
         let start = |id: &str| {
-            let running = Running {
-                terminal: Some(terminal(id)),
-                ..Default::default()
+            let started = Started {
+                terminal: terminal(id),
+                claude_session: Some("talk".into()),
+                is_new: true,
             };
-            note_started(folder, id, running, |local| local.rex = "one".into()).unwrap()
+            note_started(folder, id, started, |local| local.rex = "one".into()).unwrap()
         };
         assert!(start("a"));
         assert_eq!(load(folder).unwrap().local.closing, []);

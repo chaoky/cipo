@@ -3,10 +3,10 @@ use crate::{
     table::Table,
     typing::Typing,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use teia_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Graph, Kind, Link, Loaded, Local, Node, Now, Programs,
-    Project, Undoable, available,
+    Project, Running, Summary, Talk, Talks, Undoable, Verb, available, talk,
 };
 
 /// Everything the window depends on.
@@ -26,12 +26,17 @@ pub struct Model {
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, Seen>,
+    /// The conversations that can go on, by Claude Code's ID.
+    pub transcripts: BTreeSet<String>,
     /// The kind of edge that the tree and the map follow.
     pub followed: String,
     pub collapsed: Collapsed,
     pub selected: Option<String>,
     /// Whether the selected node is open at full size, instead of the map.
     pub focus: bool,
+    /// The node that the user has just opened, so its program may start. Only until it's seen: an agent that
+    /// goes to sleep while it's open doesn't start again by itself.
+    pub opening: Option<String>,
     pub typing: Typing,
     pub table: Table,
     /// The user has renamed this kind by going on to something else, which can still use the old name. Only
@@ -102,6 +107,8 @@ pub struct Problems {
 
 pub struct Unopened {
     pub node: String,
+    /// Its program didn't start, so there's none.
+    pub is_off: bool,
     pub problem: String,
 }
 
@@ -129,9 +136,11 @@ impl Model {
             undo,
             notice: None,
             programs: BTreeMap::new(),
+            transcripts: BTreeSet::new(),
             collapsed: Collapsed::new(),
             selected: None,
             focus: false,
+            opening: None,
             typing: Typing::default(),
             closing: Closing::No,
         }
@@ -183,15 +192,74 @@ impl Model {
             project: &self.project,
             local: &self.local,
             programs: &self.known_programs(),
+            talks: &self.talks(),
+            has_rex: self.problems.offline.is_none(),
         };
         available(&now, node, &Actor::User)
+    }
+
+    pub fn action(&self, verb: Verb, node: &str) -> Option<Action> {
+        let node = self.project.get(node)?;
+        let mut actions = self.actions(node).into_iter();
+        actions.find(|action| action.verb == verb)
+    }
+
+    fn talks(&self) -> Talks {
+        let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
+        agents
+            .map(|node| (node.id.clone(), self.talk(node)))
+            .collect()
+    }
+
+    /// Whether an agent's conversation can go on.
+    pub fn talk(&self, node: &Node) -> Talk {
+        let running = self.running(node);
+        let session = running.and_then(|running| running.claude_session.as_ref());
+        let has_transcript = session.is_some_and(|session| self.transcripts.contains(session));
+        talk(node, running, has_transcript)
+    }
+
+    pub fn running(&self, node: &Node) -> Option<&Running> {
+        self.local.nodes.get(&node.id)
+    }
+
+    /// Whether its program hasn't ended, as last told.
+    pub fn is_on(&self, node: &str) -> bool {
+        let seen = self.programs.get(node);
+        seen.is_some_and(|seen| seen.doing != Doing::Ended)
+    }
+
+    /// Whether Claude is writing the summary of a sleeping agent now.
+    pub fn is_summarised(&self, node: &Node) -> bool {
+        let running = self.running(node);
+        let is_writing = running.is_some_and(|r| r.summary == Some(Summary::Writing));
+        is_writing && !self.is_on(&node.id)
+    }
+
+    /// Whether somebody seems to be writing a summary. They can be stopped without a word.
+    pub fn is_any_summarised(&self) -> bool {
+        let mut nodes = self.local.nodes.values();
+        nodes.any(|running| running.summary == Some(Summary::Writing))
+    }
+
+    /// The sleeping agents whose summary is to be tried now. It doesn't cover their whole conversation, and
+    /// still can.
+    pub fn owed(&self) -> Vec<(String, Running)> {
+        let nodes = self.project.nodes.iter();
+        let nodes = nodes.filter(|n| !self.is_on(&n.id) && self.talk(n) == Talk::Here);
+        let owed = nodes.filter_map(|node| Some((node.id.clone(), self.running(node)?.clone())));
+        owed.filter(|(_, running)| running.may_try_again())
+            .collect()
     }
 
     /// How many agents are at work. Idle ones, and those that wait for the user, aren't.
     pub fn working(&self) -> usize {
         let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
         agents
-            .filter(|node| self.doing(node) == Some(&Doing::Working))
+            .filter(|node| {
+                let is_working = matches!(self.doing(node), Some(Doing::Working(_)));
+                is_working || self.is_summarised(node)
+            })
             .count()
     }
 
@@ -204,8 +272,17 @@ impl Model {
         match node.kind {
             Kind::Note => false,
             Kind::Terminal => true,
-            Kind::Agent => node.body.is_empty() || self.programs.contains_key(&node.id),
+            Kind::Agent => self.programs.contains_key(&node.id) || self.starts_when_open(node),
         }
+    }
+}
+
+impl Model {
+    /// An agent with a summary needs Resume, because it can be read without the agent.
+    fn starts_when_open(&self, node: &Node) -> bool {
+        self.opening.as_ref() == Some(&node.id)
+            && node.body.is_empty()
+            && matches!(self.talk(node), Talk::New | Talk::Here)
     }
 }
 

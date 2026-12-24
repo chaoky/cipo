@@ -12,8 +12,9 @@ use crate::{
 use anyhow::Result;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
+    thread,
     time::Duration,
 };
 use teia_core::{Actor, Command, Done, Local, Refusal, store};
@@ -32,6 +33,9 @@ const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
 
 /// How long the tree marks a new edge.
 const SETTLE_AFTER: Duration = Duration::from_millis(2500);
+
+/// How often to look whether a summary is still being written. Its writer can be stopped without a word.
+const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(3);
 
 /// How long a toast stays.
 const HIDE_AFTER: Duration = Duration::from_secs(8);
@@ -60,12 +64,16 @@ pub struct App {
     pane: Pane,
     /// For the thread that talks to Rex.
     ask: UnboundedSender<Ask>,
+    /// Whether the summaries that were owed when the window opened are taken care of.
+    has_caught_up: Cell<bool>,
     /// Runs while there's typed text to save.
     save: Timer,
     /// Runs while there's a toast that goes by itself.
     hide: Timer,
     /// Runs while a new edge is marked.
     settle: Timer,
+    /// Runs while a summary is being written.
+    look: Timer,
 }
 
 impl App {
@@ -85,9 +93,11 @@ impl App {
             window,
             pane,
             ask,
+            has_caught_up: Cell::new(false),
             save: Timer::default(),
             hide: Timer::default(),
             settle: Timer::default(),
+            look: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -104,17 +114,45 @@ impl App {
         if message.ends_typing() && self.model.borrow().typing.is_active() {
             self.take(Message::StopTyping);
         }
+        if message.needs_transcripts() {
+            self.look_for_transcripts();
+        }
         self.take(message);
     }
 
-    /// What Rex tells often goes with a change to `.local/`, which isn't watched.
+    fn look_for_transcripts(&self) {
+        let transcripts = claude::transcripts(&self.config.claude_folder);
+        self.take(Message::Transcripts(transcripts));
+    }
+
+    /// What Rex tells often goes with a change to `.local/`, which can be noticed later.
     fn hear(&self, news: News) {
-        if let News::Doing(_) = news
-            && let Ok(local) = Local::load(&self.config.project)
-        {
-            self.send(Message::Local(local));
+        let is_doing = matches!(news, News::Doing(_));
+        if is_doing {
+            self.reload_local();
         }
         self.send(Message::News(news));
+        if is_doing && !self.has_caught_up.replace(true) {
+            self.catch_up();
+        }
+    }
+
+    /// Has the summaries written that are still owed. Only once, because each costs something and can fail
+    /// again.
+    fn catch_up(&self) {
+        let owed = self.model.borrow().owed();
+        if owed.is_empty() {
+            return;
+        }
+        let config = self.config.clone();
+        let after_each = || {
+            post(|app| {
+                app.reload();
+                app.look_later();
+            })
+        };
+        thread::spawn(move || programs::write_owed(&config, owed, after_each));
+        self.look_later();
     }
 
     fn take(&self, message: Message) {
@@ -173,6 +211,8 @@ impl App {
                 // the next one closes it.
                 let _ = self.ask.send(Ask::Close(terminal));
             }
+            Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
+            Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
         }
     }
 
@@ -198,8 +238,17 @@ impl App {
         Timer::single_shot(RETRY, move || post(move |app| app.pane.retry(number)));
     }
 
+    /// Reads again what only this computer knows.
+    pub fn reload_local(&self) {
+        if let Ok(local) = Local::load(&self.config.project) {
+            self.look_for_transcripts();
+            self.send(Message::Local(local));
+        }
+    }
+
     /// Reads the project's files again.
     pub fn reload(&self) {
+        self.look_for_transcripts();
         let loaded = store::load(&self.config.project);
         self.send(Message::Loaded(
             loaded.map_err(|error| format!("{error:#}")),
@@ -210,6 +259,23 @@ impl App {
         let shown = view(&self.model.borrow());
         self.pane.follow(shown.focus.as_ref());
         self.window.show(shown);
+        self.look_again();
+    }
+
+    fn look_again(&self) {
+        if self.model.borrow().is_any_summarised() {
+            self.look_later();
+        }
+    }
+
+    /// A writer notes by itself that it has begun, so the window has to look for that too.
+    fn look_later(&self) {
+        if !self.look.running() {
+            self.look
+                .start(TimerMode::SingleShot, LOOK_AGAIN_AFTER, || {
+                    with_current(Self::reload);
+                });
+        }
     }
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {

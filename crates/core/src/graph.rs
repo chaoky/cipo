@@ -183,6 +183,7 @@ pub mod tests {
             title: id.to_string(),
             dir: None,
             version: 1,
+            outdated: false,
             edges: edges(targets),
             body: String::new(),
         };

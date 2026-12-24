@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 description = "Builds the command that starts or resumes Claude Code for a node"
 
+[features]
+# For tests only. Leaves out the real `claude` wherever that would cost something.
+testing = []
+
 [dependencies]
 serde_json = { workspace = true }
 uuid = { workspace = true }

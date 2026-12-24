@@ -5,7 +5,7 @@ use crate::Config;
 use anyhow::{Context, Result};
 use rex::{Client, Input, Size, Stream, Theme};
 use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use teia_core::{Node, Terminal};
+use teia_core::{Node, Refusal, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
 
@@ -25,6 +25,8 @@ pub enum News {
     },
     /// A deleted node's terminal couldn't be closed, for this reason.
     StillOpen(String),
+    /// What the user asked for wasn't done, for this reason.
+    Refused(String),
 }
 
 pub enum Ask {
@@ -36,6 +38,10 @@ pub enum Ask {
     Input(Input),
     /// Ends the program of a node that was deleted, unless the node is back.
     Close(Terminal),
+    /// Starts the program of the node with this ID, without showing it.
+    Start(String),
+    /// Ends it, and has its summary written.
+    Sleep(String),
 }
 
 /// A node's terminal, to be shown on a screen.
@@ -43,6 +49,9 @@ pub struct View {
     pub number: u64,
     pub node: Node,
     pub dir: PathBuf,
+    /// The user has just opened it, so its program may start. Only once: after Rex restarts, it's shown again,
+    /// and an agent stays asleep.
+    pub start: bool,
     pub size: Size,
     pub screen: Arc<Screen>,
 }
@@ -78,14 +87,14 @@ async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: im
             Ok(()) => return,
             Err(error) => news(News::Offline(error.to_string())),
         }
-        if pause(&mut asked, &mut view).await.is_none() {
+        if pause(&mut asked, &mut view, &news).await.is_none() {
             return;
         }
     }
 }
 
 /// Keeps up with the window until it's time to try again. `None` once the window is gone.
-async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>) -> Option<()> {
+async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(News)) -> Option<()> {
     let retry = tokio::time::sleep(RETRY);
     tokio::pin!(retry);
     loop {
@@ -99,6 +108,9 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>) -> Option<()> {
                 Ask::Input(_) => {}
                 // It's noted in `running.toml`, and done as soon as there is a connection.
                 Ask::Close(_) => {}
+                Ask::Start(_) | Ask::Sleep(_) => {
+                    news(News::Refused(format!("{}.", Refusal::NoRex)));
+                }
             },
         }
     }
@@ -121,6 +133,7 @@ async fn serve(
         None => None,
     };
     loop {
+        let was_on = is_on(&programs, view);
         tokio::select! {
             ask = asked.recv() => match ask {
                 Some(ask) => obey(ask, &mut programs, view, &mut stream).await?,
@@ -130,13 +143,23 @@ async fn serve(
                 let event = event.context("Rex closed the connection")?;
                 programs.follow(&event, view.as_deref()).await?;
             }
-            output = next(&mut stream) => match (output, &view) {
+            output = next(&mut stream) => match (output, view.as_deref_mut()) {
                 (Some(bytes), Some(view)) => view.screen.data(bytes),
                 (None, Some(view)) => stream = programs.show_again(view).await?,
                 (_, None) => stream = None,
             },
         }
+        // Its own start failed, and then somebody else's worked. Tried once, because showing it can fail too.
+        let is_new = !was_on && is_on(&programs, view);
+        if let (true, None, Some(view)) = (is_new, &stream, view.as_deref_mut()) {
+            stream = programs.show(view).await?;
+        }
     }
+}
+
+fn is_on(programs: &Programs<'_>, view: &Option<Box<View>>) -> bool {
+    let node = view.as_ref().map(|view| &view.node.id);
+    node.is_some_and(|node| programs.running(node).is_some())
 }
 
 async fn obey(
@@ -166,6 +189,8 @@ async fn obey(
             }
         }
         Ask::Close(terminal) => programs.close(&terminal).await?,
+        Ask::Start(node) => programs.start_unseen(&node).await?,
+        Ask::Sleep(node) => programs.sleep(&node).await?,
     }
     Ok(())
 }

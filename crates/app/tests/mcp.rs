@@ -41,6 +41,7 @@ fn an_agent_can_look_around_and_leave_a_note() {
         .arg("mcp")
         .env(claude::PROJECT, folder.path())
         .env(claude::NODE, "root")
+        .env(claude::SOCKET, folder.path().join("no-rex.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -87,6 +88,8 @@ fn an_agent_can_look_around_and_leave_a_note() {
             "read_node",
             "remove_edge",
             "search_nodes",
+            "start_node",
+            "stop_node",
             "undo"
         ]
     );
@@ -167,6 +170,7 @@ fn add_and_delete(folder: &std::path::Path, node: &str) {
         .arg("mcp")
         .env(claude::PROJECT, folder)
         .env(claude::NODE, node)
+        .env(claude::SOCKET, folder.join("no-rex.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

@@ -1,11 +1,14 @@
 //! What Rex can do with terminals.
 
 use crate::{Client, Input, Spawn, Theme};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 /// Rex's name for a block that runs a program in a terminal.
 const FLAVOR: &str = "com.superlogical.terminal.shell";
+
+/// The most to ask Rex for at once, in bytes. It can give less.
+const MOST: u64 = 983_040;
 
 /// A group of terminals.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +38,8 @@ pub struct Size {
 pub enum Status {
     /// Waiting for the user's next request.
     Idle,
-    Working,
+    /// On this, or empty if it doesn't say.
+    Working(String),
     /// Waiting for an answer to this question.
     Blocked(String),
     Error(String),
@@ -158,6 +162,27 @@ impl Client {
             .map(|answer| Activity::read(&answer))
     }
 
+    /// The screen as text with escape codes, below everything that has scrolled away. An error if the end of it
+    /// can't be read, because that's the screen.
+    pub async fn screen(&self, block: &Block) -> Result<String> {
+        const MISSING: &str = "Rex didn't say what's on the screen";
+        let whole = json!({ "format": "vt", "max_bytes": MOST });
+        let first = self.method(block, "format", whole).await?;
+        let mut screen = text(&first["content"]).context(MISSING)?;
+        // With an ID, that was only the start.
+        let id = &first["id"];
+        let mut is_whole = id.is_null();
+        while !is_whole {
+            let next = json!({ "id": id, "offset": screen.len(), "max_bytes": MOST });
+            let part = self.method(block, "blob_read", next).await?;
+            let data = part["data"].as_str().context(MISSING)?;
+            is_whole = part["eof"] == true;
+            ensure!(is_whole || !data.is_empty(), MISSING);
+            screen.push_str(data);
+        }
+        Ok(screen)
+    }
+
     /// Calls one of the terminal's own methods.
     pub(crate) async fn method(&self, block: &Block, method: &str, args: Value) -> Result<Value> {
         let request = json!({ "method": method, "args": args });
@@ -196,7 +221,7 @@ impl Status {
         let message = || text(&record["msg"]).unwrap_or_default();
         match record["state"].as_str() {
             Some("idle") => Self::Idle,
-            Some("working") => Self::Working,
+            Some("working") => Self::Working(message()),
             Some("blocked") => Self::Blocked(message()),
             Some("error") => Self::Error(message()),
             _ => Self::Other,

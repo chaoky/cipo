@@ -1,7 +1,10 @@
 //! What the user and Claude can do to the project, and when. The rules for both are here, so that a menu,
 //! a tool's answer and the change itself always agree. Nothing here reads files or a clock, or knows Rex.
 
-use crate::{Edge, Kind, Local, Node, Pattern, Project, Terminal, Version, edges, kinds::Restyle};
+use crate::{
+    Edge, Kind, Local, Node, Pattern, Project, Running, Talk, Talks, Terminal, Version, edges,
+    kinds::Restyle,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
@@ -31,6 +34,36 @@ pub enum Command {
         name: Option<String>,
         line: Option<Pattern>,
     },
+    /// Ends a node's program. Whoever gives the command has the summary written, if one is owed.
+    Sleep {
+        node: String,
+    },
+    /// Saves the summary that an agent's conversation got.
+    Summarise(NewSummary),
+    /// Marks an agent's summary as older than its conversation, if it is.
+    MarkOutdated {
+        node: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewSummary {
+    pub node: String,
+    /// The conversation it's about.
+    pub session: String,
+    pub covers: Covered,
+    /// The text it takes the place of.
+    pub over: String,
+    pub text: String,
+}
+
+/// What a summary was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Covered {
+    /// The last turn, as in [`Running::prompted`].
+    pub turn: u64,
+    /// The try that made it, as in [`Running::tried`].
+    pub tried: u64,
 }
 
 /// Which way an edge goes, as seen from one of its nodes.
@@ -110,6 +143,11 @@ pub enum Verb {
     EditKind,
     /// Of the latest change, whatever node it was about.
     Undo,
+    /// Starts an agent with its old conversation. It changes no file, so it's no [`Command`].
+    Resume,
+    Sleep,
+    Summarise,
+    MarkOutdated,
 }
 
 /// What else there is to tell about a change.
@@ -123,8 +161,14 @@ pub enum Detail {
 }
 
 impl Verb {
-    /// What can be done to a node, but for its edges.
-    const ALL: [Self; 3] = [Self::Create, Self::Edit, Self::Delete];
+    /// What can be done to a node, but for its edges. In the order of its menu.
+    const ALL: [Self; 5] = [
+        Self::Create,
+        Self::Edit,
+        Self::Resume,
+        Self::Sleep,
+        Self::Delete,
+    ];
 
     /// Undo goes back one step only. Making or editing something is undone by deleting it or editing it
     /// again.
@@ -132,16 +176,26 @@ impl Verb {
         match self {
             Self::Delete | Self::AddEdge | Self::RemoveEdge | Self::EditKind => true,
             Self::Create | Self::Edit | Self::Undo => false,
+            Self::Resume | Self::Sleep | Self::Summarise | Self::MarkOutdated => false,
         }
+    }
+
+    /// Whether it only follows what a program does. That's nobody's change to the project, so the one before
+    /// it can still be undone.
+    pub fn is_status(self) -> bool {
+        matches!(self, Self::Sleep | Self::Summarise | Self::MarkOutdated)
     }
 }
 
 /// What Rex last said about a node's program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Program {
-    Working,
-    /// Idle, waiting for the user, ended or gone.
+    /// At this, or empty if it doesn't say.
+    Working(String),
+    /// Idle, waiting for the user, starting, ended or gone.
     Resting,
+    /// It's resting, but what the user has typed there would be lost with it.
+    Unsent,
 }
 
 /// By terminal, because a node can have got another one since Rex was asked. For one that's missing here,
@@ -154,7 +208,13 @@ pub struct Now<'a> {
     pub project: &'a Project,
     pub local: &'a Local,
     pub programs: &'a Programs,
+    /// Only Resume needs these two.
+    pub talks: &'a Talks,
+    pub has_rex: bool,
 }
+
+/// For whoever doesn't ask about Resume.
+pub static NO_TALKS: Talks = Talks::new();
 
 /// Something to do with a node, and why it can't be done now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,8 +229,29 @@ pub enum Refusal {
     /// With the ID that nobody has.
     NoNode(String),
     /// An agent asks this for its own node.
-    Own,
+    Own(Verb),
     Working {
+        title: String,
+        /// Empty if it doesn't say.
+        doing: String,
+    },
+    /// The user has typed something in its terminal and not sent it.
+    Unsent {
+        title: String,
+    },
+    /// Claude Code has deleted its conversation.
+    Expired {
+        title: String,
+    },
+    /// Its conversation is on another computer.
+    Elsewhere {
+        title: String,
+    },
+    /// A note has no program.
+    NothingToStart,
+    NoRex,
+    /// The conversation isn't the one that the summary is about.
+    MovedOn {
         title: String,
     },
     /// It has a program, but Rex doesn't say what that's doing.
@@ -211,12 +292,34 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::NoNode(id) => write!(f, "There is no node \"{id}\"."),
-            Self::Own => write!(
+            Self::Own(Verb::Sleep) => write!(
+                f,
+                "This is your own node, and you're working. The user can put it to sleep."
+            ),
+            Self::Own(_) => write!(
                 f,
                 "This is your own node, and you're working. The user can delete it."
             ),
-            Self::Working { title } => {
-                write!(f, "\"{title}\" is working. Wait for it, or interrupt it.")
+            Self::Working { title, doing } => {
+                let doing = if doing.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", doing.trim_end_matches('.'))
+                };
+                write!(
+                    f,
+                    "\"{title}\" is working{doing}. Wait for it, or interrupt it."
+                )
+            }
+            Self::Unsent { title } => {
+                write!(f, "\"{title}\" has unsent text. Send it or clear it first.")
+            }
+            Self::Expired { .. } => f.write_str("transcript expired"),
+            Self::Elsewhere { .. } => f.write_str("transcript not on this computer"),
+            Self::NothingToStart => f.write_str("A note has nothing to start."),
+            Self::NoRex => f.write_str("Rex isn't running"),
+            Self::MovedOn { title } => {
+                write!(f, "\"{title}\" has started another conversation since.")
             }
             Self::Unknown { title } => write!(
                 f,
@@ -261,6 +364,9 @@ impl fmt::Display for Refusal {
     }
 }
 
+/// Also passed along as an ordinary error, by what can fail for other reasons too.
+impl std::error::Error for Refusal {}
+
 /// What a command comes down to.
 #[derive(Clone, Debug)]
 pub struct Change {
@@ -273,6 +379,7 @@ pub struct Change {
     /// What it wants of a kind's look. The settings follow from this and the edges.
     pub restyle: Option<Restyle>,
     pub detail: Option<Detail>,
+    pub summarised: Option<Covered>,
     pub effects: Vec<Effect>,
 }
 
@@ -285,6 +392,7 @@ impl Change {
             writes: vec![],
             restyle: None,
             detail: None,
+            summarised: None,
             effects: vec![],
         }
     }
@@ -309,7 +417,28 @@ pub fn available(now: &Now, node: &Node, actor: &Actor) -> Vec<Action> {
         verb,
         refused: refusal(now, verb, node, actor),
     };
-    Verb::ALL.map(action).into()
+    let verbs = Verb::ALL.into_iter();
+    let verbs = verbs.filter(|verb| fits(now, *verb, node));
+    verbs.map(action).collect()
+}
+
+/// Whether there's any sense in it, now or later. An agent either sleeps or can be put to sleep.
+fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
+    let is_agent = node.kind == Kind::Agent;
+    let is_on = terminal(now, node).is_some();
+    match verb {
+        Verb::Sleep => is_agent && is_on,
+        // One that was never started only has to be opened.
+        Verb::Resume => {
+            let has_session = running(now, node).is_some_and(|r| r.claude_session.is_some());
+            is_agent && !is_on && (has_session || !node.body.is_empty())
+        }
+        _ => true,
+    }
+}
+
+fn talk(now: &Now, node: &Node) -> Talk {
+    now.talks.get(&node.id).copied().unwrap_or(Talk::New)
 }
 
 /// Works out what a command changes, or why it can't be done.
@@ -323,6 +452,16 @@ pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refus
         Command::EditKind { kind, name, line } => {
             edges::edit_kind(now, &kind, name.as_deref(), line)
         }
+        Command::Sleep { node } => sleep(now, &node, actor),
+        Command::Summarise(new) => summarise(now, new, actor),
+        Command::MarkOutdated { node } => {
+            let node = allowed(now, Verb::MarkOutdated, &node, actor)?;
+            Ok(Change {
+                node: node.id.clone(),
+                writes: outdated(now, node).into_iter().collect(),
+                ..Change::new(Verb::MarkOutdated)
+            })
+        }
     }
 }
 
@@ -335,13 +474,29 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         | Verb::AddEdge
         | Verb::RemoveEdge
         | Verb::EditKind
-        | Verb::Undo => None,
-        Verb::Delete => own(node, actor).or_else(|| busy(now, node)),
+        | Verb::Undo
+        | Verb::Summarise
+        | Verb::MarkOutdated => None,
+        Verb::Delete => own(verb, node, actor).or_else(|| busy(now, node)),
+        Verb::Sleep => own(verb, node, actor)
+            .or_else(|| busy(now, node))
+            .or_else(|| unsent(now, node)),
+        Verb::Resume => cannot_resume(now, node),
     }
 }
 
-fn own(node: &Node, actor: &Actor) -> Option<Refusal> {
-    matches!(actor, Actor::Agent(id) if *id == node.id).then_some(Refusal::Own)
+fn own(verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
+    matches!(actor, Actor::Agent(id) if *id == node.id).then_some(Refusal::Own(verb))
+}
+
+fn cannot_resume(now: &Now, node: &Node) -> Option<Refusal> {
+    let title = node.title.clone();
+    match (node.kind, talk(now, node)) {
+        (Kind::Note, _) => Some(Refusal::NothingToStart),
+        (_, Talk::Expired) => Some(Refusal::Expired { title }),
+        (_, Talk::Elsewhere) => Some(Refusal::Elsewhere { title }),
+        (_, Talk::New | Talk::Here) => (!now.has_rex).then_some(Refusal::NoRex),
+    }
 }
 
 /// Without a saved terminal, nothing runs, so Rex needn't be there.
@@ -349,14 +504,27 @@ fn busy(now: &Now, node: &Node) -> Option<Refusal> {
     let terminal = terminal(now, node)?;
     let title = node.title.clone();
     match now.programs.get(terminal) {
-        Some(Program::Resting) => None,
-        Some(Program::Working) => Some(Refusal::Working { title }),
+        Some(Program::Resting | Program::Unsent) => None,
+        Some(Program::Working(doing)) => {
+            let doing = doing.clone();
+            Some(Refusal::Working { title, doing })
+        }
         None => Some(Refusal::Unknown { title }),
     }
 }
 
+fn unsent(now: &Now, node: &Node) -> Option<Refusal> {
+    let program = now.programs.get(terminal(now, node)?)?;
+    let title = node.title.clone();
+    (*program == Program::Unsent).then_some(Refusal::Unsent { title })
+}
+
+fn running<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Running> {
+    now.local.nodes.get(&node.id)
+}
+
 fn terminal<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Terminal> {
-    now.local.nodes.get(&node.id)?.terminal.as_ref()
+    running(now, node)?.terminal.as_ref()
 }
 
 /// The node, if this may be done to it.
@@ -397,6 +565,60 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
             .into_iter()
             .collect(),
         ..Change::new(Verb::Delete)
+    })
+}
+
+/// Without a program, there's only the mark to make.
+fn sleep(now: &Now, id: &str, actor: &Actor) -> Result<Change, Refusal> {
+    let node = allowed(now, Verb::Sleep, id, actor)?;
+    let terminal = terminal(now, node).cloned();
+    Ok(Change {
+        node: id.into(),
+        writes: outdated(now, node).into_iter().collect(),
+        effects: terminal.map(Effect::Close).into_iter().collect(),
+        ..Change::new(Verb::Sleep)
+    })
+}
+
+/// Marks a summary that doesn't cover the whole conversation. Without one, there's nothing to mark.
+fn outdated(now: &Now, node: &Node) -> Option<Write> {
+    let is_owed = running(now, node).is_some_and(Running::owes_summary);
+    let is_new = is_owed && node.kind == Kind::Agent && !node.body.is_empty() && !node.outdated;
+    is_new.then(|| {
+        Write::Save(Node {
+            outdated: true,
+            version: node.version + 1,
+            ..node.clone()
+        })
+    })
+}
+
+/// It took a while to write. So it isn't saved over a text that's new since, nor for a conversation that has
+/// made way for another one.
+fn summarise(now: &Now, new: NewSummary, actor: &Actor) -> Result<Change, Refusal> {
+    let node = allowed(now, Verb::Summarise, &new.node, actor)?;
+    let title = node.title.clone();
+    let running = running(now, node);
+    let session = running.and_then(|running| running.claude_session.as_ref());
+    if node.kind != Kind::Agent || session != Some(&new.session) {
+        return Err(Refusal::MovedOn { title });
+    }
+    if node.body != new.over {
+        return Err(Refusal::Changed { title });
+    }
+    let summary = Node {
+        body: new.text.trim().into(),
+        // The conversation can have gone on meanwhile.
+        outdated: running.is_some_and(|running| running.prompted != Some(new.covers.turn)),
+        version: node.version + 1,
+        ..node.clone()
+    };
+    let is_new = summary.body != node.body || summary.outdated != node.outdated;
+    Ok(Change {
+        node: new.node,
+        writes: is_new.then_some(Write::Save(summary)).into_iter().collect(),
+        summarised: Some(new.covers),
+        ..Change::new(Verb::Summarise)
     })
 }
 
@@ -469,6 +691,7 @@ pub fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refu
         dir: source.and_then(|source| source.dir.clone()),
         kind: new.kind,
         version: 1,
+        outdated: false,
         edges: vec![],
         body: new.text,
     })
@@ -549,7 +772,7 @@ pub mod tests {
             let running = Running {
                 terminal,
                 claude_session,
-                messaged: None,
+                ..Default::default()
             };
             (id.to_string(), running)
         };
@@ -608,6 +831,8 @@ pub mod tests {
             project: &project,
             local,
             programs,
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         let node = &project.nodes[0];
         for Action { verb, refused } in available(&now, node, actor) {
@@ -618,6 +843,7 @@ pub mod tests {
                     ..nothing_new(node)
                 }),
                 Verb::Delete => delete("a"),
+                Verb::Sleep => Command::Sleep { node: "a".into() },
                 _ => unreachable!("menus don't have it"),
             };
             assert_eq!(apply(&now, command, actor).err(), refused);
@@ -634,8 +860,11 @@ pub mod tests {
             for actor in [Actor::User, agent("b")] {
                 let refused = |local, programs| refused(local, &programs, kind, &actor);
                 assert_eq!(
-                    refused(&runs, says(Program::Working)),
-                    Some(Refusal::Working { title: title() })
+                    refused(&runs, says(Program::Working("a test".into()))),
+                    Some(Refusal::Working {
+                        title: title(),
+                        doing: "a test".into()
+                    })
                 );
                 assert_eq!(
                     refused(&runs, Programs::new()),
@@ -652,7 +881,7 @@ pub mod tests {
             // An agent is working when it asks, whatever Rex says.
             for programs in [says(Program::Resting), Programs::new()] {
                 let own = refused(&runs, &programs, kind, &agent("a"));
-                assert_eq!(own, Some(Refusal::Own));
+                assert_eq!(own, Some(Refusal::Own(Verb::Delete)));
             }
         }
     }
@@ -664,6 +893,8 @@ pub mod tests {
             project: &project,
             local: &local(&["b"]),
             programs: &[(terminal_of("b"), Program::Resting)].into(),
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         let change = apply(&now, delete("b"), &Actor::User).unwrap();
         let [a] = saved(&change)[..] else {
@@ -688,6 +919,8 @@ pub mod tests {
                 project: &project,
                 local: &Local::default(),
                 programs: &Programs::new(),
+                talks: &NO_TALKS,
+                has_rex: true,
             };
             let node = "a".into();
             apply(&now, Command::Delete { node, seen }, &Actor::User).err()
@@ -723,6 +956,8 @@ pub mod tests {
             // It works, and Rex doesn't answer.
             local: &local(&["a", "b"]),
             programs: &Programs::new(),
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         let [note, by] = &project.nodes[..] else {
             panic!("two nodes");
@@ -800,6 +1035,8 @@ pub mod tests {
             project: &project,
             local: &Local::default(),
             programs: &Programs::new(),
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         let create = |new| apply(&now, Command::Create(new), &agent("a"));
         let change = create(new("Payments", Some(("a", "Needs")))).unwrap();
@@ -855,8 +1092,121 @@ pub mod tests {
                 ..Default::default()
             },
             programs: &Programs::new(),
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         let id = free_id(&now, "New");
         assert!(id < "0040".into(), "{id}");
+    }
+
+    /// An agent, a note and a terminal, all with a text. Agents alone have one that ages.
+    fn kinds(kind: Kind, body: &str) -> Project {
+        let mut project = project(&[("a", "")]);
+        project.nodes[0].kind = kind;
+        project.nodes[0].body = body.into();
+        project
+    }
+
+    /// What the menu says about these two, or nothing if it doesn't have them.
+    fn offered(project: &Project, now: &Now) -> Vec<(Verb, Option<Refusal>)> {
+        let actions = available(now, &project.nodes[0], &Actor::User).into_iter();
+        let actions = actions.filter(|a| matches!(a.verb, Verb::Resume | Verb::Sleep));
+        actions
+            .map(|action| (action.verb, action.refused))
+            .collect()
+    }
+
+    #[test]
+    fn an_agent_can_sleep_or_resume_but_never_both() {
+        let title = || "a".to_owned();
+        let (on, off) = (local(&["a"]), Local::default());
+        let offered = |kind, body, local: &Local, program: Option<Program>, talk, has_rex| {
+            let project = kinds(kind, body);
+            let programs = program.map(|program| (terminal_of("a"), program));
+            let now = Now {
+                project: &project,
+                local,
+                programs: &programs.into_iter().collect(),
+                talks: &[("a".to_owned(), talk)].into(),
+                has_rex,
+            };
+            let sleep = Command::Sleep { node: "a".into() };
+            let offered = offered(&project, &now);
+            if let [(Verb::Sleep, refused)] = &offered[..] {
+                assert_eq!(apply(&now, sleep, &Actor::User).err(), *refused);
+            }
+            offered
+        };
+        let agent =
+            |body, local, program, talk| offered(Kind::Agent, body, local, program, talk, true);
+        assert_eq!(
+            agent("Text", &off, None, Talk::Here),
+            [(Verb::Resume, None)]
+        );
+        assert_eq!(agent("", &off, None, Talk::New), [], "opening it does");
+        let mut slept = local(&["a"]);
+        slept.nodes.get_mut("a").unwrap().terminal = None;
+        for talk in [Talk::Here, Talk::New] {
+            assert_eq!(agent("", &slept, None, talk), [(Verb::Resume, None)]);
+        }
+        let expired = Some(Refusal::Expired { title: title() });
+        for body in ["", "Text"] {
+            let resume = agent(body, &slept, None, Talk::Expired);
+            assert_eq!(resume, [(Verb::Resume, expired.clone())]);
+        }
+        let elsewhere = Some(Refusal::Elsewhere { title: title() });
+        assert_eq!(
+            agent("Text", &off, None, Talk::Elsewhere),
+            [(Verb::Resume, elsewhere)]
+        );
+        assert_eq!(
+            offered(Kind::Agent, "Text", &off, None, Talk::Here, false),
+            [(Verb::Resume, Some(Refusal::NoRex))]
+        );
+
+        let doing = || "1 shell still running".to_owned();
+        let working = Refusal::Working {
+            title: title(),
+            doing: doing(),
+        };
+        assert_eq!(
+            working.to_string(),
+            "\"a\" is working: 1 shell still running. Wait for it, or interrupt it."
+        );
+        for (program, refused) in [
+            (Some(Program::Resting), None),
+            (Some(Program::Working(doing())), Some(working)),
+            (
+                Some(Program::Unsent),
+                Some(Refusal::Unsent { title: title() }),
+            ),
+            (None, Some(Refusal::Unknown { title: title() })),
+        ] {
+            let sleep = agent("Text", &on, program, Talk::Here);
+            assert_eq!(sleep, [(Verb::Sleep, refused)]);
+        }
+        for kind in [Kind::Note, Kind::Terminal] {
+            let resting = Some(Program::Resting);
+            assert_eq!(offered(kind, "", &on, resting, Talk::New, true), []);
+        }
+    }
+
+    #[test]
+    fn an_agent_cannot_put_itself_to_sleep_but_can_close_a_terminal() {
+        let project = kinds(Kind::Terminal, "");
+        let now = Now {
+            project: &project,
+            local: &local(&["a"]),
+            programs: &[(terminal_of("a"), Program::Resting)].into(),
+            talks: &NO_TALKS,
+            has_rex: true,
+        };
+        let sleep = |by: &str| apply(&now, Command::Sleep { node: "a".into() }, &agent(by));
+        assert_eq!(
+            sleep("b").unwrap().effects,
+            [Effect::Close(terminal_of("a"))]
+        );
+        let own = sleep("a").unwrap_err();
+        assert!(own.to_string().ends_with("The user can put it to sleep."));
     }
 }

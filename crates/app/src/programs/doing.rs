@@ -4,8 +4,11 @@ use teia_core::{Program, Terminal};
 /// What a node's program is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Doing {
+    /// It runs, but hasn't said anything yet.
+    Starting,
     Idle,
-    Working,
+    /// On this, or empty if it doesn't say.
+    Working(String),
     /// With its question.
     NeedsYou(String),
     /// Its program is gone. Opening the node starts a new one.
@@ -20,16 +23,17 @@ pub struct Seen {
 }
 
 impl Doing {
-    /// From what the program says and what Rex sees. An agent that says nothing isn't working: the
-    /// programs around it are its own tools.
+    /// From what the program says and what Rex sees. An agent that says nothing isn't working yet: the
+    /// programs around it are its own.
     pub fn from(status: Option<Status>, activity: Activity, is_agent: bool) -> Self {
         match (activity, status) {
             (Activity::Ended, _) => Self::Ended,
             (_, Some(Status::Blocked(question) | Status::Error(question))) => {
                 Self::NeedsYou(question)
             }
-            (_, Some(Status::Working)) => Self::Working,
-            (Activity::Busy, None) if !is_agent => Self::Working,
+            (_, Some(Status::Working(on))) => Self::Working(on),
+            (_, None) if is_agent => Self::Starting,
+            (Activity::Busy, None) => Self::Working(String::new()),
             (_, Some(Status::Idle | Status::Other) | None) => Self::Idle,
         }
     }
@@ -38,8 +42,9 @@ impl Doing {
 impl From<&Doing> for Program {
     fn from(doing: &Doing) -> Self {
         match doing {
-            Doing::Working => Self::Working,
-            Doing::Idle | Doing::NeedsYou(_) | Doing::Ended => Self::Resting,
+            Doing::Working(on) => Self::Working(on.clone()),
+            // One that never says anything could otherwise not be closed.
+            Doing::Starting | Doing::Idle | Doing::NeedsYou(_) | Doing::Ended => Self::Resting,
         }
     }
 }
@@ -60,8 +65,10 @@ mod tests {
 
     #[test]
     fn a_command_keeps_a_shell_busy_but_not_an_agent() {
-        assert_eq!(Doing::from(None, Activity::Busy, false), Doing::Working);
-        assert_eq!(Doing::from(None, Activity::Busy, true), Doing::Idle);
+        let working = Doing::Working(String::new());
+        assert_eq!(Doing::from(None, Activity::Busy, false), working);
+        assert_eq!(Doing::from(None, Activity::Busy, true), Doing::Starting);
+        assert_eq!(Doing::from(None, Activity::Quiet, true), Doing::Starting);
         assert_eq!(Doing::from(None, Activity::Quiet, false), Doing::Idle);
     }
 }

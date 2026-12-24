@@ -17,24 +17,8 @@ pub const FULL: u64 = 8 * 1024 * 1024;
 /// How much of its end is read first. Most changes are shorter.
 const CHUNK: u64 = 32 * 1024;
 
-/// Adds a line, unless it's the last one already. With it, the log is up to date.
+/// Adds a line, unless it's the last one already.
 pub fn append(project: &Path, line: &str, full: u64) -> Result<()> {
-    add(project, line, full)?;
-    remove(&inside(project, BEHIND)?)
-}
-
-/// Notes that the latest change couldn't be added.
-pub fn fall_behind(project: &Path) -> Result<()> {
-    File::create(inside(project, BEHIND)?)?;
-    Ok(())
-}
-
-fn is_behind(project: &Path) -> bool {
-    let note = teia_folder(project).join(BEHIND);
-    note.symlink_metadata().is_ok()
-}
-
-fn add(project: &Path, line: &str, full: u64) -> Result<()> {
     let folder = local_folder(project)?;
     let path = folder.join(NAME);
     // Only a project from somebody else has a link here, and it could lead to any file.
@@ -55,8 +39,25 @@ fn add(project: &Path, line: &str, full: u64) -> Result<()> {
     Ok(())
 }
 
-/// The line of the latest change, if it was written, and whole.
-pub fn last(project: &Path) -> Result<Option<String>> {
+/// Notes that the latest change is in the log again.
+pub fn catch_up(project: &Path) -> Result<()> {
+    remove(&inside(project, BEHIND)?)
+}
+
+/// Notes that the latest change couldn't be added.
+pub fn fall_behind(project: &Path) -> Result<()> {
+    File::create(inside(project, BEHIND)?)?;
+    Ok(())
+}
+
+fn is_behind(project: &Path) -> bool {
+    let note = teia_folder(project).join(BEHIND);
+    note.symlink_metadata().is_ok()
+}
+
+/// The latest lines, back to the first one that will do, and the newest first. `None` without such a line, or
+/// if the last one isn't whole.
+pub fn since(project: &Path, will_do: impl Fn(&str) -> bool) -> Result<Option<Vec<String>>> {
     let path = teia_folder(project).join(".local").join(NAME);
     if is_behind(project) || !path.symlink_metadata().is_ok_and(|about| about.is_file()) {
         return Ok(None);
@@ -72,10 +73,22 @@ pub fn last(project: &Path) -> Result<Option<String>> {
         if end.pop() != Some(b'\n') {
             return Ok(None);
         }
-        let before = end.iter().rposition(|byte| *byte == b'\n');
-        if before.is_some() || start == 0 {
-            let line = end.split_off(before.map_or(0, |at| at + 1));
-            return Ok(Some(String::from_utf8(line)?));
+        let mut lines = end.rsplit(|byte| *byte == b'\n').peekable();
+        let mut found = vec![];
+        while let Some(line) = lines.next() {
+            // The first one read can be the end of a longer line.
+            if start > 0 && lines.peek().is_none() {
+                break;
+            }
+            let line = String::from_utf8(line.to_vec())?;
+            let is_enough = will_do(&line);
+            found.push(line);
+            if is_enough {
+                return Ok(Some(found));
+            }
+        }
+        if start == 0 {
+            return Ok(None);
         }
         size *= 8;
     }
@@ -139,7 +152,11 @@ mod tests {
     fn the_last_line_is_found_unless_it_is_torn() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
-        let last = || last(folder).unwrap();
+        let last = || {
+            since(folder, |_| true)
+                .unwrap()
+                .map(|lines| lines[0].clone())
+        };
         assert_eq!(last(), None);
         for size in [1, CHUNK - 1, CHUNK, 20 * CHUNK] {
             let line = "x".repeat(size as usize);
@@ -151,6 +168,22 @@ mod tests {
             fs::write(&path, text).unwrap();
             assert_eq!(last().as_deref(), line);
         }
+    }
+
+    #[test]
+    fn lines_that_will_not_do_are_passed_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let back_to = |start: &str| since(folder, |line| line.starts_with(start)).unwrap();
+        let long = "x".repeat(3 * CHUNK as usize);
+        for line in ["one", &long, "two", "three"] {
+            append(folder, line, FULL).unwrap();
+        }
+        assert_eq!(back_to("t").unwrap(), ["three"]);
+        assert_eq!(back_to("two").unwrap(), ["three", "two"]);
+        assert_eq!(back_to("x").unwrap(), ["three", "two", &long]);
+        assert_eq!(back_to("one").unwrap().len(), 4);
+        assert_eq!(back_to("four"), None);
     }
 
     #[test]

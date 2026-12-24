@@ -1,38 +1,29 @@
 //! Starts an agent without the window, for `teia mcp`. Rex keeps it running.
 
-use super::{SESSION, close::note_started, start, to_saved};
+use super::{
+    SESSION,
+    start::{Wanted, start},
+};
 use crate::Config;
 use anyhow::{Context, Result, bail};
-use claude::Conversation;
+use claude::{Opened, Turn};
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
 use std::{path::Path, time::Duration};
-use teia_core::{Local, Project, Running};
+use teia_core::Local;
 
 /// Claude Code takes a few seconds to start.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// Returns once the agent can take messages, or needs the user first.
+/// Starts it, or finds it on. Returns once the agent can take messages, or needs the user first.
 pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
-    let project = Project::load(&config.project)?;
-    let node = project.get(id).context("its node is gone")?;
-    let conversation = Conversation::resume_or_new(None);
-    let spawn = start::spawn(config, node, project.dir_of(node), Some(&conversation))?;
-
     let (client, mut events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    let block = client.spawn(&session, &spawn).await?;
-    let running = Running {
-        terminal: Some(to_saved(&block)),
-        claude_session: Some(conversation.id().into()),
-        messaged: None,
-    };
-    note_started(config, &client, &session, id, running).await?;
-
-    let answer = first_answer(&client, &mut events, &block);
+    let on = start(config, &client, &session, Wanted::new(id)).await?;
+    let answer = first_answer(&client, &mut events, &on.block);
     Ok(Started {
-        name: node.title.clone(),
-        session: conversation.id().into(),
+        name: on.node.title,
+        session: on.claude_session.unwrap_or_default(),
         readiness: tokio::time::timeout(PATIENCE, answer)
             .await
             .unwrap_or(Ok(Readiness::Starting))?,
@@ -40,11 +31,25 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
 }
 
 /// Remembers which conversation an agent is in now, so that opening it later goes on with that one.
-pub fn follow_session(project: &Path, node: &str, session: String) -> Result<()> {
+pub fn follow_session(project: &Path, node: &str, opened: Opened) -> Result<()> {
     Local::update(project, |local| {
-        local.nodes.entry(node.into()).or_default().claude_session = Some(session);
+        let running = local.nodes.entry(node.into()).or_default();
+        running.follow(opened.session, opened.is_new);
     })
     .map(drop)
+}
+
+/// Notes that an agent's conversation has gone on, so that its summary is owed. Returns what Claude is to
+/// read with its prompt, which is nothing yet.
+pub fn note_turn(project: &Path, node: &str, turn: Turn) -> Result<Option<String>> {
+    Local::update(project, |local| {
+        let running = local.nodes.entry(node.into()).or_default();
+        match turn.is_start {
+            true => running.begin_turn(turn.session),
+            false => running.end_turn(&turn.session),
+        }
+    })?;
+    Ok(None)
 }
 
 /// Waits for the program to say what it's doing.

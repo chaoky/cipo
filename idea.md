@@ -7,7 +7,7 @@ A native desktop mind map of agents, notes and terminals. Agents are Claude Code
 ## Principles
 
 1. **Everything is a node, and a node is a markdown file.** The project is plain text and works with git.
-2. **Resting is free.** Only running nodes use a process. Opening a project or reading a summary starts nothing.
+2. **Resting is free.** Only running nodes use a process. Opening a project or reading a summary starts no program. Only a summary that's still owed is written then.
 3. **One set of rules.** The UI and Claude use the same commands, on the same state machine.
 
 ## Words
@@ -114,7 +114,10 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
 - **Opening a node in Focus starts it.** There is no start button. A new agent starts with an empty conversation, and a terminal with an empty shell.
 - **An agent with a summary** shows the summary instead, and Resume is in the `…` menu. Resuming brings back the whole conversation, for as long as Claude Code keeps the transcript.
-- **An agent that can't start** shows its summary, with Resume greyed out and the reason.
+- **A sleeping agent without a summary** has Resume in the `…` menu too, for when it's asleep in an open Focus.
+- **An agent that can't start** shows its summary, with Resume greyed out and the reason. It never gets a new conversation in place of one that's gone.
+- **Sleep** is in the `…` menu of an agent that's on. It closes the agent at once, and the summary is written after that. Text that was typed but not sent would be lost, so then it's refused with the reason. A background shell counts as working.
+- **An agent starts only when somebody asks**: by opening it, with Resume, or with `start_node`. One that goes to sleep while it's open in Focus, or is lost when Rex restarts, stays asleep.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory, with its saved output above.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
 - **Limit:** `max_working_agents` in `teia.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: teia helps to stay within it, but there can be more.
@@ -130,11 +133,15 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
 ### Summaries
 
-- An agent writes its summary while `stopping`, using a fork (`claude -p --resume <id> --fork-session`) so the request stays out of the real conversation. The previous summary is part of the input, so older decisions are carried forward.
+- The summary is written once the agent is closed, by `teia summarise <node>`, a process that goes on when the window closes. It asks a fork (`claude -p --resume <id> --fork-session --no-session-persistence`, without tools, hooks or MCP servers), so the request stays out of the real conversation. The previous summary is part of the input, so older decisions are carried forward.
 - It's markdown with fixed headings: About, Where it stopped, What's next, Decisions, Files. Decisions records what was chosen and why, which is the hardest part to recover later from the code. The first open item in What's next is shown in the hover tip.
-- If writing fails, or the agent crashed, it stops anyway and the summary is marked `outdated`. teia tries again the next time it opens, while the transcript still exists.
+- **A summary is owed** when there were turns since the last one. `teia turn`, a hook, notes each turn in `running.toml`. Without new turns, Sleep costs nothing.
+- If writing fails, or the agent crashed, it's asleep all the same, the summary is marked `outdated`, and the hover tip says why. teia tries again the next time it opens, once for each summary, one after the other, while the transcript still exists. An answer that wasn't a summary, or one that took too long, was paid for, so teia doesn't try that again until the conversation goes on. Resume and then Sleep always tries again. A summary that's written but can't be saved is kept in `.local/summaries/`, and saved the next time without asking Claude again.
+- **Each request costs something**, so only one is made for each try, however many windows and agents want it: whoever asks has to know which try came last.
+- A new summary isn't saved if somebody has changed the text meanwhile, or if `/clear` has started another conversation. A new name or folder doesn't matter.
+- Undo passes over summaries: it takes back the change before them, and they stay.
 - **Transcript expired.** Claude Code deletes old transcripts, after 30 days by default (`cleanupPeriodDays`). The agent then keeps only its summary. Resume and Fork are greyed out with `transcript expired`, and it can't receive messages. A new agent can still be started from its summary.
-- teia checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. On another computer, the reason shown is `transcript not on this computer`.
+- teia checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. A missing one only counts as a new conversation if teia has noted that nothing was said in it yet. On another computer, the reason shown is `transcript not on this computer`.
 
 ### Commands
 
@@ -199,7 +206,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
 - **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
 - **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
-- `start_node` does what opening a node does. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
+- `start_node` does what opening a node does, also for an agent with a summary, and answers like `create_node`. `stop_node` answers once the program is closed, and doesn't wait for the summary. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
 - **Messages** go to agents only. They wait in the receiver's inbox, labelled with the sender, and a hook adds them to its next prompt. So a sleeping or idle agent gets them when it's next used. They appear only in the receiver's transcript, not on the map, tree or menus.
 
 ## Interface
@@ -334,18 +341,18 @@ Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws
 
 **Later:** automatic sleep, git worktrees for parallel edits, a settings screen, free placement of nodes.
 
-Automatic sleep waits because it could lose unsent text or background tasks, and we don't yet know if those can be detected. When it comes: after 30 idle minutes, unless the node is open.
+Automatic sleep could lose unsent text or background tasks. Both can be detected now: Rex reports the tasks, and teia reads the prompt from the screen, which another version of Claude Code could change. When it comes: after 30 idle minutes, unless the node is open.
 
 ### Left out of the minimal version
 
-- Everything in the `…` menu but Delete, dragging, archive, search and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
-- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind` and `undo`.
+- Archive and Fork in the `…` menu, dragging, archive, search and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
+- Name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
 
 ### Still to test
 
 - Slint: a real keyboard, with dead keys and an input method, also in the note editor.
 - Claude Code: that `sessionTitle` replaces a name set with `/rename`, and that forks get their own name.
-- Rex: the `error` text, and the status while only a background task is left. `blocked` already arrives with a kind and a message, such as "trust this folder".
+- Rex: the `error` text. `blocked` already arrives with a kind and a message, such as "trust this folder".
 
 ## Rex notes
 
@@ -358,8 +365,9 @@ Tested against rex 1.0.1.
 - The server refuses more than 64 sessions by default, but allows 1024 blocks. So a map is one Rex session, with a window per running node, created with `session.new_window`. Blocks from `session.new_block` are in no window and can't be reopened after closing. A session holds 64 windows by default.
 - A shell's startup files can attach it to tmux. Every terminal then shows the user's own session. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so teia starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
 - `/clear` gives a conversation a new ID. teia starts Claude Code with a small plugin (`--plugin-dir`, written to `.local/claude-plugin/`) whose `SessionStart` hook runs `teia session` to save it. A plugin, because a user's `claude` may already pass `--settings`.
-- Claude Code reports `working` for a whole turn, tools included, and `done` after it. It reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
+- Claude Code reports `working` for a whole turn, tools included, and `done` after it. While only a background shell is left, it's `working` with `1 shell still running`. It reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
 - Block methods need `session_id` as well as `block_id`. `data.connect` needs that session attached first.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
+- If the folder to start a program in is missing, Rex uses the home folder without a word. teia checks it first.
 - With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.

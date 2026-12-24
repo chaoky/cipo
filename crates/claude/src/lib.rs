@@ -1,8 +1,13 @@
-//! How to start Claude Code for a node. Only builds the command; Rex runs it.
+//! How to start Claude Code for a node, and to have it write a summary. Only builds the commands.
+
+mod screen;
+pub mod summary;
+
+pub use screen::has_unsent_text;
 
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Path, PathBuf},
 };
@@ -15,6 +20,8 @@ pub const SOCKET: &str = "TEIA_REX_SOCKET";
 
 /// The subcommand of `teia` that takes in what Claude Code says as a conversation starts.
 pub const SESSION_COMMAND: &str = "session";
+/// The one that notes that a conversation has gone on.
+pub const TURN_COMMAND: &str = "turn";
 /// The one that's asked before an agent sends a message.
 pub const MESSAGE_COMMAND: &str = "message";
 
@@ -40,14 +47,8 @@ pub enum Conversation {
 }
 
 impl Conversation {
-    /// Goes on with a saved conversation if Claude Code still has it. It deletes old ones.
-    pub fn resume_or_new(saved: Option<&str>) -> Self {
-        saved
-            .filter(|id| config_folder().is_some_and(|folder| has_transcript(&folder, id)))
-            .map_or_else(
-                || Self::New(uuid::Uuid::new_v4().to_string()),
-                |id| Self::Old(id.into()),
-            )
+    pub fn fresh() -> Self {
+        Self::New(uuid::Uuid::new_v4().to_string())
     }
 
     pub fn id(&self) -> &str {
@@ -107,7 +108,8 @@ impl Agent<'_> {
 }
 
 /// The files of a Claude Code plugin, by their place in its folder. Its hooks run `teia session` when a
-/// conversation starts, as `/clear` does with another ID, and `teia message` before a message is sent.
+/// conversation starts, as `/clear` does with another ID, `teia turn` when it goes on, and `teia message`
+/// before a message is sent.
 ///
 /// A plugin, because the user's own `claude` may already be given a `--settings`.
 pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
@@ -118,6 +120,10 @@ pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
     };
     let hooks = json!({ "hooks": {
         "SessionStart": [{ "hooks": run(SESSION_COMMAND) }],
+        // All three, because a turn can start without the user, and a crash can come before its end.
+        "UserPromptSubmit": [{ "hooks": run(TURN_COMMAND) }],
+        "Stop": [{ "hooks": run(TURN_COMMAND) }],
+        "StopFailure": [{ "hooks": run(TURN_COMMAND) }],
         "PreToolUse": [{ "matcher": "SendMessage", "hooks": run(MESSAGE_COMMAND) }],
     }});
     let about = json!({ "name": "teia", "description": "Keeps teia's map up to date" });
@@ -132,10 +138,37 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// The conversation's ID, from what Claude Code tells a hook.
-pub fn session_of(hook_input: &str) -> Option<String> {
+/// A conversation that has just been opened, from what Claude Code tells a hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub session: String,
+    /// `/clear` has just made it, so nothing was said there yet.
+    pub is_new: bool,
+}
+
+pub fn opened(hook_input: &str) -> Option<Opened> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
-    Some(input["session_id"].as_str()?.to_owned())
+    Some(Opened {
+        session: input["session_id"].as_str()?.to_owned(),
+        is_new: input["source"] == "clear",
+    })
+}
+
+/// A turn that has begun or ended, from what Claude Code tells a hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub session: String,
+    /// It has just got a prompt, so this is the conversation that's open now. The end of a turn can be
+    /// told late.
+    pub is_start: bool,
+}
+
+pub fn turn_of(hook_input: &str) -> Option<Turn> {
+    let input: Value = serde_json::from_str(hook_input).ok()?;
+    Some(Turn {
+        session: input["session_id"].as_str()?.to_owned(),
+        is_start: input["hook_event_name"] == "UserPromptSubmit",
+    })
 }
 
 /// The name that a message is about to go to, from the same.
@@ -154,21 +187,22 @@ pub fn refusal(reason: &str) -> String {
     .to_string()
 }
 
-fn config_folder() -> Option<PathBuf> {
-    env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| Some(env::home_dir()?.join(".claude")))
+/// Where Claude Code keeps what it knows, transcripts among them.
+pub fn config_folder() -> PathBuf {
+    let own = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+    own.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".claude"))
 }
 
-/// Transcripts are in one folder per working directory, whose name Claude Code makes up. So look
-/// in all of them.
-fn has_transcript(config: &Path, session: &str) -> bool {
-    let file = format!("{session}.jsonl");
-    fs::read_dir(config.join("projects"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|folder| folder.path().join(&file).is_file())
+/// The conversations that can go on. Their transcripts are in one folder per working directory, whose name
+/// Claude Code makes up, so this looks in all of them.
+pub fn transcripts(config: &Path) -> BTreeSet<String> {
+    let folders = fs::read_dir(config.join("projects"));
+    let folders = folders.into_iter().flatten().flatten();
+    let files = folders.filter_map(|folder| fs::read_dir(folder.path()).ok());
+    let names = files.flatten().flatten().map(|file| file.file_name());
+    names
+        .filter_map(|name| Some(name.to_str()?.strip_suffix(".jsonl")?.to_owned()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -224,9 +258,27 @@ mod tests {
         let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
         let hook = &hooks["hooks"]["SessionStart"][0]["hooks"][0];
         assert_eq!(hook["command"], r"'/it'\''s here/teia' session");
+        for event in ["UserPromptSubmit", "Stop", "StopFailure"] {
+            let hook = &hooks["hooks"][event][0]["hooks"][0];
+            assert_eq!(hook["command"], r"'/it'\''s here/teia' turn");
+        }
         let input = r#"{"session_id":"0-1","source":"clear"}"#;
-        assert_eq!(session_of(input).as_deref(), Some("0-1"));
-        assert_eq!(session_of("{}"), None);
+        let cleared = Opened {
+            session: "0-1".into(),
+            is_new: true,
+        };
+        assert_eq!(opened(input), Some(cleared));
+        assert!(
+            !opened(r#"{"session_id":"0-1","source":"resume"}"#)
+                .unwrap()
+                .is_new
+        );
+        assert_eq!(opened("{}"), None);
+        let turn = |event| {
+            let input = json!({ "session_id": "0-1", "hook_event_name": event });
+            turn_of(&input.to_string()).unwrap().is_start
+        };
+        assert!(turn("UserPromptSubmit") && !turn("Stop"));
         let input = r#"{"tool_name":"SendMessage","tool_input":{"to":"Checkout"}}"#;
         assert_eq!(receiver_of(input).as_deref(), Some("Checkout"));
     }
@@ -234,11 +286,12 @@ mod tests {
     #[test]
     fn finds_a_transcript_in_any_folder() {
         let config = tempfile::tempdir().unwrap();
-        assert!(!has_transcript(config.path(), "abc"));
+        assert!(transcripts(config.path()).is_empty());
         let folder = config.path().join("projects/-home-me");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("abc.jsonl"), "").unwrap();
-        assert!(has_transcript(config.path(), "abc"));
-        assert!(!has_transcript(config.path(), "abcd"));
+        fs::write(folder.join("abc.json"), "").unwrap();
+        fs::create_dir_all(config.path().join("projects/-home/memory")).unwrap();
+        assert_eq!(transcripts(config.path()), ["abc".to_owned()].into());
     }
 }

@@ -6,21 +6,26 @@ mod close;
 mod connection;
 mod doing;
 mod limit;
+mod sleep;
 mod start;
+mod summary;
 
-pub use agent::{follow_session, start_agent};
+pub use agent::{follow_session, note_turn, start_agent};
+use close::close_noted;
 pub use close::{ask_program, close_terminal};
-use close::{close_deleted, note_started};
 pub use connection::{Ask, News, View, start};
 pub use doing::{Doing, Seen};
 pub use limit::check_message;
+pub use sleep::stop;
+pub use start::start_terminal;
+use start::{On, Wanted};
+pub use summary::{COMMAND as SUMMARISE, summarise, write_owed};
 
-use crate::Config;
-use anyhow::{Result, bail, ensure};
-use claude::Conversation;
-use rex::{Block, Client, Event, Input, Session, Size, Spawn, Stream, Theme};
+use crate::{Config, app};
+use anyhow::{Result, ensure};
+use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Kind, Local, Running, Terminal, store};
+use teia_core::{Actor, Command, Kind, Local, Running, Terminal, store};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
@@ -75,12 +80,16 @@ impl<'a> Programs<'a> {
         for terminal in programs.local.closing.clone() {
             programs.close(&terminal).await?;
         }
+        let nodes = programs.local.nodes.clone();
+        for node in nodes.keys().filter(|node| programs.running(node).is_none()) {
+            programs.mark_outdated(node);
+        }
         Ok(programs)
     }
 
     /// Ends the program of a node that was deleted, unless the node is back.
     async fn close(&mut self, terminal: &Terminal) -> Result<()> {
-        let closed = close_deleted(self.config, &self.client, &self.session, terminal).await;
+        let closed = close_noted(self.config, &self.client, &self.session, terminal).await;
         self.reload()?;
         if !self.local.terminals().any(|left| left == terminal) {
             self.seen.retain(|_, seen| seen.terminal != *terminal);
@@ -94,26 +103,78 @@ impl<'a> Programs<'a> {
         self.unless_lost(closed).map(drop)
     }
 
-    /// Connects a node's terminal to a screen, starting its program if there is none.
-    async fn show(&mut self, view: &View) -> Result<Option<Stream>> {
-        let shown = self.try_show(view).await;
-        let node = view.node.id.clone();
-        match &shown {
-            Ok(_) => (self.news)(News::Opened(node)),
-            Err(_) if self.client.is_closed() => {}
-            Err(error) => (self.news)(News::Failed {
-                node,
-                reason: format!("{error:#}"),
-            }),
+    /// Starts a node's program without showing it.
+    async fn start_unseen(&mut self, node: &str) -> Result<()> {
+        let started = self.start(Wanted::new(node)).await.map(drop);
+        if started.is_ok() {
+            self.look(node).await?;
+            self.report();
+            (self.news)(News::Opened(node.into()));
         }
-        self.unless_lost(shown)
+        self.tell_failure(node, &started);
+        self.unless_lost(started).map(drop)
     }
 
-    async fn try_show(&mut self, view: &View) -> Result<Stream> {
+    /// Ends a node's program. The window reads the files again once the summary is there.
+    async fn sleep(&mut self, node: &str) -> Result<()> {
+        let done = || app::post(app::App::reload);
+        let (client, session) = (&self.client, &self.session);
+        let slept = sleep::sleep(self.config, client, session, node, &Actor::User, done).await;
+        self.reload()?;
+        let local = &self.local;
+        self.seen
+            .retain(|_, seen| local.terminals().any(|left| *left == seen.terminal));
+        self.report();
+        if let Err(error) = &slept
+            && !self.client.is_closed()
+        {
+            (self.news)(News::Refused(format!("{error:#}")));
+        }
+        self.unless_lost(slept).map(drop)
+    }
+
+    /// Connects a node's terminal to a screen, starting its program if there is none and it may.
+    async fn show(&mut self, view: &mut View) -> Result<Option<Stream>> {
+        let shown = self.try_show(view).await;
+        if let Ok(Some(_)) = shown {
+            (self.news)(News::Opened(view.node.id.clone()));
+        }
+        self.tell_failure(&view.node.id, &shown);
+        let shown = self.unless_lost(shown)?;
+        view.start = false;
+        Ok(shown.flatten())
+    }
+
+    fn tell_failure<T>(&self, node: &str, result: &Result<T>) {
+        if let Err(error) = result
+            && !self.client.is_closed()
+        {
+            (self.news)(News::Failed {
+                node: node.into(),
+                reason: format!("{error:#}"),
+            });
+        }
+    }
+
+    async fn try_show(&mut self, view: &View) -> Result<Option<Stream>> {
         self.settle(&view.node.id)?;
+        let may_start = view.start || view.node.kind == Kind::Terminal;
         let block = match self.running(&view.node.id) {
             Some(block) => block,
-            None => self.start(view).await?,
+            None if may_start => {
+                let wanted = Wanted {
+                    known: Some((&view.node, &view.dir)),
+                    size: Some(view.size),
+                    theme: Some(self.theme),
+                    ..Wanted::new(&view.node.id)
+                };
+                self.start(wanted).await?.block
+            }
+            // One that ended keeps its last screen.
+            None => match self.block(&view.node.id) {
+                Some(ended) => ended,
+                None => return Ok(None),
+            },
         };
         self.client.resize(&block, view.size).await?;
         // An agent that `teia mcp` started doesn't have them yet.
@@ -122,7 +183,7 @@ impl<'a> Programs<'a> {
         view.screen.start(view.number, stream.nonce);
         self.look(&view.node.id).await?;
         self.report();
-        Ok(stream)
+        Ok(Some(stream))
     }
 
     /// Makes sure that a node's terminal isn't about to be closed. If the nodes can't be read, nobody
@@ -137,7 +198,7 @@ impl<'a> Programs<'a> {
     }
 
     /// Rex ends a stream that fell behind. If the terminal is still there, this starts over.
-    async fn show_again(&mut self, view: &View) -> Result<Option<Stream>> {
+    async fn show_again(&mut self, view: &mut View) -> Result<Option<Stream>> {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let blocks = self.client.blocks(&self.session).await?;
         match self.block(&view.node.id) {
@@ -148,37 +209,27 @@ impl<'a> Programs<'a> {
         Ok(None)
     }
 
-    async fn start(&mut self, view: &View) -> Result<Block> {
-        let node = &view.node;
-        if let Some(ended) = self.block(&node.id) {
-            let _ = self.client.close(&ended).await;
-        }
-        let conversation = match node.kind {
-            Kind::Agent => Some(self.conversation(&node.id)),
-            Kind::Terminal => None,
-            Kind::Note => bail!("a note has no terminal"),
-        };
-        let spawn = Spawn {
-            size: Some(view.size),
+    async fn start(&mut self, wanted: Wanted<'_>) -> Result<On> {
+        let wanted = Wanted {
             theme: Some(self.theme),
-            ..start::spawn(self.config, node, view.dir.clone(), conversation.as_ref())?
+            ..wanted
         };
-        let block = self.client.spawn(&self.session, &spawn).await?;
-
-        self.seen.remove(&node.id);
-        let running = Running {
-            terminal: Some(to_saved(&block)),
-            claude_session: conversation.map(|c| c.id().to_owned()),
-            messaged: None,
-        };
-        note_started(self.config, &self.client, &self.session, &node.id, running).await?;
+        let node = wanted.id.to_owned();
+        let on = start::start(self.config, &self.client, &self.session, wanted).await?;
+        self.seen.remove(&node);
         self.reload()?;
-        Ok(block)
+        Ok(on)
     }
 
-    fn conversation(&self, node: &str) -> Conversation {
-        let saved = self.local.nodes.get(node);
-        Conversation::resume_or_new(saved.and_then(|r| r.claude_session.as_deref()))
+    /// An agent that ended without Sleep still owes its summary. Whether that can be noted in its file changes
+    /// nothing else.
+    fn mark_outdated(&self, node: &str) {
+        let running = self.local.nodes.get(node);
+        if running.is_some_and(Running::owes_summary) {
+            let command = Command::MarkOutdated { node: node.into() };
+            let nothing = teia_core::Programs::new();
+            let _ = store::change(&self.config.project, command, &Actor::User, &nothing);
+        }
     }
 
     async fn resize(&self, node: &str, size: Size) -> Result<()> {
@@ -216,9 +267,11 @@ impl<'a> Programs<'a> {
         if now == before.as_ref() {
             return Ok(());
         }
-        if now.is_some_and(|seen| seen.doing == Doing::Ended)
-            && let Some(view) = view.filter(|view| view.node.id == node)
-        {
+        let has_ended = now.is_some_and(|seen| seen.doing == Doing::Ended);
+        if has_ended {
+            self.mark_outdated(&node);
+        }
+        if has_ended && let Some(view) = view.filter(|view| view.node.id == node) {
             view.screen.data(ENDED.into());
         }
         self.report();
@@ -357,7 +410,7 @@ mod tests {
                 block: block.into(),
             }),
             claude_session: Some("talk".into()),
-            messaged: None,
+            ..Default::default()
         }
     }
 

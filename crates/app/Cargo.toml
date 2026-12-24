@@ -19,6 +19,7 @@ claude = { workspace = true }
 mcp-client = { workspace = true }
 notify = { workspace = true }
 rex = { workspace = true }
+rustix = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
 teia-core = { workspace = true }
@@ -27,6 +28,8 @@ term = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+# Cargo also builds the `teia` that tests start with this, so no test can pay for a summary.
+claude = { workspace = true, features = ["testing"] }
 rex = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
 i-slint-backend-testing = { workspace = true }

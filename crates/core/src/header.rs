@@ -24,6 +24,12 @@ pub fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String>
             None => drop(fields.remove("dir")),
         }
     }
+    if after.outdated != before.outdated {
+        match after.outdated {
+            true => set(&mut fields, "outdated", true.into()),
+            false => drop(fields.remove("outdated")),
+        }
+    }
     if after.edges != before.edges {
         set_edges(&mut fields, &before.edges, &after.edges);
     }

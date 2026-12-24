@@ -2,7 +2,8 @@
 
 Questions that came up while you slept, what a subagent recommended, what was done, and how to reverse it.
 
-Paid prompts used: 0 of about 10.
+Paid prompts used: 2 of about 10, both short Haiku ones for the sleep step: one to make a conversation that used a tool, one to
+summarise it. Both worked. They left a transcript in `~/.claude/projects/-tmp-claude-1000-s-539340423341-scratchpad-step5-paid/`.
 
 ## Decisions
 
@@ -77,6 +78,14 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 23. **Which model writes summaries?** Done: the conversation's own. A long conversation is read at full price.
 24. **Hold back a summary when the working limit is reached?** Done: no, it only counts in the pill.
 
+24a. **A cap on how many summaries are written when teia opens?** Done: no cap, but one at a time and once each per opening.
+     See 20: this is the part that can spend money without you asking.
+
+24b. **Which failed summaries are tried again by themselves?** Done: only those that probably cost nothing, such as no network.
+     After a wrong answer or a timeout, teia waits for a new turn, or for Resume and then Sleep.
+24c. **Agents from before this change have no note of whether they were ever used.** Done: if such an agent has no saved
+     conversation, it shows as expired instead of quietly starting a new one. Make a new agent in that case.
+
 ### Search, saved output and archive
 25. **Ctrl+K while in a terminal** opens search, as `idea.md` says. **You may notice**: it takes "delete to end of line"
     away from the shell and Claude Code.
@@ -129,3 +138,6 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 - Deleting a node and undoing that in the instant its program starts may show "it was deleted" although it's back.
   Found by reading, not reproduced.
 - The `→` on a repeated tree row, and patterned lines on a real graphics card, haven't been looked at.
+- Unsent text in an agent's prompt is recognised from how Claude Code 2.1.355 draws its screen. If a later version looks different,
+  Sleep may close an agent without warning about unsent text.
+- A summary refused because someone changed its text meanwhile was paid for, and is still tried again at the next opening.

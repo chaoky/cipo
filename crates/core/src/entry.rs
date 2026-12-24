@@ -1,7 +1,7 @@
 //! A change as it's written down: before it's made, so that it can be finished, and in the log.
 
 use crate::{
-    Actor, Detail, Terminal, Verb,
+    Actor, Covered, Detail, Terminal, Verb,
     files::{inside, read_bytes, remove, write},
     settings::SETTINGS,
 };
@@ -27,12 +27,15 @@ pub struct Entry {
     pub files: Vec<FileChange>,
     /// The terminals that go with it.
     pub close: Vec<Terminal>,
+    /// What the node's new summary was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summarised: Option<Covered>,
 }
 
 impl Entry {
     /// Whether it changes nothing.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.close.is_empty()
+        self.files.is_empty() && self.close.is_empty() && self.summarised.is_none()
     }
 
     /// Whether it only changes nodes that are there before and after it. Then either all of them can have it
@@ -253,6 +256,7 @@ mod tests {
                 after: None,
             }],
             close: vec![("s".to_owned(), "b".to_owned()).into()],
+            summarised: None,
         };
         let line = serde_json::to_string(&entry).unwrap();
         assert_eq!(

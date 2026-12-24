@@ -42,14 +42,20 @@ Write for the reader: the flow of data should be clear at a glance.
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
   what to run for a node, `doing.rs` works out its status.
-- `teia mcp`, `teia session` and `teia message` are started by Claude Code, not by the window: its
-  tools, and the hooks in the plugin that `claude::plugin` writes. They use `programs/agent.rs`,
-  `close.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
+- `teia mcp`, `teia session`, `teia turn` and `teia message` are started by Claude Code, not by the window:
+  its tools, and the hooks in the plugin that `claude::plugin` writes. They use the same files in
+  `programs/`: `agent.rs`, `start.rs`, `sleep.rs`, `close.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
   `Local::update`.
 - **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
   in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
   `store::undo` takes back the last one in the log. Before closing a deleted node's terminal, ask
   `store::start_closing`, because the node may be back.
+- **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
+  They hold the node's lock (`core/src/locks.rs`), which is what stops two programs for one conversation.
+- **Summaries cost the user money.** Only `teia summarise` asks for one (`programs/summary.rs`), and
+  `store::begin_summary` decides under the lock who may, so nothing is asked for twice. Never ask in a loop.
+  A build for tests (the `testing` feature of `claude`) refuses to start the real `claude` for it; tests use
+  `tests/fake_claude`, which counts. `cargo test` leaves such a build in `target/debug/teia`.
 - After starting a program, save its terminal with `programs::close::note_started`: the node may have been
   deleted meanwhile, and nobody else would close it.
 

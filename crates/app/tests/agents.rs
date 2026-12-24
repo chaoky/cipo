@@ -102,7 +102,10 @@ fn the_window_follows_an_agent_it_did_not_start() {
         local.nodes[id].terminal.clone().unwrap()
     };
     let says = |id: &str, program| Programs::from([(terminal(id), program)]);
-    assert_eq!(program("works"), says("works", Program::Working));
+    assert_eq!(
+        program("works"),
+        says("works", Program::Working(String::new()))
+    );
     assert_eq!(program("asks"), says("asks", Program::Resting));
     assert_eq!(program("dev"), Programs::new(), "it has none");
     let before = Local::load(folder.path()).unwrap();

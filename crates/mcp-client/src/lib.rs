@@ -24,8 +24,12 @@ pub struct Tools {
     pub project: PathBuf,
     /// The node of the agent that's asking.
     pub node: String,
-    /// Starts Claude Code for a node.
+    /// Starts Claude Code for a node, with its old conversation if it has one. Finds it if it's on already.
     pub start_agent: With<String, Started>,
+    /// Starts the program of a terminal, unless it's on already.
+    pub start_terminal: With<String, ()>,
+    /// Ends a node's program, and has the summary of an agent written. The error can be a [`Refusal`].
+    pub stop: With<String, ()>,
     /// Asks what a node's program is doing.
     pub ask: With<String, Programs>,
     /// Ends the program in a terminal, whatever it's doing.
@@ -50,6 +54,12 @@ pub enum Readiness {
     /// It asks this first, such as whether to trust the folder.
     NeedsUser(String),
     Starting,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct Program {
+    /// The node's ID.
+    id: String,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -352,6 +362,46 @@ impl Tools {
         Ok(with_warning(answer, done.warning))
     }
 
+    /// Start an agent that's asleep, or a terminal that's off. An agent goes on with its conversation.
+    ///
+    /// The answer for an agent has its name, for SendMessage. One that's on already stays as it is, and the answer
+    /// is the same.
+    #[tool(annotations(destructive_hint = false))]
+    async fn start_node(
+        &self,
+        Parameters(Program { id }): Parameters<Program>,
+    ) -> Result<String, String> {
+        let node = self.node(&id)?;
+        let started = match node.kind {
+            Kind::Note => Err(Refusal::NothingToStart.into()),
+            Kind::Terminal => (self.start_terminal)(id.clone())
+                .await
+                .map(|()| json!({ "started": id })),
+            Kind::Agent => {
+                let started = (self.start_agent)(id).await;
+                started.map(|started| json!({ "agent": session(Ok(started)) }))
+            }
+        };
+        let answer = started.map_err(|error| why_not_started(&node, error))?;
+        Ok(answer.to_string())
+    }
+
+    /// Put an agent to sleep, or close a terminal. Its node stays, and start_node starts it again.
+    ///
+    /// An agent keeps its conversation, and a summary of it is written into its node a little later. If it's
+    /// working, or the user has typed something there, this is refused. You can't stop your own node.
+    #[tool(annotations(destructive_hint = false))]
+    async fn stop_node(
+        &self,
+        Parameters(Program { id }): Parameters<Program>,
+    ) -> Result<String, String> {
+        if self.node(&id)?.kind == Kind::Note {
+            return Err("A note has nothing to stop.".into());
+        }
+        (self.stop)(id.clone()).await.map_err(explain)?;
+        Ok(json!({ "stopped": id }).to_string())
+    }
+
     /// Take back your last change to the map, if nobody has changed anything since. Deleting a node, and
     /// every change to edges and their kinds, can be undone.
     ///
@@ -374,6 +424,11 @@ impl Tools {
             answer["warning"] = warning.into();
         }
         Ok(answer.to_string())
+    }
+
+    fn node(&self, id: &str) -> Result<Node, String> {
+        let node = self.load()?.get(id).cloned();
+        node.ok_or_else(|| explain_refusal(Refusal::NoNode(id.into())))
     }
 
     fn load(&self) -> Result<Project, String> {
@@ -487,15 +542,25 @@ fn read_version(text: &str) -> Result<Version, String> {
 fn explain_refusal(refusal: Refusal) -> String {
     match &refusal {
         Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
-        Refusal::Working { title } => {
-            format!("\"{title}\" is working. Wait for it, or ask the user to interrupt it.")
+        Refusal::Working { .. } => {
+            let refusal = refusal.to_string();
+            refusal.replace("or interrupt it", "or ask the user to interrupt it")
+        }
+        Refusal::Unsent { title } => {
+            format!("The user has unsent text in \"{title}\". Leave it on.")
+        }
+        Refusal::Expired { title } | Refusal::Elsewhere { title } => {
+            format!("\"{title}\" can't be resumed: {refusal}.")
         }
         Refusal::Changed { title } => format!(
             "\"{title}\" has changed since you read it. Nothing was changed. Read it again with \
              read_node, and use its new version."
         ),
         Refusal::Late => format!("{refusal} {UNDOABLE}"),
-        Refusal::Own
+        Refusal::Own(_)
+        | Refusal::NothingToStart
+        | Refusal::NoRex
+        | Refusal::MovedOn { .. }
         | Refusal::Unknown { .. }
         | Refusal::NotYours
         | Refusal::Moved { .. }
@@ -511,7 +576,26 @@ fn explain_refusal(refusal: Refusal) -> String {
 }
 
 fn explain(error: anyhow::Error) -> String {
-    format!("{error:#}")
+    match error.downcast::<Refusal>() {
+        Ok(refusal) => explain_refusal(refusal),
+        Err(error) => format!("{error:#}"),
+    }
+}
+
+fn why_not_started(node: &Node, error: anyhow::Error) -> String {
+    let title = &node.title;
+    let is_lost = matches!(
+        error.downcast_ref(),
+        Some(Refusal::Expired { .. } | Refusal::Elsewhere { .. })
+    );
+    match (error.is::<Refusal>(), is_lost && !node.body.is_empty()) {
+        (_, true) => format!(
+            "{} Its summary is in read_node; create a new agent to go on from it.",
+            explain(error)
+        ),
+        (true, false) => explain(error),
+        (false, _) => format!("\"{title}\" didn't start: {error:#}"),
+    }
 }
 
 fn has_words(node: &Node, query: &str) -> bool {
@@ -559,6 +643,10 @@ fn whole(project: &Project, node: &Node) -> Value {
     let mut answer = brief(node);
     answer["text"] = json!(node.body);
     answer["dir"] = json!(node.dir);
+    if node.outdated {
+        // The conversation went on after this text was written.
+        answer["outdated"] = true.into();
+    }
     answer["edges"] = node
         .edges
         .iter()
@@ -589,6 +677,7 @@ impl ServerHandler for Tools {
                  the version you read, and is refused if the user has changed the node since: read \
                  it again, and keep what they wrote. undo takes back your last change, if you deleted a node \
                  or changed edges. \
+                 SendMessage only reaches an agent that's on, so call start_node first if it's asleep. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \
                  work, send it a message only if you can't do it, with the reason. Say nothing back \
@@ -611,7 +700,7 @@ pub fn serve(tools: Tools) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use teia_core::{Local, Program};
+    use teia_core::Local;
 
     fn tools() -> (tempfile::TempDir, Tools) {
         let folder = tempfile::tempdir().unwrap();
@@ -640,6 +729,8 @@ mod tests {
                     })
                 })
             }),
+            start_terminal: Box::new(|_| Box::pin(async { Ok(()) })),
+            stop: Box::new(|_| Box::pin(async { Ok(()) })),
             ask: Box::new(|_| Box::pin(async { anyhow::bail!("Rex isn't running") })),
             close: Box::new(|_| Box::pin(async { anyhow::bail!("Rex isn't running") })),
         };
@@ -676,10 +767,11 @@ mod tests {
         .unwrap();
     }
 
-    fn says(program: Program) -> With<String, Programs> {
+    fn says(program: teia_core::Program) -> With<String, Programs> {
         Box::new(move |_| {
             let terminal = ("s".to_owned(), "b".to_owned()).into();
-            Box::pin(async move { Ok([(terminal, program)].into()) })
+            let programs = [(terminal, program.clone())].into();
+            Box::pin(async move { Ok(programs) })
         })
     }
 
@@ -694,7 +786,7 @@ mod tests {
         give_terminal(&folder, "root");
         let unknown = delete(&tools, "root", None).await.unwrap_err();
         assert!(unknown.contains("nobody knows if \"Shop\""), "{unknown}");
-        tools.ask = says(Program::Working);
+        tools.ask = says(teia_core::Program::Working("a test".into()));
         let working = delete(&tools, "root", None).await.unwrap_err();
         assert!(
             working.contains("ask the user to interrupt it"),
@@ -703,7 +795,7 @@ mod tests {
         assert_eq!(tools.load().unwrap().nodes.len(), 2);
 
         // It's idle, but Rex goes away before it can be closed.
-        tools.ask = says(Program::Resting);
+        tools.ask = says(teia_core::Program::Resting);
         let gone = json(delete(&tools, "root", None).await);
         let still_open = gone["still_open"].as_str().unwrap();
         assert!(still_open.starts_with("Rex isn't running. teia closes it"));
@@ -871,6 +963,63 @@ mod tests {
                 .await,
         );
         assert_eq!(made["agent"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn starts_and_stops_what_has_a_program() {
+        let (folder, mut tools) = tools();
+        let nodes = folder.path().join(".teia/nodes");
+        for kind in ["note", "terminal"] {
+            let text = format!("+++\nkind = \"{kind}\"\ntitle = \"{kind}\"\n+++\n");
+            std::fs::write(nodes.join(format!("{kind}.md")), text).unwrap();
+        }
+        let id = |id: &str| Parameters(Program { id: id.into() });
+        let agent = json(tools.start_node(id("root")).await);
+        assert_eq!(agent["agent"]["session_id"], "session of root");
+        assert_eq!(
+            json(tools.start_node(id("terminal")).await),
+            json!({ "started": "terminal" })
+        );
+        assert_eq!(
+            json(tools.stop_node(id("root")).await),
+            json!({ "stopped": "root" })
+        );
+        assert_eq!(
+            tools.start_node(id("note")).await.unwrap_err(),
+            "A note has nothing to start."
+        );
+        assert!(tools.stop_node(id("note")).await.is_err());
+        assert!(
+            tools
+                .start_node(id("x"))
+                .await
+                .unwrap_err()
+                .contains("search_nodes")
+        );
+
+        let title = || "Checkout".to_owned();
+        tools.start_agent = Box::new(move |_| {
+            Box::pin(async move { Err(Refusal::Expired { title: title() }.into()) })
+        });
+        assert_eq!(
+            tools.start_node(id("pay")).await.unwrap_err(),
+            "\"Checkout\" can't be resumed: transcript expired. Its summary is in read_node; create a new \
+             agent to go on from it."
+        );
+        let none = tools.start_node(id("root")).await.unwrap_err();
+        assert!(!none.contains("summary"), "it has none: {none}");
+        tools.start_agent = Box::new(|_| Box::pin(async { anyhow::bail!("there is no folder x") }));
+        assert_eq!(
+            tools.start_node(id("root")).await.unwrap_err(),
+            "\"Shop\" didn't start: there is no folder x"
+        );
+        tools.stop = Box::new(move |_| {
+            Box::pin(async move { Err(Refusal::Unsent { title: title() }.into()) })
+        });
+        assert_eq!(
+            tools.stop_node(id("root")).await.unwrap_err(),
+            "The user has unsent text in \"Checkout\". Leave it on."
+        );
     }
 
     #[tokio::test]

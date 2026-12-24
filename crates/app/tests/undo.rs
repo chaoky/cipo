@@ -5,9 +5,12 @@ mod shop;
 use app::{App, Config, Message, ui::Keyboard};
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
-use slint::{ComponentHandle, Model, platform::Key};
+use slint::{
+    ComponentHandle, Model,
+    platform::{Key, WindowEvent},
+};
 use std::{fs, fs::Permissions, os::unix::fs::PermissionsExt, time::Duration};
-use teia_core::Edge;
+use teia_core::{Edge, Local, Terminal};
 
 /// Until a toast is gone.
 const TOAST: Duration = Duration::from_millis(8100);
@@ -522,4 +525,40 @@ fn a_deletion_that_is_not_in_the_log_does_not_bring_back_the_one_before() {
 fn labels(shop: &Shop) -> Vec<String> {
     let kinds = shop.teia().get_kinds();
     kinds.iter().map(|kind| kind.label.to_string()).collect()
+}
+
+/// "Gamma" is an agent without a summary, so its menu only has Sleep while it has a terminal.
+fn with_an_agent_that_is_on() -> Shop {
+    let shop = open();
+    let text = "+++\nkind = \"agent\"\ntitle = \"Gamma\"\n+++\n";
+    fs::write(shop.file("g"), text).unwrap();
+    set_terminal(&shop, Some(("s".to_owned(), "b".to_owned()).into()));
+    shop.click_on("Gamma");
+    shop
+}
+
+fn set_terminal(shop: &Shop, terminal: Option<Terminal>) {
+    let change = |local: &mut Local| {
+        local.nodes.entry("g".into()).or_default().terminal = terminal;
+    };
+    Local::update(shop.folder.path(), change).unwrap();
+    shop.reload();
+}
+
+#[test]
+fn a_click_on_sleep_does_not_delete_when_the_menu_has_just_changed() {
+    let shop = with_an_agent_that_is_on();
+    shop.click_on("Actions");
+    let position = centre(&shop.find("Sleep").unwrap());
+    shop.send(WindowEvent::PointerMoved { position });
+    // Somebody else puts it to sleep, and Delete takes that place.
+    set_terminal(&shop, None);
+    assert!(shop.find("Sleep").is_none());
+    let delete = shop.find("Delete").unwrap();
+    assert_eq!(centre(&delete), position);
+    shop.click(position);
+    assert!(shop.has("g"), "the user can't have read it");
+    mock_elapsed_time(PAUSE);
+    shop.click(position);
+    assert!(!shop.has("g"));
 }

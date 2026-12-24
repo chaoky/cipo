@@ -1,5 +1,5 @@
 use crate::header;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
@@ -35,6 +35,9 @@ pub struct Node {
     pub dir: Option<String>,
     #[serde(default = "first_version")]
     pub version: u64,
+    /// An agent's summary is older than its conversation. Only for people, git and other computers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
     /// In the order they're shown. Written by `edge_lines`, because `toml` would spread each one
     /// over several lines.
     #[serde(default, skip_serializing)]
@@ -96,6 +99,10 @@ impl Node {
         let (header, body) = split(text)?;
         // Blank lines stand in for the first fence, so that errors give the file's line numbers.
         let node: Self = toml::from_str(&format!("\n{header}"))?;
+        ensure!(
+            !node.outdated || node.kind == Kind::Agent,
+            "only an agent can be outdated"
+        );
         Ok(Self {
             id: id.into(),
             body: body.trim().to_owned(),
@@ -307,6 +314,26 @@ The template is ready. **Nothing sends yet.**
             let text = error.to_string();
             assert!(text.contains(&format!("line {line}")), "{text}");
         }
+    }
+
+    #[test]
+    fn only_a_summary_can_be_outdated() {
+        let node = Node::parse("7f3a", FILE).unwrap();
+        let marked = Node {
+            outdated: true,
+            ..node.clone()
+        };
+        let text = marked.to_text_over(FILE).unwrap();
+        assert!(text.contains("\noutdated = true\n"), "{text}");
+        assert_eq!(Node::parse("7f3a", &text).unwrap(), marked);
+        assert_eq!(node.to_text_over(&text).unwrap(), FILE);
+        assert_eq!(
+            Node::parse("7f3a", &marked.to_text().unwrap()).unwrap(),
+            marked
+        );
+        assert!(marked.version().same_content(node.version()));
+        let note = text.replace("\"agent\"", "\"note\"");
+        assert!(Node::parse("7f3a", &note).is_err());
     }
 
     #[test]

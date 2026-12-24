@@ -49,8 +49,35 @@ pub fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, 
     Ok(entry)
 }
 
+/// What agents did since only changes their summaries, and stays when this is taken back.
 fn latest(folder: &Path) -> Option<Entry> {
-    serde_json::from_str(&log::last(folder).ok()??).ok()
+    let read = |line: &str| serde_json::from_str::<Entry>(line).ok();
+    let is_change = |line: &str| read(line).is_none_or(|entry| !entry.did.is_status());
+    let mut lines = log::since(folder, is_change).ok()??;
+    let latest = read(&lines.pop()?)?;
+    let since = lines.iter().rev().filter_map(|line| read(line));
+    let mut files = since.flat_map(|entry| entry.files);
+    files.try_fold(latest, |latest, file| with_status(latest, &file))
+}
+
+/// The same change, as if this had come before it.
+fn with_status(mut entry: Entry, status: &FileChange) -> Option<Entry> {
+    let mut files = entry.files.iter_mut();
+    let file = files.find(|file| file.path == status.path && file.after == status.before);
+    let (Some(file), Some(after)) = (file, &status.after) else {
+        return Some(entry);
+    };
+    if let (Place::Node(id), Some(before)) = (&file.path, &file.before) {
+        let (old, new) = (Node::parse(id, before).ok()?, Node::parse(id, after).ok()?);
+        let with_status = Node {
+            body: new.body,
+            outdated: new.outdated,
+            ..old
+        };
+        file.before = Some(with_status.to_text_over(before).ok()?);
+    }
+    file.after = status.after.clone();
+    Some(entry)
 }
 
 /// A file that isn't as the change left it.

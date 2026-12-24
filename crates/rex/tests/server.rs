@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use rex::{
-    Action, Activity, Block, Client, Event, Input, Key, Mods, Size, Status, Stream,
+    Action, Activity, Block, Client, Event, Input, Key, Mods, Program, Size, Status, Stream,
     testing::{Server, plain_shell, text_when},
 };
 use std::time::Duration;
@@ -150,4 +150,28 @@ async fn programs_that_connect_at_once_share_a_session() -> Result<()> {
     let sessions = sessions.into_iter().collect::<Result<Vec<_>>>()?;
     assert!(sessions.iter().all(|session| *session == sessions[0]));
     Ok(())
+}
+
+/// Rex gives a long scrollback in parts, and the screen is in the last one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_screen_is_read_below_a_long_scrollback() -> Result<()> {
+    let server = Server::start().await?;
+    let (client, _events) = Client::connect(&server.socket()).await?;
+    let session = client.open_session("teia").await?;
+    let line = "\\033[3%dm%d words and more words, until the line is long ─── é\\033[0m\\r\\n";
+    let print = format!("BEGIN {{ for (i = 0; i < 40000; i++) printf \"{line}\", i % 8, i }}");
+    let script = format!("awk '{print}'; printf 'the end'; exec cat");
+    let mut spawn = plain_shell();
+    spawn.program = Program::Direct(["/bin/sh", "-c", &script].map(Into::into).into());
+    let block = client.spawn(&session, &spawn).await?;
+    for _ in 0..100 {
+        let screen = client.screen(&block).await?;
+        if screen.contains("the end") {
+            assert!(screen.len() > 2_000_000, "{}", screen.len());
+            assert!(screen.contains("39999 words"));
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the end never came");
 }

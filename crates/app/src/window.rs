@@ -250,8 +250,13 @@ impl Window {
         teia.set_terminal(matches!(focus, Some(Focus::Terminal { .. })));
         teia.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
-            Some(Focus::Text { blocks, editable }) => {
+            Some(Focus::Text {
+                blocks,
+                editable,
+                placeholder,
+            }) => {
                 teia.set_editable(editable);
+                teia.set_placeholder(placeholder.into());
                 blocks
             }
             Some(Focus::Editor { node, text, caret }) => {
@@ -473,6 +478,8 @@ fn kind(kind: ui::Kind) -> Kind {
 
 fn verb(verb: ui::Verb) -> Verb {
     match verb {
+        ui::Verb::Resume => Verb::Resume,
+        ui::Verb::Sleep => Verb::Sleep,
         ui::Verb::Delete => Verb::Delete,
     }
 }

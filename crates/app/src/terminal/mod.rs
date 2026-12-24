@@ -61,6 +61,8 @@ struct State {
 struct Showing {
     node: Node,
     dir: PathBuf,
+    /// Whether its program may start now, if it isn't on.
+    start: bool,
 }
 
 impl State {
@@ -105,10 +107,18 @@ impl Pane {
     pub fn follow(&self, focus: Option<&Focus>) {
         let current = self.state.borrow().showing.clone().map(|s| s.node.id);
         match focus {
-            Some(Focus::Terminal { node, dir, ended }) => {
+            Some(Focus::Terminal {
+                node,
+                dir,
+                ended,
+                start,
+            }) => {
                 if current.as_ref() != Some(&node.id) {
-                    let (node, dir) = (node.clone(), dir.clone());
-                    self.begin(Some(Showing { node, dir }));
+                    self.begin(Some(Showing {
+                        node: node.clone(),
+                        dir: dir.clone(),
+                        start: *start,
+                    }));
                 }
                 self.state.borrow_mut().mode.ended = *ended;
             }
@@ -137,6 +147,7 @@ impl Pane {
                 number: state.number,
                 node: showing.node,
                 dir: showing.dir,
+                start: showing.start,
                 size,
                 screen: self.screen.clone(),
             }))),
@@ -195,7 +206,7 @@ impl Pane {
         let wanted = state.number == number && !state.mode.ended;
         drop(state);
         if wanted {
-            self.restart();
+            self.show_again(false);
         }
     }
 
@@ -261,7 +272,7 @@ impl Pane {
             Some(Act::Scroll(rows)) => self.screen.scroll(rows),
             Some(Act::Press) => self.screen.press(x, y),
             Some(Act::Drag) => self.screen.drag(x, y),
-            Some(Act::Restart) => self.restart(),
+            Some(Act::Restart) => self.show_again(true),
         }
     }
 
@@ -272,9 +283,9 @@ impl Pane {
         }
     }
 
-    fn restart(&self) {
+    fn show_again(&self, start: bool) {
         let showing = self.state.borrow().showing.clone();
-        self.begin(showing);
+        self.begin(showing.map(|showing| Showing { start, ..showing }));
     }
 
     fn send(&self, input: Input) {

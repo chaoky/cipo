@@ -7,7 +7,7 @@ use crate::{
     text,
     typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
 };
-use std::{fmt, mem};
+use std::{collections::BTreeSet, fmt, mem};
 use teia_core::{
     Collapsed, Command, Detail, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode,
     Node, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
@@ -78,6 +78,8 @@ pub enum Message {
     Loaded(Result<Loaded, String>),
     /// What only this computer knows was read again.
     Local(Local),
+    /// The conversations that Claude Code still has.
+    Transcripts(BTreeSet<String>),
     /// What became of a command.
     Applied(Result<Done, Failed>),
     /// What became of something that was typed.
@@ -122,6 +124,10 @@ pub enum Effect {
     SaveLater,
     /// End the program of a node that was deleted.
     Close(Terminal),
+    /// Start the program of the node with this ID, without opening it.
+    Start(String),
+    /// End it, and have its summary written.
+    Sleep(String),
     /// Bring the selected node into view.
     Reveal,
     /// Bring the tree row with this key into view.
@@ -153,6 +159,7 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         other => other,
     };
     let effects = take(model, message);
+    end_opening(model);
     if let Some(reason) = table::drop_renamed(model) {
         model.problems.lost_name = Some(LostName::Left(reason));
     }
@@ -166,13 +173,13 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Open(id) => {
             let effects = select(model, &id);
             model.focus = model.selected.is_some();
-            open_empty(model);
+            open(model);
             return effects;
         }
         Message::Toggle(id) => toggle(&mut model.collapsed, id),
         Message::SwitchView => {
             model.focus = !model.focus && model.selected.is_some();
-            open_empty(model);
+            open(model);
         }
         Message::NextNeeding => {
             if let Some(id) = next_needing(model) {
@@ -186,7 +193,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             });
             return vec![Effect::Apply(Command::Create(new_node(kind, from)))];
         }
-        Message::Do { verb, node } => return act(verb, node),
+        Message::Do { verb, node } => return act(model, verb, node),
         Message::Undo => return model.undo.clone().map(Effect::Undo).into_iter().collect(),
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return table::update(model, message),
@@ -243,6 +250,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
         Message::Local(local) => model.local = local,
+        Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Applied(Err(Failed::Refused(refusal))) => {
             model.problems.refused = Some(refusal.to_string());
@@ -250,7 +258,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Applied(Err(Failed::Broken(reason))) => model.problems.broken = Some(reason),
         Message::Saved(save, result) => return saved(model, save, result),
         Message::News(news) => take_in(model, news),
-        Message::Unreadable { node, reason } => unopened(model, node, "can't be shown", &reason),
+        Message::Unreadable { node, reason } => unopened(model, node, false, &reason),
     }
     vec![]
 }
@@ -292,11 +300,20 @@ impl Message {
             | Self::UseTheirs(_)
             | Self::Loaded(_)
             | Self::Local(_)
+            | Self::Transcripts(_)
             | Self::Applied(_)
             | Self::Saved(..)
             | Self::News(_)
             | Self::Unreadable { .. } => false,
         }
+    }
+
+    /// What it does depends on which conversations can go on, so they're looked up first.
+    pub fn needs_transcripts(&self) -> bool {
+        matches!(
+            self,
+            Self::Select(_) | Self::Open(_) | Self::SwitchView | Self::Do { .. }
+        )
     }
 
     /// The user has read what went wrong with the last thing they did.
@@ -317,7 +334,7 @@ impl Message {
 }
 
 /// What a menu does with a node.
-fn act(verb: Verb, node: String) -> Vec<Effect> {
+fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     match verb {
         // It can be undone, so nobody is asked. Its text was saved just now, so its version isn't what
         // the user saw.
@@ -327,8 +344,30 @@ fn act(verb: Verb, node: String) -> Vec<Effect> {
         | Verb::AddEdge
         | Verb::RemoveEdge
         | Verb::EditKind
-        | Verb::Undo => vec![],
+        | Verb::Undo
+        | Verb::Summarise
+        | Verb::MarkOutdated => vec![],
+        Verb::Resume => if_possible(model, verb, node, Effect::Start),
+        Verb::Sleep => {
+            model.opening = None;
+            if_possible(model, verb, node, Effect::Sleep)
+        }
     }
+}
+
+/// The menu can have been open for a while.
+fn if_possible(
+    model: &mut Model,
+    verb: Verb,
+    node: String,
+    effect: fn(String) -> Effect,
+) -> Vec<Effect> {
+    match model.action(verb, &node) {
+        Some(action) if action.refused.is_none() => return vec![effect(node)],
+        Some(action) => model.problems.refused = action.refused.map(|why| why.to_string()),
+        None => {}
+    }
+    vec![]
 }
 
 fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
@@ -374,7 +413,8 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
         }
         Verb::AddEdge => effects.extend(table::added(model, &before)),
         Verb::RemoveEdge | Verb::EditKind => {}
-        Verb::Edit => {}
+        // The last four aren't the window's commands.
+        Verb::Edit | Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated => {}
     }
     effects
 }
@@ -488,6 +528,20 @@ fn edit_text(model: &mut Model, place: Option<Place>) {
         && node.kind == Kind::Note
     {
         model.typing.edit(node, line);
+    }
+}
+
+fn open(model: &mut Model) {
+    model.opening = model.selected.clone();
+    open_empty(model);
+}
+
+/// The program that was to start is there, or the user has left.
+fn end_opening(model: &mut Model) {
+    let is_open = model.focus && model.opening == model.selected;
+    let is_on = |id: &String| model.is_on(id);
+    if !is_open || model.opening.as_ref().is_some_and(is_on) {
+        model.opening = None;
     }
 }
 
@@ -654,6 +708,7 @@ fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     let id = Some(node.id.clone());
     if model.selected != id {
         model.selected = id;
+        model.opening = model.selected.clone();
         table::reset(model);
     }
     show_selected(model);
@@ -736,6 +791,8 @@ fn is_news(change: &Undoable) -> bool {
         Verb::AddEdge => matches!(change.detail, Some(Detail::NewNote { .. })),
         Verb::EditKind => matches!(change.detail, Some(Detail::Renamed { .. })),
         Verb::Create | Verb::Edit | Verb::Undo => false,
+        // Undo passes over them.
+        Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated => false,
     }
 }
 
@@ -776,8 +833,9 @@ fn take_in(model: &mut Model, news: News) {
         News::Online => model.problems.offline = None,
         News::Offline(reason) => model.problems.offline = Some(reason),
         News::Doing(programs) => model.programs = programs,
+        News::Refused(reason) => model.problems.refused = Some(reason),
         News::Opened(node) => opened(model, &node),
-        News::Failed { node, reason } => unopened(model, node, "didn't start", &reason),
+        News::Failed { node, reason } => unopened(model, node, true, &reason),
         News::StillOpen(reason) => {
             let problem = format!("Deleted, but its terminal is still open: {reason}");
             model.problems.refused = Some(problem);
@@ -786,14 +844,23 @@ fn take_in(model: &mut Model, news: News) {
 }
 
 /// Stays until the node opens after all, or is gone.
-fn unopened(model: &mut Model, node: String, what: &str, reason: &str) {
+fn unopened(model: &mut Model, node: String, is_off: bool, reason: &str) {
     opened(model, &node);
     let title = model.project.get(&node).map_or(&node, |n| &n.title);
+    let what = if is_off {
+        "didn't start"
+    } else {
+        "can't be shown"
+    };
     let problem = format!("{title} {what}: {reason}");
-    model
-        .problems
-        .unopened
-        .insert(0, Unopened { node, problem });
+    model.problems.unopened.insert(
+        0,
+        Unopened {
+            node,
+            is_off,
+            problem,
+        },
+    );
 }
 
 fn opened(model: &mut Model, node: &str) {
@@ -805,7 +872,7 @@ pub mod tests {
     use super::*;
     use crate::programs::{Doing, Seen};
     use std::path::Path;
-    use teia_core::{Actor, Program, Running};
+    use teia_core::{Actor, Program, Running, Summary};
 
     pub fn sample() -> Model {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
@@ -849,6 +916,72 @@ pub mod tests {
             (id.to_owned(), Seen { doing, terminal })
         };
         Message::News(News::Doing(doing.into_iter().map(seen).collect()))
+    }
+
+    /// "mail" with a conversation that can go on.
+    fn asleep() -> Model {
+        let mut model = sample();
+        let mail = Running {
+            claude_session: Some("talk".into()),
+            prompted: Some(2),
+            ..Default::default()
+        };
+        model.local.nodes.insert("mail".into(), mail);
+        update(&mut model, Message::Transcripts(["talk".into()].into()));
+        model
+    }
+
+    #[test]
+    fn a_menu_acts_on_its_own_node_and_only_if_that_still_fits() {
+        let mut model = asleep();
+        let act = |model: &mut Model, verb| {
+            let node = "mail".into();
+            let effects = update(model, Message::Do { verb, node });
+            assert!(effects.len() < 2);
+            match effects.into_iter().next() {
+                Some(Effect::Start(node)) => format!("start {node}"),
+                Some(Effect::Sleep(node)) => format!("sleep {node}"),
+                None => model.problems.refused.clone().unwrap_or_default(),
+                _ => "something else".into(),
+            }
+        };
+        // The selection can have moved on by itself.
+        update(&mut model, Message::Select("card".into()));
+        assert_eq!(act(&mut model, Verb::Resume), "start mail");
+        assert_eq!(act(&mut model, Verb::Sleep), "", "it sleeps already");
+
+        let mail = model.local.nodes.get_mut("mail").unwrap();
+        mail.terminal = Some(terminal_of("mail"));
+        update(&mut model, says([("mail", Doing::Idle)]));
+        assert_eq!(act(&mut model, Verb::Resume), "", "it's on already");
+        assert_eq!(act(&mut model, Verb::Sleep), "sleep mail");
+        update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+        assert!(act(&mut model, Verb::Sleep).contains("is working: Tests"));
+    }
+
+    #[test]
+    fn only_a_sleeping_agent_whose_conversation_is_here_is_owed_a_summary() {
+        let mut model = asleep();
+        let owed = |model: &Model| model.owed().len();
+        assert_eq!(owed(&model), 1);
+        update(&mut model, says([("mail", Doing::Idle)]));
+        assert_eq!(owed(&model), 0);
+        update(&mut model, says([("mail", Doing::Ended)]));
+        assert_eq!(owed(&model), 1);
+        let with = |change: fn(&mut Running)| {
+            let mut model = asleep();
+            change(model.local.nodes.get_mut("mail").unwrap());
+            model.owed().len()
+        };
+        assert_eq!(with(|mail| mail.summarised = Some(2)), 0);
+        assert_eq!(with(|mail| mail.prompted = None), 0);
+        assert_eq!(with(|mail| mail.summary = Some(Summary::Writing)), 0);
+        let failed = |mail: &mut Running| mail.summary = Some(Summary::Failed("x".into()));
+        assert_eq!(with(failed), 1);
+        let rejected = |mail: &mut Running| mail.summary = Some(Summary::Rejected("x".into()));
+        assert_eq!(with(rejected), 0, "it would only cost something again");
+        update(&mut model, Message::Transcripts([].into()));
+        assert_eq!(owed(&model), 0);
     }
 
     #[test]
@@ -1280,14 +1413,14 @@ pub mod tests {
     fn the_rules_hear_of_no_program_while_rex_is_away() {
         let mut model = sample();
         let doing = [
-            ("dev", Doing::Working),
+            ("dev", Doing::Working(String::new())),
             ("card", Doing::NeedsYou("?".into())),
         ];
         update(&mut model, says(doing));
         let known = model.known_programs();
         assert_eq!(
-            (known[&terminal_of("dev")], known[&terminal_of("card")]),
-            (Program::Working, Program::Resting)
+            (&known[&terminal_of("dev")], &known[&terminal_of("card")]),
+            (&Program::Working(String::new()), &Program::Resting)
         );
         let away = News::Offline("Rex isn't running".into());
         update(&mut model, Message::News(away));

@@ -16,7 +16,8 @@ use std::{
     path::PathBuf,
 };
 use teia_core::{
-    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Undoable, Verb, Way, label,
+    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Running, Summary, Talk, Undoable,
+    Verb, Way, label,
     layout::{self, Row},
 };
 
@@ -102,13 +103,17 @@ pub enum Focus {
     Terminal {
         node: Node,
         dir: PathBuf,
-        /// Its program is gone, and Enter starts a new one.
+        /// Its program is gone or didn't start, and Enter starts a new one.
         ended: bool,
+        /// The user has just opened it, so it may start.
+        start: bool,
     },
     Text {
         blocks: Vec<TextBlock>,
         /// It's a note's.
         editable: bool,
+        /// Why there's no text.
+        placeholder: &'static str,
     },
     Editor {
         node: String,
@@ -228,6 +233,8 @@ fn what_happened(model: &Model, change: &Undoable) -> String {
         (_, Verb::RemoveEdge) if change.by == Actor::User => "removed edge".into(),
         (_, Verb::RemoveEdge) => "removed an edge".into(),
         (_, Verb::Undo) => format!("brought back \"{title}\""),
+        // Undo passes over them, so nobody is told.
+        (_, Verb::Resume | Verb::Sleep | Verb::Summarise | Verb::MarkOutdated) => String::new(),
     };
     match &change.by {
         Actor::User => label(&what),
@@ -254,6 +261,8 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
     let actions = model.actions(node).into_iter();
     let named = actions.filter_map(|action| {
         let (verb, label) = match action.verb {
+            Verb::Resume => (ui::Verb::Resume, "Resume"),
+            Verb::Sleep => (ui::Verb::Sleep, "Sleep"),
             Verb::Delete => (ui::Verb::Delete, "Delete"),
             _ => return None,
         };
@@ -607,6 +616,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
             node: node.clone(),
             dir: model.project.dir_of(node),
             ended: ended(model, node),
+            start: model.opening.as_ref() == Some(&node.id),
         }
     } else {
         // A text that isn't saved yet is still the user's.
@@ -615,14 +625,29 @@ fn focus(model: &Model, node: &Node) -> Focus {
         Focus::Text {
             blocks: text::blocks(text),
             editable: node.kind == Kind::Note,
+            placeholder: placeholder(model, node),
         }
+    }
+}
+
+fn placeholder(model: &Model, node: &Node) -> &'static str {
+    match (node.kind, model.talk(node)) {
+        (Kind::Note | Kind::Terminal, _) => "Nothing here yet",
+        _ if model.is_summarised(node) => "Writing its summary…",
+        (Kind::Agent, Talk::Expired) => {
+            "Claude Code has deleted this conversation, and it has no summary."
+        }
+        (Kind::Agent, _) => "Asleep, without a summary",
     }
 }
 
 /// As last told, because without Rex a terminal that ended is still gone.
 fn ended(model: &Model, node: &Node) -> bool {
-    let seen = model.programs.get(&node.id);
-    seen.is_some_and(|seen| seen.doing == Doing::Ended)
+    let has_ended = model.programs.get(&node.id);
+    let has_ended = has_ended.is_some_and(|seen| seen.doing == Doing::Ended);
+    let mut unopened = model.problems.unopened.iter();
+    let has_failed = unopened.any(|unopened| unopened.node == node.id && unopened.is_off);
+    has_ended || has_failed && !model.is_on(&node.id)
 }
 
 fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
@@ -631,8 +656,11 @@ fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
         id: node.id.as_str().into(),
         kind: kind(node.kind),
         title: node.title.as_str().into(),
-        status: status(node.kind, doing),
-        tip: tip(node, doing).into(),
+        status: match model.is_summarised(node) {
+            true => Status::Working,
+            false => status(node.kind, doing),
+        },
+        tip: tip(model, node, doing).into(),
         attention: attention(model, inside, node).into(),
     }
 }
@@ -650,7 +678,7 @@ fn status(kind: Kind, doing: Option<&Doing>) -> Status {
         (Kind::Note, _) => Status::None,
         (_, None | Some(Doing::Ended)) => Status::Resting,
         (_, Some(Doing::Idle)) => Status::Idle,
-        (_, Some(Doing::Working)) => Status::Working,
+        (_, Some(Doing::Working(_) | Doing::Starting)) => Status::Working,
         (_, Some(Doing::NeedsYou(_))) => Status::NeedsYou,
     }
 }
@@ -667,18 +695,39 @@ fn status_name(kind: Kind, status: Status) -> &'static str {
     }
 }
 
-/// The status, and below it the question or what the node says.
-fn tip(node: &Node, doing: Option<&Doing>) -> String {
+/// The status, and below it the question, what it's at, or what the node says.
+fn tip(model: &Model, node: &Node, doing: Option<&Doing>) -> String {
+    if model.is_summarised(node) {
+        return "Working\nWriting its summary".into();
+    }
     let status = status_name(node.kind, status(node.kind, doing));
     let more = match doing {
-        Some(Doing::NeedsYou(question)) => question.clone(),
+        Some(Doing::NeedsYou(on) | Doing::Working(on)) if !on.is_empty() => on.clone(),
         _ => node.gist(),
     };
-    [status, &more]
+    let missing = missing(model, node).unwrap_or_default();
+    [status, &missing, &more]
         .into_iter()
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// What a sleeping agent's summary lacks, and why.
+fn missing(model: &Model, node: &Node) -> Option<String> {
+    let running = model.running(node);
+    let is_owed = node.outdated || running.is_some_and(Running::owes_summary);
+    if node.kind != Kind::Agent || model.is_on(&node.id) || !is_owed {
+        return None;
+    }
+    let what = match node.body.is_empty() {
+        true => "It has no summary",
+        false => "Its summary is out of date",
+    };
+    Some(match running.and_then(|running| running.summary.as_ref()) {
+        Some(Summary::Failed(reason) | Summary::Rejected(reason)) => format!("{what}: {reason}"),
+        _ => what.into(),
+    })
 }
 
 fn own_attention(model: &Model, node: &Node) -> &'static str {
@@ -795,11 +844,11 @@ mod tests {
         let mut model = sample();
         model.project.settings.max_working_agents = 1;
         let doing = [
-            ("card", Doing::Working),
-            ("cart", Doing::Working),
+            ("card", Doing::Working(String::new())),
+            ("cart", Doing::Working(String::new())),
             ("mail", Doing::Idle),
             ("pay", Doing::NeedsYou("Which?".into())),
-            ("dev", Doing::Working),
+            ("dev", Doing::Working(String::new())),
         ];
         update(&mut model, says(doing));
         let shown = view(&model);
@@ -832,9 +881,9 @@ mod tests {
         let mut model = sample();
         let refused = |model: &Model| {
             let shown = view(model);
-            let labels: Vec<_> = shown.actions.iter().map(|a| a.label.as_str()).collect();
-            assert_eq!(labels, ["Delete"]);
-            shown.actions[0].refused.to_string()
+            let mut actions = shown.actions.iter();
+            let delete = actions.find(|action| action.label == "Delete");
+            delete.unwrap().refused.to_string()
         };
         assert!(view(&model).actions.is_empty(), "nothing is selected");
         update(&mut model, Message::Select("card".into()));
@@ -850,12 +899,162 @@ mod tests {
         };
         update(&mut model, Message::Local(local));
         assert!(refused(&model).starts_with("Rex isn't answering"));
-        update(&mut model, says([("card", Doing::Working)]));
+        update(&mut model, says([("card", Doing::Working(String::new()))]));
         assert!(refused(&model).starts_with("\"Card provider setup\" is working"));
         update(&mut model, says([("card", Doing::Idle)]));
         assert_eq!(refused(&model), "");
         update(&mut model, Message::News(News::Offline("gone".into())));
         assert!(refused(&model).starts_with("Rex isn't answering"));
+    }
+
+    fn menu(model: &Model) -> Vec<(String, String)> {
+        let actions = view(model).actions.into_iter();
+        actions
+            .map(|action| (action.label.into(), action.refused.into()))
+            .collect()
+    }
+
+    fn change_running(model: &mut Model, id: &str, change: impl FnOnce(&mut Running)) {
+        let mut local = model.local.clone();
+        change(local.nodes.entry(id.into()).or_default());
+        update(model, Message::Local(local));
+    }
+
+    fn told(model: &Model, id: &str) -> (Status, String) {
+        let shown = view(model);
+        let node = row(&shown, id);
+        (node.status, node.tip.to_string())
+    }
+
+    #[test]
+    fn a_menu_has_sleep_or_resume_or_the_reason_against_it() {
+        let mut model = sample();
+        update(&mut model, Message::Select("mail".into()));
+        let pair = |label: &str, refused: &str| (label.to_owned(), refused.to_owned());
+        let delete = || pair("Delete", "");
+        let elsewhere = pair("Resume", "transcript not on this computer");
+        assert_eq!(menu(&model), [elsewhere, delete()]);
+        change_running(&mut model, "mail", |mail| {
+            mail.claude_session = Some("talk".into());
+        });
+        let expired = pair("Resume", "transcript expired");
+        assert_eq!(menu(&model), [expired, delete()]);
+        update(&mut model, Message::Transcripts(["talk".into()].into()));
+        assert_eq!(menu(&model), [pair("Resume", ""), delete()]);
+        update(&mut model, Message::News(News::Offline("gone".into())));
+        assert_eq!(menu(&model)[0], pair("Resume", "Rex isn't running"));
+        update(&mut model, Message::News(News::Online));
+
+        change_running(&mut model, "mail", |mail| {
+            mail.terminal = Some(terminal_of("mail"));
+        });
+        update(&mut model, says([("mail", Doing::Idle)]));
+        assert_eq!(menu(&model), [pair("Sleep", ""), delete()]);
+        let on = "1 shell still running".to_owned();
+        update(&mut model, says([("mail", Doing::Working(on))]));
+        let why =
+            "\"Email receipts\" is working: 1 shell still running. Wait for it, or interrupt it.";
+        assert_eq!(menu(&model)[0], pair("Sleep", why));
+        update(&mut model, Message::Select("dev".into()));
+        assert_eq!(menu(&model), [delete()], "a terminal doesn't sleep");
+    }
+
+    #[test]
+    fn a_sleeping_agent_says_what_its_summary_lacks() {
+        let mut model = sample();
+        let (asleep, before) = told(&model, "mail");
+        assert_eq!(asleep, Status::Resting);
+        let gist = before.strip_prefix("Asleep\n").unwrap().to_owned();
+        change_running(&mut model, "mail", |mail| {
+            mail.prompted = Some(1);
+            mail.summary = Some(Summary::Writing);
+        });
+        assert_eq!(
+            told(&model, "mail"),
+            (Status::Working, "Working\nWriting its summary".into())
+        );
+        assert_eq!(view(&model).working, 1);
+        change_running(&mut model, "mail", |mail| {
+            mail.summary = Some(Summary::Failed("Not logged in".into()));
+        });
+        let failed = format!("Asleep\nIts summary is out of date: Not logged in\n{gist}");
+        assert_eq!(told(&model, "mail"), (Status::Resting, failed));
+        change_running(&mut model, "mail", |mail| mail.summary = None);
+        let owed = format!("Asleep\nIts summary is out of date\n{gist}");
+        assert_eq!(told(&model, "mail").1, owed);
+
+        // While it's on, that's nothing to say.
+        update(&mut model, says([("mail", Doing::Idle)]));
+        assert_eq!(told(&model, "mail").1, format!("Idle\n{gist}"));
+        update(&mut model, says([("mail", Doing::Starting)]));
+        assert_eq!(told(&model, "mail").0, Status::Working);
+        assert_eq!(view(&model).working, 0, "it isn't at work yet");
+        update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+        assert_eq!(told(&model, "mail").1, "Working\nTests");
+    }
+
+    #[test]
+    fn enter_tries_again_after_a_failed_start() {
+        let mut model = sample();
+        update(&mut model, Message::Open("dev".into()));
+        let ended = |model: &Model| match view(model).focus {
+            Some(Focus::Terminal { ended, .. }) => ended,
+            _ => panic!("a terminal is open"),
+        };
+        assert!(!ended(&model));
+        let (node, reason) = ("dev".to_owned(), "no folder".to_owned());
+        update(&mut model, Message::News(News::Failed { node, reason }));
+        assert!(ended(&model));
+        update(&mut model, says([("dev", Doing::Idle)]));
+        assert!(!ended(&model), "somebody else has started it");
+
+        // One that only can't be shown is tried again by itself.
+        update(&mut model, says([]));
+        let (node, reason) = ("dev".to_owned(), "nonsense".to_owned());
+        update(&mut model, Message::Unreadable { node, reason });
+        assert!(!ended(&model));
+    }
+
+    #[test]
+    fn without_a_summary_an_agent_says_why() {
+        let mut model = sample();
+        let mail = |model: &mut Model| {
+            let mut nodes = model.project.nodes.iter_mut();
+            nodes.find(|node| node.id == "mail").unwrap().body = String::new();
+        };
+        mail(&mut model);
+        let placeholder = |model: &Model| match view(model).focus {
+            Some(Focus::Text { placeholder, .. }) => placeholder,
+            Some(Focus::Terminal { start: true, .. }) => "a new start",
+            _ => "something else",
+        };
+        update(&mut model, Message::Open("mail".into()));
+        assert_eq!(placeholder(&model), "a new start");
+        update(&mut model, says([("mail", Doing::Idle)]));
+        assert_eq!(placeholder(&model), "something else");
+
+        // It goes to sleep, or Rex restarts. Either way it isn't started again.
+        change_running(&mut model, "mail", |mail| {
+            mail.prompted = Some(1);
+            mail.claude_session = Some("talk".into());
+            mail.summary = Some(Summary::Writing);
+        });
+        update(&mut model, Message::Transcripts(["talk".into()].into()));
+        update(&mut model, says([]));
+        assert_eq!(placeholder(&model), "Writing its summary…");
+        change_running(&mut model, "mail", |mail| {
+            mail.summary = Some(Summary::Failed("No network".into()));
+        });
+        assert_eq!(placeholder(&model), "Asleep, without a summary");
+        let tip = told(&model, "mail").1;
+        assert_eq!(tip, "Asleep\nIt has no summary: No network");
+
+        update(&mut model, Message::Select("card".into()));
+        update(&mut model, Message::Select("mail".into()));
+        assert_eq!(placeholder(&model), "a new start");
+        update(&mut model, Message::Transcripts([].into()));
+        assert!(placeholder(&model).starts_with("Claude Code has deleted"));
+        assert_eq!(menu(&model)[0].1, "transcript expired");
     }
 
     #[test]
@@ -887,7 +1086,7 @@ mod tests {
 
     #[test]
     fn programs_have_a_status_of_their_kind() {
-        let doing = Some(&Doing::Working);
+        let doing = Some(&Doing::Working(String::new()));
         let name = |kind, doing| status_name(kind, status(kind, doing));
         assert_eq!(name(Kind::Agent, doing), "Working");
         assert_eq!(name(Kind::Terminal, doing), "Running");

@@ -222,6 +222,7 @@ dependencies = [
  "mcp-client",
  "notify",
  "rex",
+ "rustix 1.1.7",
  "serde_json",
  "slint",
  "teia-core",

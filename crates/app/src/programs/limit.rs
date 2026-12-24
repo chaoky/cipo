@@ -10,7 +10,7 @@ use std::{
     collections::BTreeSet,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use teia_core::{Kind, Local, Project};
+use teia_core::{Kind, Local, Project, Summary};
 
 /// How long a message may take to show up as work. Until then, its receiver counts as working, so
 /// that many messages sent at once can't all slip through.
@@ -46,12 +46,14 @@ fn agent_named(project: &Project, name: &str) -> Option<String> {
         .map(|node| node.id.clone())
 }
 
-/// The agents that are at work now. Idle ones and those that wait for the user aren't.
+/// The agents that are at work now, also on a summary. Idle ones and those that wait for the user aren't.
 async fn working(config: &Config) -> Result<BTreeSet<String>> {
     let local = Local::load(&config.project)?;
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    let mut working = BTreeSet::new();
+    let nodes = local.nodes.iter();
+    let writing = nodes.filter(|(_, running)| running.summary == Some(Summary::Writing));
+    let mut working: BTreeSet<_> = writing.map(|(node, _)| node.clone()).collect();
     if local.rex != session.server {
         return Ok(working);
     }
@@ -63,7 +65,7 @@ async fn working(config: &Config) -> Result<BTreeSet<String>> {
         // One that was closed a moment ago has no answer, and does no work.
         if let Ok((status, activity)) =
             tokio::try_join!(client.status(&block), client.activity(&block))
-            && Doing::from(status, activity, true) == Doing::Working
+            && matches!(Doing::from(status, activity, true), Doing::Working(_))
         {
             working.insert(node.clone());
         }

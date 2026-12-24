@@ -172,7 +172,7 @@ mod tests {
     use super::*;
     use crate::{
         Command, Local, Program, Programs, Project, Running,
-        command::{apply, tests::terminal_of},
+        command::{NO_TALKS, apply, tests::terminal_of},
         graph::tests::project,
     };
 
@@ -193,11 +193,15 @@ mod tests {
             nodes: ids.map(|id| (id.to_owned(), running(id))).into(),
             ..Default::default()
         };
-        let programs: Programs = ids.map(|id| (terminal_of(id), Program::Working)).into();
+        let programs: Programs = ids
+            .map(|id| (terminal_of(id), Program::Working(String::new())))
+            .into();
         let now = Now {
             project,
             local: &local,
             programs: &programs,
+            talks: &NO_TALKS,
+            has_rex: true,
         };
         apply(&now, command, &Actor::Agent("a".into()))
     }

@@ -36,7 +36,8 @@ fn is_there(folder: &Path, id: &str) -> bool {
 /// Why the selected node can't be deleted, or nothing.
 fn refused(app: &App) -> Option<String> {
     let actions = app.window().global::<Teia>().get_actions();
-    Some(actions.row_data(0)?.refused.into())
+    let delete = actions.iter().find(|action| action.label == "Delete")?;
+    Some(delete.refused.into())
 }
 
 /// Selects a node, and waits until the window says this about deleting it.

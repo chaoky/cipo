@@ -21,13 +21,17 @@ mod window;
 
 use anyhow::Result;
 use slint::ComponentHandle;
-use std::path::PathBuf;
-use teia_core::Project;
+use std::path::{Path, PathBuf};
+use teia_core::{Local, Project};
 
 pub use app::App;
 pub use config::Config;
-pub use programs::{ask_program, check_message, close_terminal, follow_session, start_agent};
+pub use programs::{
+    SUMMARISE, ask_program, check_message, close_terminal, follow_session, note_turn, start_agent,
+    start_terminal, stop, summarise,
+};
 pub use table::TableMessage;
+pub use teia_core::store::Try;
 pub use teia_ui as ui;
 pub use update::{Failed, Message, Place};
 
@@ -35,8 +39,12 @@ pub use update::{Failed, Message, Place};
 pub fn run(folder: PathBuf) -> Result<()> {
     let config = Config::new(folder)?;
     let folders = Project::folders(&config.project);
+    let local = Local::folder(&config.project)?;
     let app = App::new(config)?;
-    let _watcher = watch::watch(&folders, || app::post(App::reload))?;
+    let _nodes = watch::watch(&folders, |_| true, || app::post(App::reload))?;
+    // Summaries and turns are noted there, by other programs.
+    let is_running = |file: &Path| file.ends_with(Local::FILE);
+    let _local = watch::watch(&[local], is_running, || app::post(App::reload_local))?;
     app.window().run()?;
     Ok(())
 }
