@@ -112,6 +112,8 @@ pub enum Focus {
         /// The user has just opened it, so it may start.
         start: bool,
     },
+    /// What a terminal has printed before, because it can't run now.
+    Output { node: String },
     Text {
         blocks: Vec<TextBlock>,
         /// It's a note's.
@@ -640,7 +642,11 @@ fn card(model: &Model, inside: &Inside, node: &Node, place: &layout::Card) -> Ca
 }
 
 fn focus(model: &Model, node: &Node) -> Focus {
-    if model.has_terminal(node) {
+    if model.is_out_of_reach(node) {
+        Focus::Output {
+            node: node.id.clone(),
+        }
+    } else if model.has_terminal(node) {
         Focus::Terminal {
             node: node.clone(),
             dir: model.project.dir_of(node),
@@ -697,7 +703,9 @@ fn ended(model: &Model, node: &Node) -> bool {
     let has_ended = has_ended.is_some_and(|seen| seen.doing == Doing::Ended);
     let mut unopened = model.problems.unopened.iter();
     let has_failed = unopened.any(|unopened| unopened.node == node.id && unopened.is_off);
-    has_ended || has_failed && !model.is_on(&node.id)
+    // Somebody else has closed it, such as an agent with `stop_node`.
+    let is_closed = node.kind == Kind::Terminal && model.shown.as_ref() == Some(&node.id);
+    has_ended || (has_failed || is_closed) && !model.is_on(&node.id)
 }
 
 fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
@@ -822,6 +830,38 @@ mod tests {
     fn row<'a>(shown: &'a Shown, id: &str) -> &'a NodeInfo {
         let row = shown.rows.iter().find(|row| row.node.id == id);
         &row.unwrap().node
+    }
+
+    #[test]
+    fn without_rex_a_terminal_shows_its_saved_output_unless_it_is_on_the_screen() {
+        let mut model = sample();
+        let offline = || Message::News(News::Offline("gone".into()));
+        update(&mut model, Message::Open("dev".into()));
+        update(&mut model, Message::News(News::Opened("dev".into())));
+        update(&mut model, offline());
+        assert!(matches!(view(&model).focus, Some(Focus::Terminal { .. })));
+        update(&mut model, Message::Deselect);
+        update(&mut model, Message::Open("dev".into()));
+        let focus = view(&model).focus;
+        assert!(matches!(focus, Some(Focus::Output { node }) if node == "dev"));
+        update(&mut model, Message::News(News::Online));
+        assert!(matches!(view(&model).focus, Some(Focus::Terminal { .. })));
+    }
+
+    #[test]
+    fn a_terminal_that_somebody_else_closed_can_start_again() {
+        let mut model = sample();
+        let has_ended = |model: &Model| match view(model).focus {
+            Some(Focus::Terminal { ended, .. }) => ended,
+            _ => panic!("no terminal"),
+        };
+        update(&mut model, Message::Open("dev".into()));
+        assert!(!has_ended(&model), "it's starting");
+        update(&mut model, says([("dev", Doing::Idle)]));
+        update(&mut model, Message::News(News::Opened("dev".into())));
+        assert!(!has_ended(&model));
+        update(&mut model, says([]));
+        assert!(has_ended(&model));
     }
 
     #[test]

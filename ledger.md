@@ -9,6 +9,8 @@ summarise it. Both worked. They left a transcript in `~/.claude/projects/-tmp-cl
 
 Each one follows the subagent's recommendation unless it says otherwise.
 
+**Items B, 5 and 30 to 45 aren't built yet**, apart from 34a and 34b. There, "Done" means decided, so changing them costs nothing now.
+
 ### Reliability
 A. **With a broken `teia.toml`, which limit do messages between agents use?** Done: the default of 9, even if you had
    set 3. The limit is soft, and the bar shows the mistake.
@@ -37,8 +39,8 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
    something you may be used to.** To reverse: open on the second click in `sidebar.slint`, and rename with F2 only.
 10. **May `edit_node` change an agent's text?** Done: no, notes only, because an agent's text is its summary.
 11. **Is Rename in the `…` menu?** Done: no, neither design has it. Double-click or F2 on the title.
-12. **Enter after naming a new node** should open the edges table, which comes a step later. Done: returns to the row until
-    the table exists.
+12. **Enter after naming a new node** should open the edges table, which comes a step later. Done: it opens the table, since the
+    edges step.
 13. **Saving while typing fills the change log** by about 10 kB per save of a 5 kB note. Done: accepted, the log is capped.
 14. **Changing an agent's folder may break resuming its conversation.** Done: allowed. Checked with Claude Code 2.1.355:
     `--resume` works from any folder.
@@ -95,6 +97,10 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 27. **Save a sleeping agent's terminal output?** Done: no, as `idea.md` says; its conversation is kept anyway.
 28. **May Claude read a terminal's output?** Done: yes, through `read_node`, only when asked for and at most 500 lines.
 29. **Save the output of busy terminals that aren't on screen?** Done: every 5 minutes, and when a command ends.
+29a. **When does an ended terminal close in Rex?** Done: once its output is saved and it's off the screen, as `idea.md` says.
+29b. **If a terminal's output can't be saved,** it isn't closed and its node isn't deleted; the bar says why.
+29c. **A way on when output can never be saved** (full disk, or something in the way)? Open: the reviewer recommends a "Delete
+     anyway" step for you, not for Claude. Waiting for your answer.
 30. **Archiving a branch also takes nodes inside it that others lead to.** Done: yes, as `idea.md` says. The menu shows how
     many, and Undo brings them back.
 31. **Undo for Restore?** Done: no, archive it again instead.
@@ -130,15 +136,13 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
   there. No contents changed (`git status` is clean), but 13 `.slint` files have new timestamps. It also means commits
   `5b9a8dc` to `f10f2d0` weren't format checked. Fixed at the edges step: the script now names the worktree,
   and the real `devenv test` passes.
-- The run stopped at your 5-hour usage limit, during the edges step, until 6:50.
-
+- The run stopped at your 5-hour usage limit twice: during the edges step, until 6:50, and during the review of saved
+  scrollback, in the late morning.
 - The scout for steps 9 to 11 started a helper agent, which its instructions forbade. It stopped the helper and used nothing
   from it, but that may have used some of your Claude quota. It isn't in the paid prompt count above.
 
 ## Blocked or unverified
 
-- Comments in edges written by hand as `[[edges]]` tables may be lost when edges change. Seen in the code, not tested.
-- If the row with the keyboard disappears, shortcuts may stop until the next click.
 - Dead keys and input methods haven't been tried with a real keyboard. Please type `ã`, `ç` and `é` in a note.
 - Deleting a node and undoing that in the instant its program starts may show "it was deleted" although it's back.
   Found by reading, not reproduced.
@@ -147,3 +151,7 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
   Sleep may close an agent without warning about unsent text.
 - A summary refused because someone changed its text meanwhile was paid for, and is still tried again at the next opening.
 - A line on the map can pass behind a card and look as if it starts there. Left as it is.
+- A command running out of sight has its output saved every 5 minutes, so a crash of Rex can lose that much. Nothing is saved
+  while a full-screen program is open.
+- A cloned project that already tracks `running.toml`, the change log or the trash in `.teia/.local/` would show teia's changes to them
+  in git, because ignore rules don't apply to tracked files. That was so before this run for `running.toml` and the trash.

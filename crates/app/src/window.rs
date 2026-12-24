@@ -279,7 +279,9 @@ impl Window {
     fn show_focus(&self, focus: Option<Focus>) {
         let teia = self.teia();
         teia.set_focus(focus.is_some());
-        teia.set_terminal(matches!(focus, Some(Focus::Terminal { .. })));
+        let is_saved = matches!(focus, Some(Focus::Output { .. }));
+        teia.set_saved_output(is_saved);
+        teia.set_terminal(is_saved || matches!(focus, Some(Focus::Terminal { .. })));
         teia.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
             Some(Focus::Text {

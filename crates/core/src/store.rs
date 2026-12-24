@@ -21,7 +21,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod printed;
 mod summary;
+pub use printed::{save_output, tidy_outputs};
 pub use summary::{
     SummaryJob, Try, begin_summary, drop_kept, end_summary, keep_summary, kept_summary,
 };
@@ -248,9 +250,13 @@ fn plan(
         talks: &NO_TALKS,
         has_rex: true,
     };
-    let change = match apply(&now, command, actor) {
-        Ok(change) => change,
-        Err(refusal) => return Ok(Err(refusal)),
+    let change = loop {
+        match apply(&now, command.clone(), actor) {
+            // Its ID is a new one each time.
+            Ok(change) if printed::has_old_output(folder, &before, &change) => {}
+            Ok(change) => break change,
+            Err(refusal) => return Ok(Err(refusal)),
+        }
     };
     let mut files = file_changes(folder, &change.writes, &texts)?;
     let after = with_changes(&before, &files)?;

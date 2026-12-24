@@ -5,7 +5,7 @@ use std::{
     sync::mpsc::{Receiver, channel},
     time::Duration,
 };
-use term::{Event, Frame, Screen};
+use term::{Colors, Event, Frame, Grid, Screen};
 
 const NONCE: u64 = 42;
 
@@ -155,4 +155,63 @@ fn dragging_selects_text() {
     screen.drag(cell * 4.8, 3.);
     screen.copy();
     assert_eq!(copied(&events), "hello");
+}
+
+const COLORS: Colors = Colors {
+    foreground: [255, 227, 233],
+    background: [33, 6, 18],
+};
+
+fn grid(cols: u16, rows: u16) -> Grid {
+    Grid {
+        cols,
+        rows,
+        cell: (9, 18),
+    }
+}
+
+#[test]
+fn a_text_from_before_can_be_resized_scrolled_and_copied() {
+    let (screen, events) = screen();
+    screen.resize(grid(30, 5));
+    let lines: String = (0..50).map(|n| format!("\r\nline {n}")).collect();
+    screen.replay(1, format!("first {}{lines}", "x".repeat(30)), COLORS);
+    let shown = frame(&events, |_| true);
+    assert_eq!((shown.cols, shown.rows, shown.changed.len()), (30, 5, 5));
+    assert_eq!(shown.changed[4].1[..3], COLORS.background);
+    // The rest of an earlier stream isn't a part of it.
+    screen.data(b"late".to_vec());
+    screen.scroll(-1_000_000);
+    assert_eq!(frame(&events, |f| f.scrolled > 0).scrolled, 52 - 5);
+    // Longer lines, so the first one fits in one row now.
+    screen.resize(grid(40, 5));
+    let wider = frame(&events, |f| f.cols == 40);
+    assert!(wider.scrolled > 0);
+    screen.scroll(-1_000_000);
+    screen.press(1., 1.);
+    screen.press(1., 1.);
+    screen.copy();
+    assert_eq!(copied(&events), "first");
+    screen.scroll(1_000_000);
+    assert_eq!(frame(&events, |f| f.scrolled == 0).view, 1);
+}
+
+#[test]
+fn a_text_that_was_read_too_late_is_not_shown() {
+    let (screen, events) = screen();
+    screen.start(2, NONCE);
+    screen.data(snapshot("live"));
+    screen.replay(1, "old".into(), COLORS);
+    screen.data(b"!".to_vec());
+    screen.press(1., 1.);
+    screen.press(1., 1.);
+    screen.copy();
+    assert_eq!(copied(&events), "live!");
+
+    // The connection drops halfway through a snapshot, and the text takes its place.
+    screen.start(3, NONCE);
+    let whole = snapshot("newer");
+    screen.data(whole[..whole.len() / 2].to_vec());
+    screen.replay(4, "saved".into(), COLORS);
+    assert_eq!(frame(&events, |f| f.view != 2).view, 4);
 }

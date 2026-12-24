@@ -160,11 +160,18 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 
 Rex keeps scrollback only in memory, so teia saves it, in one compressed file per terminal.
 
-- It holds the screen and scrollback with colours (`terminal.format` as VT). Above 1 MiB, Rex returns it in parts, read with `blob_read`. Input isn't saved separately, because the shell already echoes it.
-- **When it's saved:** when output goes quiet, at most once a minute; when the shell exits; when teia closes; and before archiving. A new file replaces the old one only once it's complete.
+- `.local/output/<this computer>/<id>.vt.zst` holds the screen and scrollback with colours (`terminal.format` as VT), the last 8 MiB of it. Input isn't saved separately, because the shell already echoes it.
+- **When it's saved:** when output has been quiet for 2 seconds, at most once a minute, and every 5 minutes if it never is; when the shell exits; before teia closes a terminal or deletes its node; and when the window closes, for 3 seconds at most. A new file replaces the old one only once it's complete.
+- **A terminal that isn't on the screen** tells teia only when a command starts or ends, because Rex has no event for output. While a command runs there, it's saved every 5 minutes.
+- **A full-screen program** hides the history, so nothing is saved while one is open. If it's gone and its screen is still there, as after a dropped `ssh`, the bar says so.
+- **If saving fails**, the bar says why until it works. A terminal that teia should close stays open, and its node isn't deleted. A shell that has ended can always be started again.
 - **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. teia notices the new server `instance_id`, closes those blanks and marks the nodes `off`. Output since the last save is lost.
-- Terminals are created with `exit.on_completion: false`, so output is still there to save when a shell exits. teia then closes the block.
-- Rex keeps about 64 MiB of scrollback per terminal, so older output is already lost. A full-screen program leaves only its last screen.
+- Terminals are created with `exit.on_completion: false`, so output is still there to save when a shell exits. teia then closes the block, once the terminal isn't on the screen any more.
+- **Opening it again** runs `teia replay`, which prints the saved output and a dim line, and then becomes the shell. So Rex has all of it as one history, and the next save too. While it's printing, `<id>.replaying` keeps half of it from replacing the file. If that never ends, such as when `teia` itself was removed, the bar says that the output can't be saved.
+- **Without Rex**, Focus shows the saved output, to read, scroll and copy.
+- **Claude** gets the last lines, 500 at most, only if it asks `read_node` for them with `lines`.
+- **It can hold secrets**, so only the user can read the files. Git ignores no file that it already follows, and a cloned project can bring such files. So the folder is named after a hash of `/etc/machine-id`, which a project can't guess, and has its own `.gitignore`. Without a machine ID, teia keeps a random one in the user's state folder. It goes with its node, the next time teia opens after the deletion can no longer be undone.
+- **Files outside that folder are never read.** Even so, only text, colours, spaces and web links are ever printed from a saved file. Everything else a terminal obeys is left out, and so is a file that's a link or unpacks to more than 16 MiB.
 - **Agents don't need this.** Claude Code redraws the conversation when it resumes. After a Rex restart they go to `asleep`, unless Rex has already resumed Claude itself.
 
 ### Archive
@@ -350,7 +357,7 @@ Automatic sleep could lose unsent text or background tasks. Both can be detected
 ### Left out of the minimal version
 
 - Archive and Fork in the `…` menu, dragging, archive, searching the archive, and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
-- Name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
+- Name syncing, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `start_node`, `stop_node` and `undo`.
 
 ### Still to test
 
@@ -374,4 +381,6 @@ Tested against rex 1.0.1.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
 - If the folder to start a program in is missing, Rex uses the home folder without a word. teia checks it first.
+- There's no event for output: only a client that streams a terminal knows that something was printed. `foreground` in its status tells when a command starts and ends.
+- `terminal.format` returns everything in one answer unless `max_bytes` is sent. With it, the rest is read with `blob_read`. With `extra_modes`, the modes in front of the text tell whether a full-screen program is open. An 8 MiB history takes about 0.3 s.
 - With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.

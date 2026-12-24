@@ -6,16 +6,22 @@ mod close;
 mod connection;
 mod doing;
 mod limit;
+mod replay;
+mod scrollback;
 mod sleep;
 mod start;
 mod summary;
 
 pub use agent::{follow_session, note_turn, start_agent};
 use close::close_noted;
-pub use close::{ask_program, close_terminal};
+pub use close::{ask_program, close_terminal, save_output};
+use connection::Tell;
 pub use connection::{Ask, News, View, start};
 pub use doing::{Doing, Seen};
 pub use limit::check_message;
+pub use replay::{COMMAND as REPLAY, read_only, replay};
+pub use scrollback::read_output;
+use scrollback::{Job, Saved, Saves};
 pub use sleep::stop;
 pub use start::start_terminal;
 use start::{On, Wanted};
@@ -24,32 +30,44 @@ pub use summary::{COMMAND as SUMMARISE, summarise, write_owed};
 use crate::{Config, app};
 use anyhow::{Result, ensure};
 use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 use teia_core::{Actor, Command, Kind, Local, Running, Terminal, store};
+use tokio::task::{JoinHandle, JoinSet};
 
 /// Rex's name for the group of teia's terminals.
 const SESSION: &str = "teia";
+/// How long the window's last save may take. What isn't saved by then is only lost if Rex stops as well.
+const LAST_SAVE: Duration = Duration::from_secs(3);
 const ENDED: &[u8] = b"\r\n\x1b[0;2mEnded. Press Enter to start again.\x1b[0m\x1b[?25l";
 
 /// For as long as one connection to Rex lasts.
 struct Programs<'a> {
     config: &'a Config,
     theme: Theme,
-    news: &'a dyn Fn(News),
+    news: Tell,
     client: Client,
     session: Session,
     local: Local,
     seen: BTreeMap<String, Seen>,
+    saves: Saves,
+    /// One at a time, beside everything else, so that nobody waits for it.
+    saving: Option<Saving>,
+    /// The nodes whose output couldn't be saved, and why.
+    unsaved: BTreeMap<String, String>,
+}
+
+/// What's being saved.
+struct Saving {
+    job: Job,
+    task: JoinHandle<Result<Saved>>,
 }
 
 impl<'a> Programs<'a> {
     /// Finds out what's left of the programs started before.
-    async fn recover(
-        config: &'a Config,
-        theme: Theme,
-        news: &'a dyn Fn(News),
-        client: Client,
-    ) -> Result<Self> {
+    async fn recover(config: &'a Config, theme: Theme, news: Tell, client: Client) -> Result<Self> {
         let session = client.open_session(SESSION).await?;
         // Read before asking Rex, so that a terminal another program starts now isn't taken for gone.
         let saved = Local::load(&config.project)?;
@@ -71,7 +89,11 @@ impl<'a> Programs<'a> {
             client,
             session,
             seen: BTreeMap::new(),
+            saves: Saves::default(),
+            saving: None,
+            unsaved: BTreeMap::new(),
         };
+        programs.tell_unsaved();
         for node in programs.local.nodes.clone().keys() {
             programs.look(node).await?;
         }
@@ -203,7 +225,10 @@ impl<'a> Programs<'a> {
         let blocks = self.client.blocks(&self.session).await?;
         match self.block(&view.node.id) {
             Some(block) if blocks.contains(&block) => return self.show(view).await,
-            Some(block) => self.closed(&block.id)?,
+            Some(block) => {
+                self.tell_end(&block.id, Some(view));
+                self.closed(&block.id)?;
+            }
             None => {}
         }
         Ok(None)
@@ -232,6 +257,77 @@ impl<'a> Programs<'a> {
         }
     }
 
+    /// What's on the screen has changed.
+    fn printed(&mut self, view: &View) {
+        if let Some(seen) = self.seen.get(&view.node.id) {
+            self.saves.printed(&seen.terminal, Instant::now());
+        }
+    }
+
+    /// The next terminal to save, unless one is being saved.
+    fn next_save(&self, view: Option<&View>) -> Option<(Instant, Job)> {
+        let is_free = self.saving.is_none();
+        let shown = view.map(|view| &view.node.id[..]);
+        self.saves.next(shown).filter(|_| is_free)
+    }
+
+    fn start_save(&mut self, job: Job) {
+        self.saves.begin(&job.terminal, Instant::now());
+        let (client, session) = (self.client.clone(), self.session.clone());
+        let (config, own) = (self.config.clone(), job.clone());
+        let task = async move { scrollback::work(&config, &client, &session, &own).await };
+        let task = tokio::spawn(task);
+        self.saving = Some(Saving { job, task });
+    }
+
+    fn saved(&mut self, how: &Result<Saved>) {
+        let Some(Saving { job, .. }) = self.saving.take() else {
+            return;
+        };
+        self.saves.end(&job, how, Instant::now());
+        // Without a connection, everything starts over.
+        if how.is_err() && self.client.is_closed() {
+            return;
+        }
+        let before = match scrollback::problem(self.config, &job.node, how) {
+            Some(problem) => self.unsaved.insert(job.node.clone(), problem),
+            None => self.unsaved.remove(&job.node),
+        };
+        if before.as_ref() != self.unsaved.get(&job.node) {
+            self.tell_unsaved();
+        }
+    }
+
+    fn tell_unsaved(&self) {
+        (self.news)(News::Unsaved(self.unsaved.clone()));
+    }
+
+    /// Goes on beside everything else, because it can take a moment.
+    fn save_first(&self, node: String) {
+        let (client, session) = (self.client.clone(), self.session.clone());
+        let (config, news) = (self.config.clone(), self.news.clone());
+        tokio::spawn(async move {
+            let saved = close::save_idle(&config, &client, &session, &node).await;
+            news(match saved {
+                Ok(()) => News::SavedFirst(node),
+                Err(error) => News::Refused(format!("{error:#}")),
+            });
+        });
+    }
+
+    /// Saves as much as there's time for, all at once: one after another, ten long ones take 3 seconds.
+    async fn save_all(&mut self, view: Option<&View>) {
+        let shown = view.map(|view| &view.node.id[..]);
+        let mut saves = JoinSet::new();
+        for job in self.saves.all(shown) {
+            let (client, session) = (self.client.clone(), self.session.clone());
+            let config = self.config.clone();
+            saves.spawn(async move { scrollback::work(&config, &client, &session, &job).await });
+        }
+        let all = async { while saves.join_next().await.is_some() {} };
+        let _ = tokio::time::timeout(LAST_SAVE, all).await;
+    }
+
     async fn resize(&self, node: &str, size: Size) -> Result<()> {
         let Some(block) = self.block(node) else {
             return Ok(());
@@ -252,7 +348,10 @@ impl<'a> Programs<'a> {
     async fn follow(&mut self, event: &Event, view: Option<&View>) -> Result<()> {
         let block = match event {
             Event::Changed(block) => block,
-            Event::Closed(block) => return self.closed(block),
+            Event::Closed(block) => {
+                self.tell_end(block, view);
+                return self.closed(block);
+            }
         };
         if node_of(&self.local, block).is_none() {
             // It may be an agent that `teia mcp` has started.
@@ -276,6 +375,17 @@ impl<'a> Programs<'a> {
         }
         self.report();
         Ok(())
+    }
+
+    /// Somebody else has closed the terminal on the screen, and its program hadn't ended before. An agent shows its
+    /// summary then.
+    fn tell_end(&self, block: &str, view: Option<&View>) {
+        let view = view.filter(|view| view.node.kind == Kind::Terminal);
+        let Some(view) = view else { return };
+        let seen = self.seen.get(&view.node.id);
+        if seen.is_some_and(|seen| seen.terminal.block == block && seen.doing != Doing::Ended) {
+            view.screen.data(ENDED.into());
+        }
     }
 
     /// Asks Rex what a node's program is doing.
@@ -314,8 +424,21 @@ impl<'a> Programs<'a> {
         Ok(())
     }
 
-    fn report(&self) {
+    fn report(&mut self) {
         (self.news)(News::Doing(self.seen.clone()));
+        let nodes = &self.local.nodes;
+        let is_agent = |node| {
+            nodes
+                .get(node)
+                .is_some_and(|own| own.claude_session.is_some())
+        };
+        let terminals = self.seen.iter().filter(|(node, _)| !is_agent(*node));
+        self.saves.follow(terminals, Instant::now());
+        let before = self.unsaved.len();
+        self.unsaved.retain(|node, _| self.saves.has(node));
+        if self.unsaved.len() != before {
+            self.tell_unsaved();
+        }
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Local)) -> Result<()> {

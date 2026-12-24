@@ -1,6 +1,6 @@
 //! What a program is doing, and how to end it once its node is deleted or asleep.
 
-use super::{Doing, SESSION, from_saved, settle};
+use super::{Doing, SESSION, from_saved, scrollback::save_first, settle};
 use crate::Config;
 use anyhow::{Result, anyhow, bail};
 use rex::{Client, Session};
@@ -43,6 +43,35 @@ pub async fn look(
         Doing::Ended
     };
     Ok(Some((terminal.clone(), doing)))
+}
+
+/// For `teia mcp`, before it deletes a node: saves what its terminal has printed. One that's working isn't
+/// deleted anyway.
+pub async fn save_output(config: &Config, id: &str) -> Result<()> {
+    let saved = Local::load(&config.project)?;
+    let running = saved.nodes.get(id);
+    if running.is_none_or(|running| running.terminal.is_none()) {
+        return Ok(());
+    }
+    let (client, _events) = Client::connect(&config.socket).await?;
+    let session = client.open_session(SESSION).await?;
+    save_idle(config, &client, &session, id).await
+}
+
+/// Before a node is deleted.
+pub async fn save_idle(
+    config: &Config,
+    client: &Client,
+    session: &Session,
+    id: &str,
+) -> Result<()> {
+    let saved = Local::load(&config.project)?;
+    match look(client, session, &saved, id).await? {
+        Some((_, doing)) if !matches!(doing, Doing::Working(_)) => {
+            save_first(config, client, session, id).await
+        }
+        _ => Ok(()),
+    }
 }
 
 /// For `teia mcp`, after it has deleted a node.
@@ -90,6 +119,17 @@ pub async fn note_started(
             Err(error)
         }
     }
+}
+
+/// Closes the terminal that a node has now, whose program has ended.
+pub async fn forget(
+    config: &Config,
+    client: &Client,
+    session: &Session,
+    terminal: &Terminal,
+) -> Result<()> {
+    close(client, session, terminal).await?;
+    Local::update(&config.project, |local| local.closed(terminal)).map(drop)
 }
 
 /// One that's gone already counts as closed.

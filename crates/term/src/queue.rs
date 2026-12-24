@@ -51,7 +51,7 @@ impl Read for SnapshotReader {
         while queue.bytes.is_empty() {
             match queue.receiver.recv() {
                 Ok(Command::Data(bytes)) => queue.bytes = bytes,
-                Ok(end @ (Command::Start { .. } | Command::Stop)) => {
+                Ok(end @ (Command::Start { .. } | Command::Replay { .. } | Command::Stop)) => {
                     queue.waiting.push_back(end);
                     return Ok(0);
                 }

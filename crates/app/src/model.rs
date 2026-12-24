@@ -43,6 +43,8 @@ pub struct Model {
     /// The node that the user has just opened, so its program may start. Only until it's seen: an agent that
     /// goes to sleep while it's open doesn't start again by itself.
     pub opening: Option<String>,
+    /// The node whose terminal is on the screen, or was until it was closed. Only while the node is open.
+    pub shown: Option<String>,
     pub typing: Typing,
     pub table: Table,
     /// The user has renamed this kind by going on to something else, which can still use the old name. Only
@@ -107,6 +109,8 @@ pub struct Problems {
     pub offline: Option<String>,
     /// The nodes whose terminal didn't open, the latest first.
     pub unopened: Vec<Unopened>,
+    /// What the terminals of these nodes have printed can't be saved, and why.
+    pub unsaved: BTreeMap<String, String>,
     /// The settings can't be used, so the last good ones still count, or the defaults.
     pub settings: Option<String>,
 }
@@ -149,6 +153,7 @@ impl Model {
             selected_row: None,
             focus: false,
             opening: None,
+            shown: None,
             typing: Typing::default(),
             closing: Closing::No,
         }
@@ -275,6 +280,12 @@ impl Model {
         matches!(self.doing(node), Some(Doing::NeedsYou(_)))
     }
 
+    /// Rex can't be reached, and nothing of this terminal is on the screen.
+    pub fn is_out_of_reach(&self, node: &Node) -> bool {
+        let is_shown = self.shown.as_ref() == Some(&node.id);
+        node.kind == Kind::Terminal && self.problems.offline.is_some() && !is_shown
+    }
+
     /// An agent with a summary shows that instead, until it runs again.
     pub fn has_terminal(&self, node: &Node) -> bool {
         match node.kind {
@@ -324,6 +335,7 @@ impl Problems {
             .chain(&self.files)
             .chain(&self.offline)
             .chain(unopened)
+            .chain(self.unsaved.values())
             .chain(&self.settings)
             .map(String::as_str)
             .collect()

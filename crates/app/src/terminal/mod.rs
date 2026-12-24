@@ -5,19 +5,20 @@ mod input;
 mod keys;
 
 use crate::{
-    programs::{Ask, View},
+    programs::{Ask, View, read_only},
     ui::AppWindow,
     view::Focus,
+    window::Window,
 };
 use input::{Act, Mode, Pointer, Wheel};
 use rex::{Input, Place, Size};
 use slint::{
-    Image, Model, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
+    ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use teia_core::Node;
-use term::{Event, Frame, Screen};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc, thread};
+use teia_core::{Node, output};
+use term::{Colors, Event, Frame, Grid, Screen};
 use tokio::sync::mpsc::UnboundedSender;
 
 const FONT: &str = "monospace";
@@ -36,6 +37,9 @@ pub struct Pane {
     window: Weak<AppWindow>,
     screen: Arc<Screen>,
     ask: UnboundedSender<Ask>,
+    /// Where saved output is.
+    project: PathBuf,
+    colors: Colors,
     /// One picture per row.
     pub rows: Rc<VecModel<Image>>,
     state: RefCell<State>,
@@ -58,7 +62,14 @@ struct State {
 }
 
 #[derive(Clone)]
-struct Showing {
+enum Showing {
+    Live(Live),
+    /// What the terminal of the node with this ID has printed before.
+    Saved(String),
+}
+
+#[derive(Clone)]
+struct Live {
     node: Node,
     dir: PathBuf,
     /// Whether its program may start now, if it isn't on.
@@ -77,24 +88,43 @@ impl State {
 
     /// Forgets the terminal that was on the screen.
     fn begin(&mut self, showing: Option<Showing>) {
+        self.mode = Mode {
+            read_only: matches!(showing, Some(Showing::Saved(_))),
+            ..Mode::default()
+        };
         self.showing = showing;
         self.number += 1;
         self.sent = None;
-        self.mode = Mode::default();
         self.pointer = Pointer::default();
+    }
+}
+
+impl State {
+    fn live(&self) -> Option<&Live> {
+        match &self.showing {
+            Some(Showing::Live(live)) => Some(live),
+            _ => None,
+        }
     }
 }
 
 impl Pane {
     pub fn new(
-        window: Weak<AppWindow>,
+        window: &Window,
         ask: UnboundedSender<Ask>,
+        project: PathBuf,
         events: impl Fn(Event) + Send + 'static,
     ) -> Self {
+        let theme = window.terminal_theme();
         Self {
-            window,
+            window: window.ui.as_weak(),
             screen: Arc::new(Screen::new(FONT.into(), FONT_SIZE, events)),
             ask,
+            project,
+            colors: Colors {
+                foreground: theme.foreground,
+                background: theme.background,
+            },
             rows: Rc::default(),
             state: RefCell::new(State {
                 scale: 1.,
@@ -105,7 +135,8 @@ impl Pane {
 
     /// Shows the terminal that's in Focus, or leaves when there is none.
     pub fn follow(&self, focus: Option<&Focus>) {
-        let current = self.state.borrow().showing.clone().map(|s| s.node.id);
+        let current = self.state.borrow().showing.clone();
+        let live = self.state.borrow().live().map(|live| live.node.id.clone());
         match focus {
             Some(Focus::Terminal {
                 node,
@@ -113,14 +144,22 @@ impl Pane {
                 ended,
                 start,
             }) => {
-                if current.as_ref() != Some(&node.id) {
-                    self.begin(Some(Showing {
+                if live.as_ref() != Some(&node.id) {
+                    self.begin(Some(Showing::Live(Live {
                         node: node.clone(),
                         dir: dir.clone(),
                         start: *start,
-                    }));
+                    })));
                 }
                 self.state.borrow_mut().mode.ended = *ended;
+            }
+            Some(Focus::Output { node }) => {
+                if live.is_some() {
+                    self.ask(Ask::Leave);
+                }
+                if !matches!(current, Some(Showing::Saved(shown)) if shown == *node) {
+                    self.begin(Some(Showing::Saved(node.clone())));
+                }
             }
             _ if current.is_some() => {
                 self.begin(None);
@@ -136,13 +175,28 @@ impl Pane {
         self.sync();
     }
 
-    /// Tells Rex about the terminal or its size, once both are known.
+    /// Tells Rex about the terminal or its size, once both are known. Saved output needs no Rex.
     fn sync(&self) {
         let mut state = self.state.borrow_mut();
         let (Some(size), Some(showing)) = (state.size(), state.showing.clone()) else {
             return;
         };
-        match state.sent.replace(size) {
+        let sent = state.sent.replace(size);
+        let showing = match showing {
+            Showing::Live(live) => live,
+            Showing::Saved(node) => {
+                self.screen.resize(Grid {
+                    cols: size.cols,
+                    rows: size.rows,
+                    cell: size.cell,
+                });
+                if sent.is_none() {
+                    self.read(node, state.number);
+                }
+                return;
+            }
+        };
+        match sent {
             None => self.ask(Ask::View(Box::new(View {
                 number: state.number,
                 node: showing.node,
@@ -154,6 +208,16 @@ impl Pane {
             Some(old) if old != size => self.ask(Ask::Resize(size)),
             Some(_) => {}
         }
+    }
+
+    /// Shows saved output as soon as it's read, which can take a moment.
+    fn read(&self, node: String, number: u64) {
+        let (project, colors) = (self.project.clone(), self.colors);
+        let screen = self.screen.clone();
+        thread::spawn(move || {
+            let text = read_only(output::load(&project, &node));
+            screen.replay(number, text, colors);
+        });
     }
 
     pub fn resized(&self, area: (f32, f32), scale: f32) {
@@ -192,9 +256,9 @@ impl Pane {
     /// Nothing, if another terminal has taken its place.
     fn unreadable(&self, number: u64, reason: String) -> Option<Unreadable> {
         let state = self.state.borrow();
-        let showing = state.showing.as_ref().filter(|_| state.number == number)?;
+        let live = state.live().filter(|_| state.number == number)?;
         Some(Unreadable {
-            node: showing.node.id.clone(),
+            node: live.node.id.clone(),
             reason,
             number,
         })
@@ -284,12 +348,14 @@ impl Pane {
     }
 
     fn show_again(&self, start: bool) {
-        let showing = self.state.borrow().showing.clone();
-        self.begin(showing.map(|showing| Showing { start, ..showing }));
+        let live = self.state.borrow().live().cloned();
+        if let Some(live) = live {
+            self.begin(Some(Showing::Live(Live { start, ..live })));
+        }
     }
 
     fn send(&self, input: Input) {
-        if self.state.borrow().showing.is_some() {
+        if self.state.borrow().live().is_some() {
             self.ask(Ask::Input(input));
         }
     }

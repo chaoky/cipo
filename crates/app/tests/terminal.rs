@@ -76,6 +76,7 @@ fn a_shell_in_the_window() {
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = relay.path.clone();
     config.stand_in = Some(vec!["/bin/sh".into()]);
+    config.teia = env!("CARGO_BIN_EXE_teia").into();
 
     let app = App::new(config).unwrap();
     app.window().show().unwrap();
@@ -191,8 +192,13 @@ fn a_shell_in_the_window() {
             until(&app, "Off", || status().starts_with("Off")).await;
             type_text(&app, "\n");
             until(&app, "a new shell", || status().starts_with("Idle")).await;
-            let text = shows("$").await;
-            assert!(!text.contains("back-2"));
+            // Below what the one before has printed.
+            shows("── earlier output ──").await;
+            type_text(&app, "echo new-$((1+1))\n");
+            let text = shows("new-2").await;
+            let place = |part: &str| text.rfind(part).unwrap_or_else(|| panic!("{part}: {text}"));
+            assert!(place("back-2") < place("── earlier output ──"));
+            assert!(place("── earlier output ──") < place("new-2"));
             slint::quit_event_loop().unwrap();
         }
     };

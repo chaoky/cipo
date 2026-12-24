@@ -1,7 +1,8 @@
 //! Puts an agent to sleep, or closes a terminal, for the window and for Claude alike.
 
 use super::{
-    Doing, SESSION, close::close_noted, close::look, from_saved, start::hold_program, summary,
+    Doing, SESSION, close::close_noted, close::look, from_saved, scrollback::save_first,
+    start::hold_program, summary,
 };
 use crate::Config;
 use anyhow::{Context, Result};
@@ -30,6 +31,9 @@ pub async fn sleep(
         }
         None => Programs::new(),
     };
+    if !programs.values().any(|p| matches!(p, Program::Working(_))) {
+        save_first(config, client, session, id).await?;
+    }
     let command = Command::Sleep { node: id.into() };
     let done = store::change(&config.project, command, actor, &programs)??;
     let mut closed = Ok(());

@@ -3,13 +3,14 @@
 use crate::{
     queue::{Queue, SnapshotReader},
     render::Renderer,
-    screen::{Command, Event, Frame},
+    screen::{Colors, Command, Event, Frame, Grid},
     selection::{Selector, selected_text},
     stream::{Marker, Splitter, Step},
 };
 use anyhow::{Context, Error, Result, bail};
 use ghostty_vt::{
-    Terminal, screen::Screen as ActiveScreen, snapshot::Decoder, terminal::ScrollViewport,
+    Terminal, TerminalOptions, screen::Screen as ActiveScreen, snapshot::Decoder, style::RgbColor,
+    terminal::ScrollViewport,
 };
 use std::{
     cell::RefCell,
@@ -30,6 +31,10 @@ pub struct Worker<'a> {
     splitter: Splitter,
     selector: Selector,
     view: u64,
+    /// What's on the screen is only a text, and not a stream.
+    is_replay: bool,
+    /// For that.
+    grid: Grid,
 }
 
 impl<'a> Worker<'a> {
@@ -47,6 +52,12 @@ impl<'a> Worker<'a> {
             splitter: Splitter::new(0),
             selector: Selector::new()?,
             view: 0,
+            is_replay: false,
+            grid: Grid {
+                cols: 80,
+                rows: 24,
+                cell: (0, 0),
+            },
         };
         worker.report_cell();
         Ok(worker)
@@ -98,7 +109,10 @@ impl<'a> Worker<'a> {
     fn apply(&mut self, command: Command) -> Result<bool> {
         match command {
             Command::Start { view, nonce } => return self.start(view, nonce),
-            Command::Data(_) if self.terminal.is_none() => return Ok(false),
+            Command::Replay { view, text, colors } => return self.replay(view, &text, colors),
+            Command::Resize(grid) => return self.resize(grid),
+            // The rest of a stream that isn't shown any more.
+            Command::Data(_) if self.terminal.is_none() || self.is_replay => return Ok(false),
             Command::Data(bytes) => {
                 self.queue.borrow_mut().bytes.extend(bytes);
                 self.take_output()?;
@@ -130,9 +144,36 @@ impl<'a> Worker<'a> {
         }
     }
 
-    /// Follows a new stream.
-    fn start(&mut self, view: u64, nonce: u64) -> Result<bool> {
+    /// Shows a text, unless something newer is on the screen.
+    fn replay(&mut self, view: u64, text: &str, colors: Colors) -> Result<bool> {
+        if view < self.view {
+            return Ok(false);
+        }
         self.view = view;
+        self.is_replay = true;
+        self.queue.borrow_mut().bytes.clear();
+        self.selector = Selector::new()?;
+        self.renderer.invalidate();
+        self.terminal = Some(printed(text, self.grid, colors)?);
+        Ok(true)
+    }
+
+    fn resize(&mut self, grid: Grid) -> Result<bool> {
+        self.grid = grid;
+        let Some(terminal) = self.terminal.as_mut().filter(|_| self.is_replay) else {
+            return Ok(false);
+        };
+        terminal.resize(grid.cols, grid.rows, grid.cell.0, grid.cell.1)?;
+        Ok(true)
+    }
+
+    /// Follows a new stream, unless something newer is on the screen.
+    fn start(&mut self, view: u64, nonce: u64) -> Result<bool> {
+        if view < self.view {
+            return Ok(false);
+        }
+        self.view = view;
+        self.is_replay = false;
         self.splitter = Splitter::new(nonce);
         self.queue.borrow_mut().bytes.clear();
         let complete = self.read_snapshot()?;
@@ -148,7 +189,7 @@ impl<'a> Worker<'a> {
         let mut decoder = Decoder::new(SnapshotReader(self.queue.clone()))?;
         if decoder.ready().is_err() {
             return match self.queue.borrow().waiting.back() {
-                Some(Command::Start { .. } | Command::Stop) => Ok(false),
+                Some(Command::Start { .. } | Command::Replay { .. } | Command::Stop) => Ok(false),
                 _ => bail!("Rex sent a screen that can't be read"),
             };
         }
@@ -198,6 +239,26 @@ impl<'a> Worker<'a> {
             height: cell.height as u32,
         });
     }
+}
+
+/// As much of a text as fits in the memory that's meant for it.
+const SCROLLBACK: usize = 64 * 1024 * 1024;
+
+/// A terminal in which this was printed. It has no cursor, because nobody can type there.
+fn printed(text: &str, grid: Grid, colors: Colors) -> Result<Terminal> {
+    let mut terminal = Terminal::new(TerminalOptions {
+        cols: grid.cols,
+        rows: grid.rows,
+        max_scrollback: SCROLLBACK,
+    })?;
+    let color = |[r, g, b]: [u8; 3]| Some(RgbColor { r, g, b });
+    terminal.set_default_fg_color(color(colors.foreground))?;
+    terminal.set_default_bg_color(color(colors.background))?;
+    terminal.resize(grid.cols, grid.rows, grid.cell.0, grid.cell.1)?;
+    terminal.vt_write(text.as_bytes());
+    terminal.vt_write(b"\x1b[?25l");
+    terminal.events().for_each(drop);
+    Ok(terminal)
 }
 
 /// What came of a command.

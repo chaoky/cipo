@@ -3,7 +3,10 @@
 use super::{
     SESSION,
     close::{close_noted, note_started},
-    from_saved, to_saved,
+    from_saved,
+    replay::COMMAND as REPLAY,
+    scrollback::save_first,
+    to_saved,
 };
 use crate::{Config, config::PLUGIN};
 use anyhow::{Context, Result, bail, ensure};
@@ -16,6 +19,7 @@ use std::{
 use teia_core::{
     Kind, Loaded, Local, Node, Project, Refusal, Running, Talk,
     locks::{Held, Task, try_hold},
+    output,
     store::{self, Started},
     talk, write_local,
 };
@@ -76,10 +80,16 @@ pub async fn start(
     }
     // First what can be refused, so that the last screen stays.
     let conversation = conversation(config, &node, saved)?;
+    let dir = folder(&node, dir)?;
+    if block.is_some() {
+        // It has ended, and without a way to start it again the user would be stuck. The file still has what
+        // was saved before, and the new terminal is saved too, so the bar says it if that can't work.
+        let _ = save_first(config, client, session, &node.id).await;
+    }
     let spawn = Spawn {
         size: wanted.size,
         theme: wanted.theme,
-        ..spawn(config, &node, folder(&node, dir)?, conversation.as_ref())?
+        ..spawn(config, &node, dir, conversation.as_ref())?
     };
     if let Some(ended) = block {
         let _ = client.close(&ended).await;
@@ -185,6 +195,11 @@ fn folder(node: &Node, dir: PathBuf) -> Result<PathBuf> {
             .clone()
             .unwrap_or_else(|| dir.display().to_string())
     );
+    ensure!(
+        dir.to_str().is_some(),
+        "Rex can't start anything in {}, because its name isn't UTF-8",
+        dir.display()
+    );
     Ok(dir)
 }
 
@@ -205,13 +220,17 @@ fn spawn(
     dir: PathBuf,
     conversation: Option<&Conversation>,
 ) -> Result<Spawn> {
-    let (own, env) = match conversation {
-        Some(conversation) => agent(config, node, conversation)?,
-        None => (shell(&config.shell), vec![]),
+    let (program, env) = match conversation {
+        Some(conversation) => {
+            let (own, env) = agent(config, node, conversation)?;
+            let stand_in = config.stand_in.clone().map(Program::Direct);
+            (stand_in.unwrap_or(own), env)
+        }
+        None => (terminal(config, &node.id), vec![]),
     };
     Ok(Spawn {
         label: node.title.clone(),
-        program: config.stand_in.clone().map_or(own, Program::Direct),
+        program,
         cwd: dir,
         env,
         ..Default::default()
@@ -236,20 +255,40 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
     Ok((Program::InShell(agent.command()), agent.env()))
 }
 
+/// If something was saved, the shell starts below that.
+fn terminal(config: &Config, id: &str) -> Program {
+    let own = || vec![config.shell.clone(), "-l".into()];
+    let command = config.stand_in.clone().unwrap_or_else(own);
+    // Where this can't be noted, nothing can be saved either, so the file is safe all the same.
+    let replays = output::begin_replay(&config.project, id);
+    let replays = replays.unwrap_or_else(|_| output::exists(&config.project, id));
+    // The shell matters more than what comes before it. The note stays then, and keeps the file as it is.
+    match replay(config, id).filter(|_| replays) {
+        Some(replay) => shell([replay, command].concat()),
+        None => shell(command),
+    }
+}
+
+/// What prints the saved output, and becomes the program that follows. `None` if that can't work: teia was
+/// removed since it started, or Rex, which takes only UTF-8, can't be told a path.
+fn replay(config: &Config, id: &str) -> Option<Vec<String>> {
+    let teia = config.teia.to_str().filter(|_| config.teia.is_file())?;
+    let project = config.project.to_str()?;
+    Some([teia, REPLAY, project, id, "--"].map(Into::into).into())
+}
+
 /// Many shells join a running tmux as they start, and then every terminal here would show the user's
 /// own session. They leave that out when TMUX is set. Rex removes it from the environment, so `env`
 /// sets it after Rex. While it's empty, tmux itself still works.
-fn shell(shell: &str) -> Program {
-    Program::Direct(
-        ["/usr/bin/env", "TMUX=", shell, "-l"]
-            .map(Into::into)
-            .into(),
-    )
+fn shell(command: Vec<String>) -> Program {
+    let env = ["/usr/bin/env", "TMUX="].map(Into::into);
+    Program::Direct(env.into_iter().chain(command).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     #[test]
     fn a_busy_node_is_named() {
@@ -264,8 +303,21 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_rex_cannot_be_told_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let odd = root.path().join(OsStr::from_bytes(b"caf\xe9"));
+        std::fs::create_dir(&odd).unwrap();
+        let shop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
+        let shop = Project::load(&shop).unwrap();
+        let error = folder(shop.get("dev").unwrap(), odd.clone()).unwrap_err();
+        assert!(error.to_string().contains("isn't UTF-8"), "{error}");
+        let config = Config::new(odd).unwrap();
+        assert!(config.teia.is_file() && replay(&config, "dev").is_none());
+    }
+
+    #[test]
     fn a_shell_stays_out_of_tmux() {
-        let Program::Direct(command) = shell("/bin/fish") else {
+        let Program::Direct(command) = shell(vec!["/bin/fish".into(), "-l".into()]) else {
             panic!("another shell would run it, and that one could join tmux");
         };
         assert_eq!(command, ["/usr/bin/env", "TMUX=", "/bin/fish", "-l"]);

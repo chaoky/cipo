@@ -11,6 +11,14 @@ pub(crate) enum Command {
         nonce: u64,
     },
     Data(Vec<u8>),
+    /// Something that was printed before, instead of a stream.
+    Replay {
+        view: u64,
+        text: String,
+        colors: Colors,
+    },
+    /// For what's replayed. A stream brings its own.
+    Resize(Grid),
     FontSize(f32),
     Focus(bool),
     /// Rows, up is negative.
@@ -21,6 +29,22 @@ pub(crate) enum Command {
     Drag(f64, f64),
     Copy,
     Stop,
+}
+
+/// How many cells there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub cols: u16,
+    pub rows: u16,
+    /// Of one cell, in pixels.
+    pub cell: (u32, u32),
+}
+
+/// Those of a terminal that a program doesn't choose.
+#[derive(Clone, Copy, Debug)]
+pub struct Colors {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
 }
 
 #[derive(Debug)]
@@ -89,6 +113,14 @@ impl Screen {
     /// Follows a new stream, which begins with a snapshot. `view` comes back with each frame.
     pub fn start(&self, view: u64, nonce: u64) {
         self.send(Command::Start { view, nonce });
+    }
+    /// Shows a text that no program adds to. It has as many cells as [`Screen::resize`] last said. `view` goes up
+    /// each time, here and in [`Screen::start`], so one that comes too late is left out.
+    pub fn replay(&self, view: u64, text: String, colors: Colors) {
+        self.send(Command::Replay { view, text, colors });
+    }
+    pub fn resize(&self, grid: Grid) {
+        self.send(Command::Resize(grid));
     }
     pub fn data(&self, bytes: Vec<u8>) {
         self.send(Command::Data(bytes));

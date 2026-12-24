@@ -14,6 +14,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
+    sync::mpsc,
     thread,
     time::Duration,
 };
@@ -36,6 +37,9 @@ const SETTLE_AFTER: Duration = Duration::from_millis(2500);
 
 /// How often to look whether a summary is still being written. Its writer can be stopped without a word.
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(3);
+
+/// How long a closed window waits for the output of terminals to be saved.
+const LAST_SAVE: Duration = Duration::from_millis(3500);
 
 /// How long a toast stays.
 const HIDE_AFTER: Duration = Duration::from_secs(8);
@@ -84,7 +88,15 @@ impl App {
         let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
             post(|app| app.hear(news));
         });
-        let pane = Pane::new(window.ui.as_weak(), ask.clone(), |event| {
+        let project = config.project.clone();
+        thread::spawn(move || {
+            if let Err(error) = store::tidy_outputs(&project) {
+                let problem =
+                    format!("The output of deleted terminals can't be removed: {error:#}");
+                post(|app| app.hear(News::Refused(problem)));
+            }
+        });
+        let pane = Pane::new(&window, ask.clone(), config.project.clone(), |event| {
             post(|app| app.terminal_event(event));
         });
         let app = Rc::new(Self {
@@ -107,6 +119,13 @@ impl App {
 
     pub fn window(&self) -> &AppWindow {
         &self.window.ui
+    }
+
+    /// Once the window is closed: saves what the terminals have printed, as far as there's time.
+    pub fn save_output(&self) {
+        let (done, wait) = mpsc::channel();
+        let _ = self.ask.send(Ask::SaveAll(done));
+        let _ = wait.recv_timeout(LAST_SAVE);
     }
 
     /// The one way to change something.
@@ -218,6 +237,7 @@ impl App {
             }
             Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
             Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
+            Effect::SaveFirst(node) => drop(self.ask.send(Ask::SaveFirst(node))),
         }
     }
 

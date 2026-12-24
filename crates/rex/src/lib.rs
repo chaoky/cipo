@@ -18,4 +18,4 @@ pub use event::Event;
 pub use input::{Action, Button, Input, Key, Mods, Mouse, Place};
 pub use spawn::{Program, Rgb, Spawn, Theme};
 pub use stream::Stream;
-pub use terminal::{Activity, Block, Session, Size, Status};
+pub use terminal::{Activity, Block, Output, Session, Size, Status};

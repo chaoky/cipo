@@ -7,6 +7,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
+use tempfile::NamedTempFile;
 
 /// Everything teia keeps is in here, so the rest of the project's folder is the user's.
 pub fn teia_folder(project: &Path) -> PathBuf {
@@ -55,16 +56,28 @@ pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
 /// Replaces a file in one step, so nobody reads half of it.
 pub fn write(path: &Path, text: &str) -> Result<()> {
     let folder = path.parent().context("no folder")?;
-    let mut file = tempfile::Builder::new()
-        .prefix(".new-")
-        .tempfile_in(folder)?;
-    file.write_all(text.as_bytes())?;
-    file.as_file().sync_all()?;
+    let file = prepare(folder, text.as_bytes())?;
     // Temporary files are private. These are ordinary ones.
     file.as_file()
         .set_permissions(Permissions::from_mode(0o644))?;
-    file.persist(path)?;
+    file.persist(path)
+        .with_context(|| path.display().to_string())?;
     Ok(())
+}
+
+/// How the name of a file begins that isn't whole yet.
+pub const UNFINISHED: &str = ".new-";
+
+/// A whole file in this folder, to be put in its place. Until then, and if that never comes, only the user can
+/// read it.
+pub fn prepare(folder: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+    let mut file = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .permissions(Permissions::from_mode(0o600))
+        .tempfile_in(folder)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    Ok(file)
 }
 
 /// What a file holds. `None` when there is no file.
