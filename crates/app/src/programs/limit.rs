@@ -1,5 +1,6 @@
-//! Keeps the number of agents that work at the same time within a limit. An agent starts to work when
-//! it gets a message, so that's when this is asked. What the user types is never held back.
+//! Helps to keep the number of agents that work at the same time within the user's limit. An agent
+//! starts to work when it gets a message, so that's when this is asked. What the user types is never
+//! held back, so there can still be more.
 
 use super::{Doing, SESSION, from_saved};
 use crate::Config;
@@ -17,19 +18,21 @@ const PENDING: Duration = Duration::from_secs(10);
 
 /// Whether a message may go to the session with this name. If not, says why.
 pub async fn check_message(config: &Config, name: &str) -> Result<Result<(), String>> {
-    let Some(receiver) = agent_named(&Project::load(&config.project)?, name) else {
+    let project = Project::load(&config.project)?;
+    let limit = project.settings.max_working_agents;
+    let Some(receiver) = agent_named(&project, name) else {
         return Ok(Ok(()));
     };
     let working = working(config).await?;
     let mut admitted = false;
     Local::update(&config.project, |local| {
-        admitted = admit(local, &working, &receiver, now(), config.max_working_agents);
+        admitted = admit(local, &working, &receiver, now(), limit);
     })?;
     Ok(admitted.then_some(()).ok_or_else(|| {
         format!(
-            "Not sent. {} agents are already working, which is the most teia allows. Send it again \
-             when one of them is done, or tell the user.",
-            config.max_working_agents
+            "Not sent. The user's limit is {limit} working agents, and it's reached. Send it again \
+             when one of them is done. If it can't wait, tell the user, who can still ask \
+             \"{name}\" directly."
         )
     }))
 }

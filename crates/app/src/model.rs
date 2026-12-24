@@ -60,6 +60,14 @@ impl Model {
             .filter(|_| self.problems.offline.is_none())
     }
 
+    /// How many agents are at work. Idle ones, and those that wait for the user, aren't.
+    pub fn working(&self) -> usize {
+        let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
+        agents
+            .filter(|node| self.doing(node) == Some(&Doing::Working))
+            .count()
+    }
+
     pub fn needs_you(&self, node: &Node) -> bool {
         matches!(self.doing(node), Some(Doing::NeedsYou(_)))
     }

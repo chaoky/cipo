@@ -22,6 +22,9 @@ pub struct Shown {
     pub map: Map,
     /// How many nodes need the user.
     pub needing: usize,
+    /// How many agents work, and how many the user wants at most.
+    pub working: usize,
+    pub max_working: usize,
     pub problem: String,
     pub selected: Option<NodeInfo>,
     /// What's open at full size, if anything is.
@@ -62,6 +65,8 @@ pub fn view(model: &Model) -> Shown {
             .collect(),
         map: map(model, &graph),
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
+        working: model.working(),
+        max_working: model.project.settings.max_working_agents,
         problem: model.problems.worst().unwrap_or_default().into(),
         selected: model.selected().map(|node| info(model, &graph, node)),
         focus: model
@@ -214,6 +219,7 @@ fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::programs::News;
     use crate::update::{
         Message,
         tests::{ask, sample},
@@ -240,6 +246,23 @@ mod tests {
         assert_eq!(closed.needing, 3);
         assert_eq!(row(&closed, "pay").attention, "2 need you");
         assert_eq!(row(&closed, "dev").attention, "Needs you");
+    }
+
+    #[test]
+    fn only_agents_at_work_count_and_there_can_be_more_than_the_limit() {
+        let mut model = sample();
+        model.project.settings.max_working_agents = 1;
+        let doing = [
+            ("card", Doing::Working),
+            ("cart", Doing::Working),
+            ("mail", Doing::Idle),
+            ("pay", Doing::NeedsYou("Which?".into())),
+            ("dev", Doing::Working),
+        ];
+        let doing = doing.map(|(id, doing)| (id.to_owned(), doing));
+        update(&mut model, Message::News(News::Doing(doing.into())));
+        let shown = view(&model);
+        assert_eq!((shown.working, shown.max_working), (2, 1));
     }
 
     #[test]

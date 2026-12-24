@@ -12,8 +12,6 @@ pub struct Config {
     pub teia: PathBuf,
     /// The user's own.
     pub shell: String,
-    /// Idle agents, and those that wait for the user, don't count.
-    pub max_working_agents: usize,
     /// Runs in place of `claude` and the shell, for tests.
     pub stand_in: Option<Vec<String>>,
 }
@@ -32,7 +30,6 @@ impl Config {
             socket: env::var_os(claude::SOCKET).map_or_else(rex::socket_path, Into::into),
             teia: this_program()?,
             shell: user_shell(),
-            max_working_agents: 9,
             stand_in: None,
         })
     }

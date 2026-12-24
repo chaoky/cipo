@@ -162,7 +162,7 @@ fn targets<'a>(project: &'a Project, node: &Node, kind: &str) -> Vec<&'a Node> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{Edge, Kind};
+    use crate::{Edge, Kind, Settings};
     use std::path::PathBuf;
 
     /// Nodes named by letters, and where their edges go. A word after `:` is another kind.
@@ -188,6 +188,7 @@ pub mod tests {
         };
         Project {
             folder: PathBuf::new(),
+            settings: Settings::default(),
             nodes: nodes.iter().map(node).collect(),
         }
     }

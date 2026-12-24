@@ -62,6 +62,26 @@ fn selected(app: &App) -> String {
 }
 
 #[test]
+fn the_pill_fills_up_to_the_limit_and_goes_past_it() {
+    let (folder, app) = open();
+    let teia = app.window().global::<Teia>();
+    let pill = || {
+        let mut found = ElementHandle::find_by_accessible_label(app.window(), "Working agents");
+        found.next().unwrap().accessible_value().unwrap()
+    };
+    assert_eq!(pill(), "0/9");
+    let settings = folder.path().join(".teia/teia.toml");
+    fs::write(&settings, "max_working_agents = 3").unwrap();
+    app.reload();
+    teia.set_working(5);
+    assert_eq!(pill(), "5/3");
+    fs::write(&settings, "max_working = 3").unwrap();
+    app.reload();
+    assert!(teia.get_problem().contains("teia.toml"));
+    assert_eq!(pill(), "0/3", "the last good limit stays");
+}
+
+#[test]
 fn shows_the_project_in_the_tree_and_on_the_map() {
     let (_folder, app) = open();
     let window = app.window();

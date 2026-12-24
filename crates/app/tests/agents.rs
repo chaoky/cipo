@@ -76,13 +76,13 @@ fn the_window_follows_an_agent_it_did_not_start() {
     assert!(error.contains("ended as soon as it started"), "{error}");
 
     start("works", agent_that_says("state=working")).unwrap();
-    let message = |to, max_working_agents| {
-        let config = Config {
-            max_working_agents,
-            ..config.clone()
-        };
-        let checked = runtime.block_on(check_message(&config, to));
-        checked.unwrap().is_ok()
+    let message = |to, limit| {
+        let settings = format!("max_working_agents = {limit}");
+        fs::write(folder.path().join(".teia/teia.toml"), settings).unwrap();
+        runtime
+            .block_on(check_message(&config, to))
+            .unwrap()
+            .is_ok()
     };
     // One agent is working. The idle one and the one with a question don't count.
     assert!(!message("The ready", 1));

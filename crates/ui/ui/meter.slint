@@ -1,0 +1,53 @@
+import { Theme } from "theme.slint";
+import { Teia } from "types.slint";
+
+component Count inherits Text {
+    text: Teia.working + "/" + Teia.max-working;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+// A pill that fills up as more agents work. It turns yellow past the user's limit.
+export component Meter inherits Rectangle {
+    private property <bool> over: Teia.working > Teia.max-working;
+    private property <float> part: min(1, Teia.working / max(1, Teia.max-working));
+
+    width: 84px;
+    height: 16px;
+    border-radius: self.height / 2;
+    background: Theme.active;
+    clip: true;
+
+    accessible-role: progress-indicator;
+    accessible-label: "Working agents";
+    accessible-value: Teia.working + "/" + Teia.max-working;
+
+    Count {
+        width: root.width;
+        height: root.height;
+        color: Theme.text;
+    }
+
+    // The same number in a dark colour, seen only where the pill is full.
+    Rectangle {
+        x: 0;
+        width: root.width * root.part;
+        background: root.over ? Theme.yellow : Theme.working;
+        clip: true;
+
+        animate width {
+            duration: 200ms;
+            easing: ease-out;
+        }
+        animate background { duration: 200ms; }
+
+        Count {
+            x: 0;
+            width: root.width;
+            height: root.height;
+            color: Theme.ink;
+        }
+    }
+}

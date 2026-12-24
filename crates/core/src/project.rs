@@ -1,5 +1,5 @@
 use crate::{
-    Edge, Kind, Node,
+    Edge, Kind, Node, Settings,
     files::{lock, lock_for_reading, teia_folder, trash, write},
 };
 use anyhow::{Context, Result, ensure};
@@ -18,6 +18,7 @@ pub const DEFAULT_EDGE: &str = "branches";
 #[derive(Clone, Debug)]
 pub struct Project {
     pub folder: PathBuf,
+    pub settings: Settings,
     /// By title.
     pub nodes: Vec<Node>,
 }
@@ -54,7 +55,12 @@ impl Project {
             .map(|path| read(path))
             .collect::<Result<Vec<_>>>()?;
         nodes.sort_by_cached_key(|node| (node.title.clone(), node.id.clone()));
-        let project = Self { folder, nodes };
+        let settings = Settings::load(&folder)?;
+        let project = Self {
+            folder,
+            settings,
+            nodes,
+        };
         project.check()?;
         Ok(project)
     }
@@ -96,6 +102,11 @@ impl Project {
 
     fn file(&self, id: &str) -> PathBuf {
         Self::nodes_folder(&self.folder).join(format!("{id}.md"))
+    }
+
+    /// The folders whose files make up a project.
+    pub fn folders(folder: &Path) -> [PathBuf; 2] {
+        [teia_folder(folder), Self::nodes_folder(folder)]
     }
 
     pub fn nodes_folder(folder: &Path) -> PathBuf {

@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Teia } from "types.slint";
 import { IconButton, KindIcon, Press } from "parts.slint";
+import { Meter } from "meter.slint";
 
 export component Bar inherits Rectangle {
     height: 56px;
@@ -39,6 +40,12 @@ export component Bar inherits Rectangle {
             color: Theme.yellow;
             accessible-role: text;
             accessible-label: self.text;
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Meter { }
         }
 
         if Teia.needing > 0: Press {

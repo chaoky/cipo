@@ -106,7 +106,10 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **An agent that can't start** shows its summary, with Resume greyed out and the reason.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory, with its saved output above.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
-- **Limit:** `max_working_agents`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. An agent starts to work when it's given a message, so at the limit Claude can't send one to an agent that isn't working yet, and is told why. Agents can still be started, and the user can always type.
+- **Limit:** `max_working_agents` in `teia.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: teia helps to stay within it, but there can be more.
+  - An agent can't send a message to one that isn't working yet, and is told why.
+  - The pill in the bar shows how much of it is used.
+  - The user can always type, and nothing that runs is ever stopped.
 - **Closing teia** stops nothing. Rex keeps agents and terminals running, and teia reconnects when it opens again.
 
 ### Ways to start an agent
@@ -205,7 +208,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **Map:** it's laid out by the followed kind. Each root is in the middle column with what's inside it on both sides, one tree below the other, and loose nodes are in rows at the bottom. A node has one card, at the first place that leads to it, and lines from all its sources. With nothing selected, it draws the followed kind. With a node selected, it highlights all of that node's edges, of every kind, and keeps the followed kind faint behind them.
 - Clicking a card selects it, and clicking it again opens Focus. Clicking empty map deselects; panning doesn't. With nothing selected, the edges table and Focus are greyed out.
 - **Focus holds only content.** No banners, buttons or separate input box. The user types straight into the terminal, including answers to Claude's prompts.
-- **One bar** for both views: the title, the `…` menu, a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
+- **One bar** for both views: the title, the `…` menu, a pill that fills up as agents work (`4/9`, and yellow past the limit, as in `11/9`), a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
 
 ### Edges table
 
@@ -313,14 +316,13 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 ### Left out of the minimal version
 
 - Editing, renaming, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
-- A settings file. The limit is fixed at 9 for now.
 - Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node` and `delete_node`.
 
 ### Still to test
 
 - Slint: a real keyboard, with dead keys and an input method. Also note editing with a transparent input over a styled copy.
 - Claude Code: that `sessionTitle` replaces a name set with `/rename`, and that forks get their own name.
-- Rex: status while Claude is working, and its `error` text. `blocked` already arrives with a kind and a message, such as "trust this folder".
+- Rex: the `error` text, and the status while only a background task is left. `blocked` already arrives with a kind and a message, such as "trust this folder".
 
 ## Rex notes
 
@@ -333,7 +335,7 @@ Tested against rex 1.0.1.
 - The server refuses more than 64 sessions by default, but allows 1024 blocks. So a map is one Rex session, with a window per running node, created with `session.new_window`. Blocks from `session.new_block` are in no window and can't be reopened after closing. A session holds 64 windows by default.
 - A shell's startup files can attach it to tmux. Every terminal then shows the user's own session. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so teia starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
 - `/clear` gives a conversation a new ID. teia starts Claude Code with a small plugin (`--plugin-dir`, written to `.local/claude-plugin/`) whose `SessionStart` hook runs `teia session` to save it. A plugin, because a user's `claude` may already pass `--settings`.
-- Claude Code reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
+- Claude Code reports `working` for a whole turn, tools included, and `done` after it. It reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
 - Block methods need `session_id` as well as `block_id`. `data.connect` needs that session attached first.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.

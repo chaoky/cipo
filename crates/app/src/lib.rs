@@ -30,9 +30,9 @@ pub use update::Message;
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.
 pub fn run(folder: PathBuf) -> Result<()> {
     let config = Config::new(folder)?;
-    let nodes = Project::nodes_folder(&config.project);
+    let folders = Project::folders(&config.project);
     let app = App::new(config)?;
-    let _watcher = watch::watch(&nodes, || app::post(App::reload))?;
+    let _watcher = watch::watch(&folders, || app::post(App::reload))?;
     app.window().run()?;
     Ok(())
 }

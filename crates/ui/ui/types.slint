@@ -74,6 +74,9 @@ export global Teia {
     // Whether the selected node is shown at full size, instead of the map.
     in property <bool> focus;
     in property <int> needing;
+    // Agents at work, and how many the user wants at most. There can be more.
+    in property <int> working;
+    in property <int> max-working: 9;
     // Something the user should know, such as Rex not running.
     in property <string> problem;
     in-out property <bool> sidebar: true;
