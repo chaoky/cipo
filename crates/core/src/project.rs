@@ -1,6 +1,6 @@
 use crate::{
     Edge, Kind, Node,
-    files::{lock, lock_for_reading, teia_folder, write},
+    files::{lock, lock_for_reading, teia_folder, trash, write},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -74,6 +74,20 @@ impl Project {
             project.save(&with_edge(source, Edge { to, kind }))?;
         }
         Ok(node.id)
+    }
+
+    /// Takes out a node and the edges that lead to it. Returns where its file is kept.
+    pub fn delete(folder: &Path, id: &str) -> Result<PathBuf> {
+        let _lock = lock(folder)?;
+        let project = Self::read(folder)?;
+        project.find(id)?;
+        // The edges go first, so that none ever leads to a missing node.
+        project
+            .nodes
+            .iter()
+            .filter(|node| node.edges.iter().any(|edge| edge.to == id))
+            .try_for_each(|node| project.save(&without_edges_to(node, id)))?;
+        trash(folder, &project.file(id))
     }
 
     fn save(&self, node: &Node) -> Result<()> {
@@ -220,6 +234,13 @@ fn with_edge(node: &Node, edge: Edge) -> Node {
     node
 }
 
+fn without_edges_to(node: &Node, id: &str) -> Node {
+    let mut node = node.clone();
+    node.edges.retain(|edge| edge.to != id);
+    node.version += 1;
+    node
+}
+
 fn one_line(text: &str, what: &str) -> Result<String> {
     let text = text.trim();
     ensure!(!text.is_empty(), "{what} can't be empty");
@@ -292,6 +313,23 @@ mod tests {
             assert!(create(wrong).is_err());
         }
         assert_eq!(Project::load(folder.path()).unwrap().nodes.len(), 4);
+    }
+
+    #[test]
+    fn a_deleted_node_takes_its_edges_along() {
+        let folder = sample(&[
+            ("a", "b needs, c needs, b groups"),
+            ("b", "c needs"),
+            ("c", ""),
+        ]);
+        let kept = Project::delete(folder.path(), "b").unwrap();
+        assert!(fs::read_to_string(kept).unwrap().contains("needs"));
+        let project = Project::load(folder.path()).unwrap();
+        assert!(project.get("b").is_none());
+        let a = project.get("a").unwrap();
+        assert_eq!((a.edges.len(), &a.edges[0].to[..], a.version), (1, "c", 2));
+        assert_eq!(project.get("c").unwrap().version, 1);
+        assert!(Project::delete(folder.path(), "b").is_err());
     }
 
     #[test]

@@ -42,6 +42,16 @@ impl From<Terminal> for (String, String) {
     }
 }
 
+/// Writes a file that only this computer needs, if it isn't like that yet.
+pub fn write_local(folder: &Path, name: &str, text: &str) -> Result<()> {
+    let path = local_folder(folder)?.join(name);
+    if fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().context("no folder")?)?;
+    write(&path, text)
+}
+
 impl Local {
     pub fn load(folder: &Path) -> Result<Self> {
         let path = teia_folder(folder).join(".local/running.toml");
@@ -52,10 +62,15 @@ impl Local {
         }
     }
 
-    pub fn save(&self, folder: &Path) -> Result<()> {
+    /// Changes the file as it is now, because the window and every `teia mcp` write to it. Returns
+    /// what it says afterwards.
+    pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
         let path = local_folder(folder)?.join("running.toml");
         let _lock = lock(folder)?;
-        write(&path, &toml::to_string(self)?)
+        let mut local = Self::load(folder)?;
+        change(&mut local);
+        write(&path, &toml::to_string(&local)?)?;
+        Ok(local)
     }
 }
 
@@ -67,19 +82,25 @@ mod tests {
     fn is_kept_out_of_git() {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(Local::load(folder.path()).unwrap(), Local::default());
-        let mut local = Local {
-            rex: "server".into(),
-            ..Default::default()
-        };
-        local.nodes.entry("a".into()).or_default().terminal = Some(Terminal {
-            session: "s".into(),
-            block: "b".into(),
-        });
-        local.save(folder.path()).unwrap();
+        let local = Local::update(folder.path(), |local| {
+            local.nodes.entry("a".into()).or_default().terminal = Some(Terminal {
+                session: "s".into(),
+                block: "b".into(),
+            });
+        })
+        .unwrap();
         assert_eq!(Local::load(folder.path()).unwrap(), local);
         let text = fs::read_to_string(folder.path().join(".teia/.local/running.toml")).unwrap();
         assert!(text.contains(r#"terminal = ["s", "b"]"#), "{text}");
         let ignore = fs::read_to_string(folder.path().join(".teia/.local/.gitignore")).unwrap();
         assert_eq!(ignore, "*\n");
+        write_local(folder.path(), "a/b.json", "{}").unwrap();
+        let written = fs::read_to_string(folder.path().join(".teia/.local/a/b.json"));
+        assert_eq!(written.unwrap(), "{}");
+        // A later change keeps the ones before it.
+        let both = Local::update(folder.path(), |local| {
+            local.nodes.entry("c".into()).or_default();
+        });
+        assert_eq!(both.unwrap().nodes["a"], local.nodes["a"]);
     }
 }

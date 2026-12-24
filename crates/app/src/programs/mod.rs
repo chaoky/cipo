@@ -1,17 +1,21 @@
 //! The programs of nodes. Rex runs them; this starts them, follows what they're doing, and connects
 //! one at a time to a screen.
 
+mod agent;
 mod connection;
 mod doing;
 mod start;
+mod stop;
 
+pub use agent::{follow_session, start_agent};
 pub use connection::{Ask, News, View, start};
 pub use doing::Doing;
+pub use stop::stop;
 
 use crate::Config;
 use anyhow::{Result, bail};
 use claude::Conversation;
-use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
+use rex::{Block, Client, Event, Input, Session, Size, Spawn, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
 use teia_core::{Kind, Local, Running, Terminal};
 
@@ -39,16 +43,20 @@ impl<'a> Programs<'a> {
         client: Client,
     ) -> Result<Self> {
         let session = client.open_session(SESSION).await?;
-        let blocks = client.blocks(&session).await?;
+        // Read before asking Rex, so that a terminal another program starts now isn't taken for gone.
         let saved = Local::load(&config.project)?;
+        let blocks = client.blocks(&session).await?;
         if saved.rex != session.server {
             // A restarted Rex reopens each terminal as an empty shell. Those are of no use.
             for block in blocks.iter().filter(|b| is_in(&saved, b)) {
                 let _ = client.close(block).await;
             }
         }
+        let gone = gone(&saved, &blocks);
         let mut programs = Self {
-            local: survivors(saved, &session, &blocks),
+            local: Local::update(&config.project, |local| {
+                settle(local, &session.server, &gone);
+            })?,
             config,
             theme,
             news,
@@ -56,7 +64,6 @@ impl<'a> Programs<'a> {
             session,
             doing: BTreeMap::new(),
         };
-        programs.save()?;
         for node in programs.local.nodes.clone().keys() {
             programs.look(node).await?;
         }
@@ -79,6 +86,7 @@ impl<'a> Programs<'a> {
     }
 
     async fn try_show(&mut self, view: &View) -> Result<Stream> {
+        self.reload()?;
         let block = match self.running(&view.node.id) {
             Some(block) => block,
             None => self.start(view).await?,
@@ -114,7 +122,11 @@ impl<'a> Programs<'a> {
             Kind::Terminal => None,
             Kind::Note => bail!("a note has no terminal"),
         };
-        let spawn = start::spawn(self.config, self.theme, view, conversation.as_ref());
+        let spawn = Spawn {
+            size: Some(view.size),
+            theme: Some(self.theme),
+            ..start::spawn(self.config, node, view.dir.clone(), conversation.as_ref())?
+        };
         let block = self.client.spawn(&self.session, &spawn).await?;
 
         self.doing.remove(&node.id);
@@ -122,8 +134,9 @@ impl<'a> Programs<'a> {
             terminal: Some(to_saved(&block)),
             claude_session: conversation.map(|c| c.id().to_owned()),
         };
-        self.local.nodes.insert(node.id.clone(), running);
-        self.save()?;
+        self.change(|local| {
+            local.nodes.insert(node.id.clone(), running);
+        })?;
         Ok(block)
     }
 
@@ -151,6 +164,10 @@ impl<'a> Programs<'a> {
     /// Takes in what Rex says has happened. `view` is what's on the screen.
     async fn follow(&mut self, event: &Event, view: Option<&View>) -> Result<()> {
         let (Event::Changed(block) | Event::Closed(block)) = event;
+        if node_of(&self.local, block).is_none() {
+            // It may be an agent that `teia mcp` has started.
+            self.reload()?;
+        }
         let Some(node) = node_of(&self.local, block) else {
             return Ok(());
         };
@@ -189,10 +206,11 @@ impl<'a> Programs<'a> {
     }
 
     fn forget(&mut self, node: &str) -> Result<()> {
-        if let Some(running) = self.local.nodes.get_mut(node) {
-            running.terminal = None;
-            self.save()?;
-        }
+        self.change(|local| {
+            if let Some(running) = local.nodes.get_mut(node) {
+                running.terminal = None;
+            }
+        })?;
         if self.doing.remove(node).is_some() {
             self.report();
         }
@@ -203,8 +221,14 @@ impl<'a> Programs<'a> {
         (self.news)(News::Doing(self.doing.clone()));
     }
 
-    fn save(&self) -> Result<()> {
-        self.local.save(&self.config.project)
+    fn change(&mut self, change: impl FnOnce(&mut Local)) -> Result<()> {
+        self.local = Local::update(&self.config.project, change)?;
+        Ok(())
+    }
+
+    fn reload(&mut self) -> Result<()> {
+        self.local = Local::load(&self.config.project)?;
+        Ok(())
     }
 
     fn block(&self, node: &str) -> Option<Block> {
@@ -227,24 +251,23 @@ impl<'a> Programs<'a> {
     }
 }
 
-/// What was saved, without the terminals that are gone.
-fn survivors(saved: Local, session: &Session, blocks: &[Block]) -> Local {
-    let same_server = saved.rex == session.server;
-    let survives = |terminal: &Terminal| same_server && blocks.contains(&from_saved(terminal));
-    let nodes = saved.nodes.into_iter().map(|(node, running)| {
-        let terminal = running.terminal.filter(survives);
-        (
-            node,
-            Running {
-                terminal,
-                ..running
-            },
-        )
-    });
-    Local {
-        rex: session.server.clone(),
-        nodes: nodes.collect(),
+/// The saved terminals that Rex no longer has.
+fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
+    let terminals = saved.nodes.values().filter_map(|r| r.terminal.clone());
+    terminals
+        .filter(|terminal| !blocks.contains(&from_saved(terminal)))
+        .collect()
+}
+
+/// Forgets the terminals that are gone, which is all of them after Rex restarts.
+fn settle(local: &mut Local, server: &str, gone: &[Terminal]) {
+    let restarted = local.rex != server;
+    for running in local.nodes.values_mut() {
+        running
+            .terminal
+            .take_if(|terminal| restarted || gone.contains(terminal));
     }
+    local.rex = server.into();
 }
 
 fn is_in(local: &Local, block: &Block) -> bool {
@@ -278,13 +301,6 @@ fn to_saved(block: &Block) -> Terminal {
 mod tests {
     use super::*;
 
-    fn session(server: &str) -> Session {
-        Session {
-            id: "s".into(),
-            server: server.into(),
-        }
-    }
-
     fn running(block: &str) -> Running {
         Running {
             terminal: Some(Terminal {
@@ -304,12 +320,14 @@ mod tests {
         let blocks = [from_saved(running("1").terminal.as_ref().unwrap())];
         assert_eq!(node_of(&saved, "2").as_deref(), Some("b"));
 
-        let same = survivors(saved.clone(), &session("one"), &blocks);
+        let mut same = saved.clone();
+        settle(&mut same, "one", &gone(&saved, &blocks));
         assert_eq!(same.nodes["a"], running("1"));
         assert_eq!(same.nodes["b"].terminal, None);
         assert_eq!(same.nodes["b"].claude_session.as_deref(), Some("talk"));
 
-        let restarted = survivors(saved, &session("two"), &blocks);
+        let mut restarted = saved;
+        settle(&mut restarted, "two", &[]);
         assert_eq!(restarted.rex, "two");
         assert_eq!(restarted.nodes["a"].terminal, None);
     }

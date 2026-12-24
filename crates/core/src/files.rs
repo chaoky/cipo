@@ -45,6 +45,15 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Takes a file out of the project, but keeps it until someone empties the trash. Returns where.
+pub fn trash(project: &Path, file: &Path) -> Result<PathBuf> {
+    let folder = local_folder(project)?.join("trash");
+    fs::create_dir_all(&folder)?;
+    let kept = folder.join(file.file_name().context("no file name")?);
+    fs::rename(file, &kept)?;
+    Ok(kept)
+}
+
 /// The folder for what only means something on this computer. It keeps itself out of git, whatever
 /// the project's own rules say.
 pub fn local_folder(project: &Path) -> Result<PathBuf> {

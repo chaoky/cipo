@@ -1,8 +1,10 @@
 use anyhow::{Context, Result, bail};
-use std::{env, path::PathBuf};
+use app::Config;
+use std::{env, io, path::PathBuf, sync::Arc};
 
 const USAGE: &str = "usage: teia [project folder]
-       teia mcp    Claude's tools, started by Claude Code";
+       teia mcp      Claude's tools, started by Claude Code
+       teia session  Notes which conversation is open, also started by Claude Code";
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
@@ -10,13 +12,32 @@ fn main() -> Result<()> {
     if args.next().is_some() {
         bail!(USAGE);
     }
+    let read = |name| env::var(name).with_context(|| format!("{name} isn't set"));
     match first {
         Some(arg) if arg == "mcp" => {
-            let read = |name| env::var(name).with_context(|| format!("{name} isn't set"));
+            let config = Arc::new(Config::new(read(claude::PROJECT)?.into())?);
             mcp_client::serve(mcp_client::Tools {
-                project: read(claude::PROJECT)?.into(),
+                project: config.project.clone(),
                 node: read(claude::NODE)?,
+                start_agent: {
+                    let config = config.clone();
+                    Box::new(move |id| {
+                        let config = config.clone();
+                        Box::pin(async move { app::start_agent(&config, &id).await })
+                    })
+                },
+                stop: Box::new(move |id| {
+                    let config = config.clone();
+                    Box::pin(async move { app::stop(&config, &id).await })
+                }),
             })
+        }
+        Some(arg) if arg == claude::SESSION_COMMAND => {
+            // Nothing is printed, because Claude would read it.
+            let input = io::read_to_string(io::stdin())?;
+            let session = claude::session_of(&input).context("this isn't from Claude Code")?;
+            let project = PathBuf::from(read(claude::PROJECT)?);
+            app::follow_session(&project, &read(claude::NODE)?, session)
         }
         Some(arg) if arg.to_string_lossy().starts_with('-') => bail!(USAGE),
         folder => app::run(folder.map_or_else(|| PathBuf::from("."), PathBuf::from)),

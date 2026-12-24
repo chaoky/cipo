@@ -2,6 +2,7 @@
 
 use serde_json::json;
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -9,6 +10,11 @@ use std::{
 /// Environment variables that tell `teia mcp` which project and node it's for.
 pub const PROJECT: &str = "TEIA_PROJECT";
 pub const NODE: &str = "TEIA_NODE";
+/// Where Rex listens, if not in its usual place.
+pub const SOCKET: &str = "TEIA_REX_SOCKET";
+
+/// The subcommand of `teia` that takes in what Claude Code says as a conversation starts.
+pub const SESSION_COMMAND: &str = "session";
 
 /// Everything needed to start an agent.
 pub struct Agent<'a> {
@@ -17,6 +23,10 @@ pub struct Agent<'a> {
     pub project: &'a Path,
     /// The `teia` program, which is also the MCP server.
     pub teia: &'a Path,
+    /// Where Rex listens, so that the MCP server can start agents too.
+    pub socket: &'a Path,
+    /// The folder with [`plugin`] in it.
+    pub plugin: &'a Path,
     pub conversation: &'a Conversation,
 }
 
@@ -62,20 +72,62 @@ impl Agent<'_> {
             self.title,
             "--mcp-config",
             &self.tools(),
+            "--plugin-dir",
+            &self.plugin.to_string_lossy(),
         ]
         .map(str::to_owned)
         .into()
     }
 
-    /// Tells Claude Code to start `teia mcp` for this node.
+    /// Which node this is, for the programs that Claude Code starts.
+    pub fn env(&self) -> Vec<(String, String)> {
+        [
+            (PROJECT, self.project.to_string_lossy()),
+            (NODE, self.node.into()),
+            (SOCKET, self.socket.to_string_lossy()),
+        ]
+        .map(|(name, value)| (name.into(), value.into_owned()))
+        .into()
+    }
+
+    /// Tells Claude Code to start `teia mcp` for this node, and to have its tools at hand without
+    /// searching for them.
     fn tools(&self) -> String {
+        let env: BTreeMap<_, _> = self.env().into_iter().collect();
         json!({ "mcpServers": { "teia": {
             "command": self.teia,
             "args": ["mcp"],
-            "env": { PROJECT: self.project.to_string_lossy(), NODE: self.node },
+            "env": env,
+            "alwaysLoad": true,
         }}})
         .to_string()
     }
+}
+
+/// The files of a Claude Code plugin, by their place in its folder. Its hook runs `teia session` when
+/// a conversation starts. `/clear` starts one with another ID, for example.
+///
+/// A plugin, because the user's own `claude` may already be given a `--settings`.
+pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
+    let command = format!("{} {SESSION_COMMAND}", quoted(&teia.to_string_lossy()));
+    let hook = json!({ "type": "command", "command": command, "timeout": 10 });
+    let hooks = json!({ "hooks": { "SessionStart": [{ "hooks": [hook] }] } });
+    let about = json!({ "name": "teia", "description": "Tells teia which conversation is open" });
+    [
+        (".claude-plugin/plugin.json", about.to_string()),
+        ("hooks/hooks.json", hooks.to_string()),
+    ]
+}
+
+/// As one word for a shell.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The conversation's ID, from what Claude Code tells a hook.
+pub fn session_of(hook_input: &str) -> Option<String> {
+    let input: serde_json::Value = serde_json::from_str(hook_input).ok()?;
+    Some(input["session_id"].as_str()?.to_owned())
 }
 
 fn config_folder() -> Option<PathBuf> {
@@ -105,6 +157,8 @@ mod tests {
             title: "Email \"receipts\"",
             project: Path::new("/home/me/my shop"),
             teia: Path::new("/bin/teia"),
+            socket: Path::new("/run/rex.sock"),
+            plugin: Path::new("/plugin"),
             conversation,
         }
         .command()
@@ -125,9 +179,12 @@ mod tests {
         );
         let tools: serde_json::Value = serde_json::from_str(&command[6]).unwrap();
         let server = &tools["mcpServers"]["teia"];
+        assert_eq!(server["alwaysLoad"], true);
+        assert_eq!(command[7..], ["--plugin-dir", "/plugin"]);
         assert_eq!(server["command"], "/bin/teia");
         assert_eq!(server["args"], json!(["mcp"]));
         assert_eq!(server["env"][NODE], "7f3a");
+        assert_eq!(server["env"][SOCKET], "/run/rex.sock");
         assert_eq!(server["env"][PROJECT], "/home/me/my shop");
     }
 
@@ -135,6 +192,17 @@ mod tests {
     fn an_old_agent_goes_on_where_it_was() {
         let command = command(&Conversation::Old("0-1-2".into()));
         assert_eq!(command[1..3], ["--resume", "0-1-2"]);
+    }
+
+    #[test]
+    fn a_hook_reports_each_conversation() {
+        let [_, (_, hooks)] = plugin(Path::new("/it's here/teia"));
+        let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
+        let hook = &hooks["hooks"]["SessionStart"][0]["hooks"][0];
+        assert_eq!(hook["command"], r"'/it'\''s here/teia' session");
+        let input = r#"{"session_id":"0-1","source":"clear"}"#;
+        assert_eq!(session_of(input).as_deref(), Some("0-1"));
+        assert_eq!(session_of("{}"), None);
     }
 
     #[test]

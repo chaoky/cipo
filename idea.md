@@ -169,11 +169,16 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Group | Tools |
 |---|---|
 | Read | `search_nodes`, `read_node` |
-| Change | `create_node`, `edit_node` (title, text, directory), `delete_node`, `archive_node`, `restore_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `pin_node`, `unpin_node`, `undo` |
+| Change | `create_node` (also starts an agent), `edit_node` (title, text, directory), `delete_node`, `archive_node`, `restore_node`, `add_edge`, `remove_edge`, `edit_edge_kind`, `pin_node`, `unpin_node`, `undo` |
 | Run | `start_node`, `stop_node` (sleeps an agent, or closes a shell) |
 | Talk | `send_message`, `send_input` |
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
+- **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
+- **`delete_node`** also removes the edges that lead to the node, and closes its idle program. The file moves to `.local/trash/`, and the answer says what the node was. Until there's undo, that's how to get it back.
+- **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
+- **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
+- **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving will be the usual way.
 - `start_node` does what opening a node does. `send_input` types and presses keys, so it needs care before being allowed. It can run a command, or answer another agent's permission prompt.
 - **Messages** go to agents only. They wait in the receiver's inbox, labelled with the sender, and a hook adds them to its next prompt. So a sleeping or idle agent gets them when it's next used. They appear only in the receiver's transcript, not on the map, tree or menus.
 
@@ -245,6 +250,7 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, inboxes, pins, the change log, and compressed terminal output. Output can hold secrets, so it never goes in git. These only mean something on one machine.
 - There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. The app watches the files, so Claude's changes show at once.
+- `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
 
@@ -306,7 +312,7 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 ### Left out of the minimal version
 
 - Editing, renaming, dragging, undo, archive, search, pins, the edges table, and the line patterns of edge kinds.
-- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node` and `create_node`.
+- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node` and `delete_node`.
 
 ### Still to test
 
@@ -324,6 +330,7 @@ Tested against rex 1.0.1.
 - Rex already answers the program's queries to the terminal, so drop the replies `ghostty-vt` produces.
 - The server refuses more than 64 sessions by default, but allows 1024 blocks. So a map is one Rex session, with a window per running node, created with `session.new_window`. Blocks from `session.new_block` are in no window and can't be reopened after closing. A session holds 64 windows by default.
 - A shell's startup files can attach it to tmux. Every terminal then shows the user's own session. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so teia starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
+- `/clear` gives a conversation a new ID. teia starts Claude Code with a small plugin (`--plugin-dir`, written to `.local/claude-plugin/`) whose `SessionStart` hook runs `teia session` to save it. A plugin, because a user's `claude` may already pass `--settings`.
 - Claude Code reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
 - Block methods need `session_id` as well as `block_id`. `data.connect` needs that session attached first.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.

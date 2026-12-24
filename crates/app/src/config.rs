@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use std::{env, fs, path::PathBuf};
 
+/// Its folder, among the files for this computer.
+pub const PLUGIN: &str = "claude-plugin";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub project: PathBuf,
@@ -14,17 +17,29 @@ pub struct Config {
 }
 
 impl Config {
+    /// Where the plugin for Claude Code is written.
+    pub fn plugin(&self) -> PathBuf {
+        self.project.join(".teia/.local").join(PLUGIN)
+    }
+
     pub fn new(folder: PathBuf) -> Result<Self> {
         Ok(Self {
             project: folder
                 .canonicalize()
                 .with_context(|| format!("{} can't be opened", folder.display()))?,
-            socket: env::var_os("TEIA_REX_SOCKET").map_or_else(rex::socket_path, Into::into),
-            teia: env::current_exe()?,
+            socket: env::var_os(claude::SOCKET).map_or_else(rex::socket_path, Into::into),
+            teia: this_program()?,
             shell: user_shell(),
             stand_in: None,
         })
     }
+}
+
+/// Linux marks the path of a program that was replaced while it runs, as a rebuild does.
+fn this_program() -> Result<PathBuf> {
+    let path = env::current_exe()?;
+    let replaced = path.to_str().and_then(|p| p.strip_suffix(" (deleted)"));
+    Ok(replaced.map(PathBuf::from).unwrap_or(path))
 }
 
 /// The account's own shell. `SHELL` can be another one, as it is inside `devenv shell`.

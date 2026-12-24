@@ -1,7 +1,8 @@
 //! Claude's tools: the MCP server behind `teia mcp`. Claude Code starts one for each agent and talks
 //! to it over standard input and output.
 //!
-//! It only reads and writes the project's files. The app watches them and shows the change.
+//! It reads and writes the project's files. The app watches them and shows the change. Starting
+//! and stopping programs is left to functions it's given, so it knows nothing of Rex.
 
 use anyhow::Result;
 use rmcp::{
@@ -13,13 +14,37 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{path::PathBuf, pin::Pin};
 use teia_core::{DEFAULT_EDGE, Edge, Kind, NewNode, Node, Project, Source};
 
 pub struct Tools {
     pub project: PathBuf,
     /// The node of the agent that's asking.
     pub node: String,
+    /// Starts Claude Code for a node.
+    pub start_agent: Effect<Started>,
+    /// Ends a node's program, if it has one that isn't busy.
+    pub stop: Effect<()>,
+}
+
+/// Does something for the node with this ID.
+pub type Effect<T> = Box<dyn Fn(String) -> Pending<T> + Send + Sync>;
+pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T>> + Send>>;
+
+/// An agent that was just started.
+pub struct Started {
+    /// Claude Code's name for the session, which is also its address for messages.
+    pub name: String,
+    /// Claude Code's ID for it.
+    pub session: String,
+    pub readiness: Readiness,
+}
+
+pub enum Readiness {
+    Ready,
+    /// It asks this first, such as whether to trust the folder.
+    NeedsUser(String),
+    Starting,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -69,6 +94,12 @@ struct Create {
     edge: Option<String>,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+struct Delete {
+    /// The node's ID.
+    id: String,
+}
+
 #[tool_router]
 impl Tools {
     /// Find nodes on the user's map. Every word has to match.
@@ -97,8 +128,14 @@ impl Tools {
     }
 
     /// Add a node to the user's map. It shows at once.
+    ///
+    /// An agent also starts, as a Claude Code session with an empty conversation. The answer has its
+    /// session ID and its name. To give it work, use your SendMessage tool with that name. If other
+    /// sessions have the same name, ListAgents tells them apart. A terminal starts when the user
+    /// opens it.
     #[tool(annotations(destructive_hint = false))]
-    fn create_node(&self, Parameters(create): Parameters<Create>) -> Result<String, String> {
+    async fn create_node(&self, Parameters(create): Parameters<Create>) -> Result<String, String> {
+        let is_agent = matches!(create.kind, NewKind::Agent);
         let node = NewNode {
             kind: create.kind.into(),
             title: create.title,
@@ -109,7 +146,33 @@ impl Tools {
             }),
         };
         let id = Project::create(&self.project, node).map_err(explain)?;
-        Ok(json!({ "created": id }).to_string())
+        let mut answer = json!({ "created": id });
+        if is_agent {
+            // The node is there either way, so a failed start is a part of the answer.
+            answer["agent"] = session((self.start_agent)(id).await);
+        }
+        Ok(answer.to_string())
+    }
+
+    /// Delete a node and the edges that lead to it. Nodes it leads to stay.
+    ///
+    /// The answer is what the node was, and where its file is kept. An idle agent or terminal is
+    /// closed, and a working one is refused. You can't delete your own node.
+    #[tool(annotations(destructive_hint = true))]
+    async fn delete_node(
+        &self,
+        Parameters(Delete { id }): Parameters<Delete>,
+    ) -> Result<String, String> {
+        if id == self.node {
+            return Err(
+                "This is your own node, and you're working. The user can delete it.".into(),
+            );
+        }
+        let project = self.load()?;
+        let node = project.get(&id).ok_or_else(|| missing(&id))?;
+        (self.stop)(id.clone()).await.map_err(explain)?;
+        let kept = Project::delete(&self.project, &id).map_err(explain)?;
+        Ok(json!({ "deleted": whole(&project, node), "kept_at": kept }).to_string())
     }
 
     fn load(&self) -> Result<Project, String> {
@@ -128,6 +191,30 @@ fn explain(error: anyhow::Error) -> String {
 fn has_words(node: &Node, query: &str) -> bool {
     let text = format!("{}\n{}", node.title, node.body).to_lowercase();
     query.split_whitespace().all(|word| text.contains(word))
+}
+
+/// What the creator of an agent needs to talk to it.
+fn session(started: Result<Started>) -> Value {
+    match started {
+        Ok(Started {
+            name,
+            session,
+            readiness,
+        }) => json!({
+            "name": name,
+            "session_id": session,
+            "state": match readiness {
+                Readiness::Ready => "ready for a message".into(),
+                Readiness::NeedsUser(question) => {
+                    format!("can't take messages until the user opens it and answers: {question}")
+                }
+                Readiness::Starting => "still starting. ListAgents shows it once it's ready".into(),
+            },
+        }),
+        Err(error) => json!({
+            "state": format!("not started: {error:#}. It starts when the user opens it"),
+        }),
+    }
 }
 
 /// What a list says about a node.
@@ -168,7 +255,13 @@ impl ServerHandler for Tools {
             .with_server_info(Implementation::new("teia", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "You are a node on the user's map in teia, beside other agents, notes and \
-                 terminals. read_node without an ID shows your own.",
+                 terminals. read_node without an ID shows your own. Change the map with these tools, \
+                 not by editing its files. A tool that answers without an error has worked, so don't \
+                 check it. You can change any node, so there's no need to ask its agent. \
+                 When you give another agent work with SendMessage, assume it gets done: tell the \
+                 user you've passed it on, and don't wait or check. When another agent gives you \
+                 work, send it a message only if you can't do it, with the reason. Say nothing back \
+                 when it worked, unless it asked for an answer.",
             )
     }
 }
@@ -206,6 +299,21 @@ mod tests {
         let tools = Tools {
             project: folder.path().into(),
             node: "pay".into(),
+            start_agent: Box::new(|id| {
+                Box::pin(async move {
+                    Ok(Started {
+                        name: "Tests".into(),
+                        session: format!("session of {id}"),
+                        readiness: Readiness::Ready,
+                    })
+                })
+            }),
+            stop: Box::new(|id| {
+                Box::pin(async move {
+                    anyhow::ensure!(id != "root", "it's working");
+                    Ok(())
+                })
+            }),
         };
         (folder, tools)
     }
@@ -227,8 +335,46 @@ mod tests {
         assert_eq!(search("card shop"), 0);
     }
 
-    #[test]
-    fn creates_under_the_asking_agent_and_reads_it_back() {
+    #[tokio::test]
+    async fn deletes_what_is_not_in_use() {
+        let (_folder, mut tools) = tools();
+        let delete = async |tools: &Tools, id: &str| {
+            let id = id.into();
+            tools.delete_node(Parameters(Delete { id })).await
+        };
+        assert!(delete(&tools, "pay").await.is_err(), "its own node");
+        assert!(delete(&tools, "root").await.is_err(), "a working one");
+        assert_eq!(tools.load().unwrap().nodes.len(), 2);
+        tools.node = "root".into();
+        let gone = json(delete(&tools, "pay").await);
+        assert_eq!(gone["deleted"]["incoming"][0]["node"], "root");
+        assert_eq!(tools.load().unwrap().nodes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_new_agent_can_be_messaged() {
+        let (_folder, tools) = tools();
+        let create = |kind| Create {
+            kind,
+            title: "Tests".into(),
+            text: String::new(),
+            from: None,
+            edge: None,
+        };
+        let made = json(tools.create_node(Parameters(create(NewKind::Agent))).await);
+        let id = made["created"].as_str().unwrap();
+        assert_eq!(made["agent"]["name"], "Tests");
+        assert_eq!(made["agent"]["session_id"], format!("session of {id}"));
+        let made = json(
+            tools
+                .create_node(Parameters(create(NewKind::Terminal)))
+                .await,
+        );
+        assert_eq!(made["agent"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn creates_under_the_asking_agent_and_reads_it_back() {
         let (_folder, tools) = tools();
         let create = Create {
             kind: NewKind::Note,
@@ -237,7 +383,7 @@ mod tests {
             from: None,
             edge: Some("depends on".into()),
         };
-        let made = json(tools.create_node(Parameters(create)));
+        let made = json(tools.create_node(Parameters(create)).await);
         let id = made["created"].as_str().map(str::to_owned);
         let note = json(tools.read_node(Parameters(Read { id })));
         assert_eq!(note["text"], "Same card");

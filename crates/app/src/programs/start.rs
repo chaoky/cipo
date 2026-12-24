@@ -1,41 +1,48 @@
 //! What to run for a node.
 
-use super::View;
-use crate::Config;
+use crate::{Config, config::PLUGIN};
+use anyhow::Result;
 use claude::{Agent, Conversation};
-use rex::{Program, Spawn, Theme};
-use teia_core::Node;
+use rex::{Program, Spawn};
+use std::path::PathBuf;
+use teia_core::{Node, write_local};
 
 /// `conversation` is the agent's. A terminal has none.
 pub fn spawn(
     config: &Config,
-    theme: Theme,
-    view: &View,
+    node: &Node,
+    dir: PathBuf,
     conversation: Option<&Conversation>,
-) -> Spawn {
-    let own = match conversation {
-        Some(conversation) => agent(config, &view.node, conversation),
-        None => shell(&config.shell),
+) -> Result<Spawn> {
+    let (own, env) = match conversation {
+        Some(conversation) => agent(config, node, conversation)?,
+        None => (shell(&config.shell), vec![]),
     };
-    Spawn {
-        label: view.node.title.clone(),
+    Ok(Spawn {
+        label: node.title.clone(),
         program: config.stand_in.clone().map_or(own, Program::Direct),
-        cwd: view.dir.clone(),
-        size: Some(view.size),
-        theme: Some(theme),
+        cwd: dir,
+        env,
         ..Default::default()
-    }
+    })
 }
 
-fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Program {
+type Env = Vec<(String, String)>;
+
+fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(Program, Env)> {
+    for (name, text) in claude::plugin(&config.teia) {
+        write_local(&config.project, &format!("{PLUGIN}/{name}"), &text)?;
+    }
     let agent = Agent {
         node: &node.id,
         title: &node.title,
         project: &config.project,
         teia: &config.teia,
+        socket: &config.socket,
+        plugin: &config.plugin(),
         conversation,
     };
-    Program::InShell(agent.command())
+    Ok((Program::InShell(agent.command()), agent.env()))
 }
 
 /// Many shells join a running tmux as they start, and then every terminal here would show the user's

@@ -7,6 +7,28 @@ use std::{
 };
 
 #[test]
+fn a_cleared_conversation_is_followed() {
+    let folder = tempfile::tempdir().unwrap();
+    for id in ["first", "after-clear"] {
+        let mut hook = Command::new(env!("CARGO_BIN_EXE_teia"))
+            .arg("session")
+            .env(claude::PROJECT, folder.path())
+            .env(claude::NODE, "root")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = json!({ "session_id": id, "source": "clear" });
+        write!(hook.stdin.take().unwrap(), "{input}").unwrap();
+        let output = hook.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty(), "Claude would read it");
+        let local = teia_core::Local::load(folder.path()).unwrap();
+        assert_eq!(local.nodes["root"].claude_session.as_deref(), Some(id));
+    }
+}
+
+#[test]
 fn an_agent_can_look_around_and_leave_a_note() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
@@ -54,7 +76,10 @@ fn an_agent_can_look_around_and_leave_a_note() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["create_node", "read_node", "search_nodes"]);
+    assert_eq!(
+        names,
+        ["create_node", "delete_node", "read_node", "search_nodes"]
+    );
 
     let mut call = |id: u64, name: &str, arguments: Value| {
         send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
@@ -74,6 +99,10 @@ fn an_agent_can_look_around_and_leave_a_note() {
     let edge = &project.get("root").unwrap().edges[0];
     assert_eq!(project.get(&edge.to).unwrap().title, "Prices");
     assert_eq!(edge.kind, "branches");
+    let deleted = call(6, "delete_node", json!({"id": edge.to}));
+    assert_ne!(deleted["isError"], true, "{deleted}");
+    let project = teia_core::Project::load(folder.path()).unwrap();
+    assert!(project.get("root").unwrap().edges.is_empty());
     let refused = call(5, "read_node", json!({"id": "nobody"}));
     assert_eq!(refused["isError"], true);
 

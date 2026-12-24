@@ -9,6 +9,6 @@ mod node;
 mod project;
 
 pub use graph::{Collapsed, Graph, Tree};
-pub use local::{Local, Running, Terminal};
+pub use local::{Local, Running, Terminal, write_local};
 pub use node::{Edge, Kind, Node};
 pub use project::{DEFAULT_EDGE, NewNode, Project, Source};
