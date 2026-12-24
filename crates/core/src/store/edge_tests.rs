@@ -313,7 +313,7 @@ fn edges_can_change_while_the_settings_cannot_be_used() {
     let refused = by_user(folder, rename("needs", "x"))
         .unwrap_err()
         .to_string();
-    let reason = "teia.toml can't be used, so kinds can't be changed: TOML parse error at line 2";
+    let reason = "Kinds can't be changed: teia.toml, line 2: \"wavy\" isn't a line pattern";
     assert!(refused.starts_with(reason), "{refused}");
     assert_eq!((settings(folder), kinds(folder).len()), (text, 2));
 

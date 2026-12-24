@@ -164,6 +164,8 @@ impl App {
     fn run(&self, effect: Effect) {
         match effect {
             Effect::Reveal => self.window.reveal_selected(),
+            Effect::RevealRow => self.window.reveal_row(),
+            Effect::HandToRestored => self.window.teia().invoke_hand_to_restored(),
             Effect::Apply(command) => {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));

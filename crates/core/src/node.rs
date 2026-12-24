@@ -1,4 +1,4 @@
-use crate::header;
+use crate::{header, mistake::read_toml};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
@@ -98,7 +98,7 @@ impl Node {
     pub fn parse(id: &str, text: &str) -> Result<Self> {
         let (header, body) = split(text)?;
         // Blank lines stand in for the first fence, so that errors give the file's line numbers.
-        let node: Self = toml::from_str(&format!("\n{header}"))?;
+        let node: Self = read_toml(&format!("\n{header}"))?;
         ensure!(
             !node.outdated || node.kind == Kind::Agent,
             "only an agent can be outdated"

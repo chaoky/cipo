@@ -78,6 +78,8 @@ export struct TreeRow {
     repeated: bool,
     collapsed: bool,
     selected: bool,
+    // Another row of the selected node.
+    also: bool,
     // Where a new edge leads.
     born: bool,
     // The user searches for something else.
@@ -216,6 +218,8 @@ export global Teia {
     in-out property <bool> sidebar: true;
 
     callback select(id: string);
+    // The same, by a row in the tree.
+    callback select-row(id: string, row: string);
     callback deselect();
     callback open(id: string);
     callback toggle(id: string);
@@ -338,6 +342,40 @@ export global Teia {
         return root.keyboard == Keyboard.search || (root.naming && !root.naming-stuck && root.keyboard == Keyboard.name) || (root.table && root.is-in-table());
     }
 
+    // After a click on a row or a card, which leaves the keyboard where the user has clicked. In Focus, that's
+    // what they have just opened there, if it can be typed in.
+    public function clicked-row(id: string, row: string) {
+        root.select-row(id, row);
+        if (root.focus && (root.terminal || root.writing)) {
+            root.give-keyboard(Keyboard.content);
+        } else {
+            root.keyboard-key = row;
+            root.give-keyboard(Keyboard.row);
+        }
+    }
+    public function clicked-card(id: string, was-selected: bool) {
+        if (was-selected) {
+            root.open(id);
+        } else {
+            root.select(id);
+        }
+        root.keyboard-key = id;
+        root.give-keyboard(root.focus ? Keyboard.content : Keyboard.card);
+    }
+
+    // To the node that Undo has brought back, so that Enter is about what's selected. From a row to its row, and
+    // from a card or the toast to its card. Whoever is typing keeps the keyboard.
+    public function hand-to-restored() {
+        let was-on-row = root.keyboard == Keyboard.row || (root.keyboard == Keyboard.undo && root.before-toast == Keyboard.row);
+        if (was-on-row && root.sidebar && root.selected-row != "") {
+            root.keyboard-key = root.selected-row;
+            root.give-keyboard(Keyboard.row);
+        } else if ((was-on-row || root.keyboard == Keyboard.card || root.keyboard == Keyboard.undo) && root.has-selected-card) {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(Keyboard.card);
+        }
+    }
+
     // The field selects its text, so that typing replaces it.
     public function enter-search() {
         root.sidebar = true;
@@ -371,8 +409,10 @@ export global Teia {
         return root.keyboard == Keyboard.edge && (root.keyboard-key == row + "\nline" || root.keyboard-key == row + "\nkind" || root.keyboard-key == row + "\nnode" || root.keyboard-key == row + "\nremove");
     }
 
-    // The key of the first row of the selected node.
+    // The key of the selected node's row that is marked as such.
     in property <string> selected-row;
+    // Its place, counted through both lists, or -1.
+    in property <int> selected-at: -1;
     pure callback has-row(key: string) -> bool;
     pure callback has-card(id: string) -> bool;
     pure callback has-task(line: string) -> bool;
@@ -449,8 +489,8 @@ export global Teia {
     in property <[TextBlock]> text;
     // Whether it's a note's, which can be edited and ticked.
     in property <bool> editable;
-    // What to show when there is no text.
-    in property <string> placeholder;
+    // What to know before the text, or why there's none. Often empty.
+    in property <string> about-text;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
     callback edit-text();

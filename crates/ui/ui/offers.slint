@@ -108,12 +108,18 @@ export component OfferList inherits Rectangle {
         }
     }
 
-    // A click anywhere but on the fields and the list closes it.
+    // A click anywhere but on the fields and the list closes it, and also does what it does without the list:
+    // Slint offers a press to what's below when its own area gets disabled by it.
     TouchArea {
+        private property <bool> pressed-through;
         y: 0;
         height: root.field-top;
-        clicked => {
-            Teia.close-list();
+        enabled: !self.pressed-through;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.pressed-through = true;
+                Teia.close-list();
+            }
         }
     }
 

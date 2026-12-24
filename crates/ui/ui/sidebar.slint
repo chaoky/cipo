@@ -12,25 +12,26 @@ component Row inherits Rectangle {
     height: 40px;
     opacity: root.item.dim && !root.naming ? Theme.dim : 1;
     border-radius: 8px;
-    background: root.item.selected ? Theme.pink : root.item.born ? Theme.ink-soft : root.hovered ? Theme.hover : transparent;
+    background: root.item.selected ? Theme.pink : root.item.born ? Theme.ink-soft : root.item.also || root.hovered ? Theme.hover : transparent;
 
-    // Where a new edge leads.
-    if root.item.born: Rectangle {
+    // Where a new edge leads, or another row of the selected node.
+    if root.item.born || root.item.also: Rectangle {
         x: 0;
         width: 3px;
         height: parent.height;
-        background: Theme.yellow;
+        background: root.item.born ? Theme.yellow : Theme.pink;
     }
 
     press := Press {
         label: root.item.node.title;
         more: root.item.node.tip;
+        accessible-description: root.item.also ? "Also selected\n" + self.more : self.more;
         border-radius: 8px;
         ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
         part: Keyboard.row;
         part-key: root.item.key;
         clicked => {
-            Teia.select(root.item.node.id);
+            Teia.clicked-row(root.item.node.id, root.item.key);
         }
         double-clicked => {
             root.rename();
@@ -39,7 +40,7 @@ component Row inherits Rectangle {
             if (root.item.selected) {
                 Teia.open(root.item.node.id);
             } else {
-                Teia.select(root.item.node.id);
+                Teia.select-row(root.item.node.id, root.item.key);
             }
         }
         key-pressed(event) => {
@@ -402,6 +403,13 @@ export component Sidebar inherits Rectangle {
         }
 
         scroll := ScrollView {
+            // The tree was hidden, or has gone above or beside the map.
+            init => {
+                self.show(Teia.selected-at);
+            }
+            changed width => {
+                self.show(Teia.selected-at);
+            }
             property <int> born: Teia.born-row;
             changed born => {
                 self.show(self.born);

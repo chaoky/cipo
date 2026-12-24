@@ -72,7 +72,8 @@ component Checkbox inherits VerticalLayout {
         part: Keyboard.task;
         part-key: root.block.line;
         label: root.block.plain;
-        tip: root.done ? "Untick" : "Tick";
+        // It would cover the next box, and says nothing new.
+        tip: "";
         accessible-role: checkbox;
         accessible-checkable: true;
         accessible-checked: root.done;
@@ -203,14 +204,17 @@ component Page inherits ScrollView {
                 spacing: 7px;
                 alignment: start;
 
-                for block in Teia.text: Block {
-                    block: block;
+                if Teia.about-text != "": Text {
+                    text: Teia.about-text;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    wrap: word-wrap;
+                    font-size: 15px;
+                    color: Theme.resting;
                 }
 
-                if Teia.text.length == 0: Text {
-                    text: Teia.placeholder;
-                    font-size: 16px;
-                    color: Theme.resting;
+                for block in Teia.text: Block {
+                    block: block;
                 }
             }
         }

@@ -98,7 +98,13 @@ export component AppWindow inherits Window {
         return clipboard.text;
     }
 
-    private property <length> sidebar-width: 264px;
+    // In a narrow window the tree is above everything else, as in the mock-up, unless the window is too low for
+    // both. Then it stays beside it.
+    private property <bool> stacked: root.width <= 700px && root.height >= 600px;
+    private property <length> tree-width: !Teia.sidebar ? 0px : root.stacked ? root.width : 264px;
+    private property <length> tree-height: root.stacked ? 260px : root.height;
+    private property <length> main-x: root.stacked ? 0px : root.tree-width;
+    private property <length> main-y: Teia.sidebar && root.stacked ? root.tree-height : 0px;
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
     private property <string> menu-node;
@@ -246,15 +252,18 @@ export component AppWindow inherits Window {
             Teia.took-keyboard();
         }
 
-        HorizontalLayout {
-            // The table of edges is as high as the window allows, so the window can't depend on this.
+        // The table of edges is as high as the window allows, so the window can't depend on this.
+        Rectangle {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
 
             if Teia.sidebar: Sidebar {
-                width: root.sidebar-width;
+                x: 0;
+                y: 0;
+                width: root.tree-width;
+                height: root.tree-height;
                 add(from, x, y) => {
                     root.menu-node = from;
                     root.open(Open.new-node, x, y);
@@ -265,10 +274,13 @@ export component AppWindow inherits Window {
             }
 
             VerticalLayout {
-                horizontal-stretch: 1;
+                x: root.main-x;
+                y: root.main-y;
+                width: root.width - self.x;
+                height: root.height - self.y;
 
                 bar := Bar {
-                    narrow: root.width - (Teia.sidebar ? root.sidebar-width : 0px) < 480px;
+                    narrow: root.width <= 700px || self.width < 480px;
                     show-problems => {
                         root.open(Open.problems, 0, 0);
                     }
@@ -283,6 +295,7 @@ export component AppWindow inherits Window {
 
                     map := Map {
                         visible: !Teia.focus;
+                        room: root.height - root.main-y - bar.height;
                     }
 
                     // It makes room for a question, but not for what soon goes away: programs in a terminal
@@ -300,6 +313,7 @@ export component AppWindow inherits Window {
                         y: parent.height - self.height - 12px;
                         width: min(self.preferred-width, parent.width - 24px);
                         text: self.choice ? Teia.conflict.text : Teia.toast.text;
+                        has-buttons: self.choice || Teia.toast.can-undo;
 
                         if toast.choice: ToastButton {
                             label: Teia.conflict.keep;
@@ -332,8 +346,8 @@ export component AppWindow inherits Window {
                 }
 
                 table := EdgeTable {
-                    narrow: bar.narrow;
-                    room: root.height - bar.height;
+                    narrow: self.width < 480px;
+                    room: root.height - root.main-y - bar.height;
                     restyle(kind, is-new, x, y) => {
                         root.menu-edge = kind;
                         if (!is-new && kind.name == Teia.renamed-from) {
@@ -441,7 +455,7 @@ export component AppWindow inherits Window {
         }
 
         if root.menu == Open.problems: Problems {
-            top: bar.height + 4px;
+            top: root.main-y + bar.height + 4px;
             dismissed => {
                 root.close-menu();
             }

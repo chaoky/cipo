@@ -1212,7 +1212,7 @@ mod tests {
         assert_eq!(project.nodes.len(), 2);
         assert_eq!(project.settings, Settings::default());
         let problem = project.settings_problem.unwrap();
-        assert!(problem.contains("teia.toml: "), "{problem}");
+        assert!(problem.starts_with("teia.toml, line 1: "), "{problem}");
     }
 
     #[test]
@@ -1225,7 +1225,7 @@ mod tests {
         .unwrap();
         assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
         let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
-        assert!(format!("{:#}", error.unwrap_err()).contains("running.toml"));
+        assert!(format!("{:#}", error.unwrap_err()).starts_with("running.toml, line 1: "));
         assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
     }
 

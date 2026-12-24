@@ -87,7 +87,7 @@ impl Window {
         });
     }
 
-    fn teia(&self) -> Teia<'_> {
+    pub fn teia(&self) -> Teia<'_> {
         Teia::get(&self.ui)
     }
 
@@ -97,12 +97,10 @@ impl Window {
         teia.set_followed(shown.followed);
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
-        let rows = self.rows.iter().chain(self.loose.iter());
-        // The main place of a node comes before its other rows.
-        let selected = rows
-            .filter(|row| row.selected)
-            .min_by_key(|row| row.repeated);
-        teia.set_selected_row(selected.map(|row| row.key).unwrap_or_default());
+        let mut rows = self.rows.iter().chain(self.loose.iter()).enumerate();
+        let selected = rows.find(|(_, row)| row.selected);
+        teia.set_selected_at(selected.as_ref().map_or(-1, |(at, _)| *at as i32));
+        teia.set_selected_row(selected.map(|(_, row)| row.key).unwrap_or_default());
         self.show_born();
         teia.set_search(shown.search.into());
         teia.set_no_matches(shown.no_matches);
@@ -251,10 +249,8 @@ impl Window {
 
     /// The keyboard goes there too, as after a click on that row.
     pub fn show_row(&self, key: &str) {
-        let teia = self.teia();
         if let Some(at) = self.rows.iter().position(|row| row.key == key) {
-            teia.set_shown_row(at as i32);
-            teia.set_shown_turn(teia.get_shown_turn() + 1);
+            self.scroll_to(at as i32);
         }
         self.give_keyboard(Keyboard::Row, key.into());
     }
@@ -289,10 +285,10 @@ impl Window {
             Some(Focus::Text {
                 blocks,
                 editable,
-                placeholder,
+                about,
             }) => {
                 teia.set_editable(editable);
-                teia.set_placeholder(placeholder.into());
+                teia.set_about_text(about.into());
                 blocks
             }
             Some(Focus::Editor { node, text, caret }) => {
@@ -332,6 +328,18 @@ impl Window {
         }
     }
 
+    /// Scrolls the tree if the selected row isn't in view.
+    pub fn reveal_row(&self) {
+        self.scroll_to(self.teia().get_selected_at());
+    }
+
+    /// Counted through the whole tree.
+    fn scroll_to(&self, row: i32) {
+        let teia = self.teia();
+        teia.set_shown_row(row);
+        teia.set_shown_turn(teia.get_shown_turn() + 1);
+    }
+
     /// The colours that programs in a terminal see.
     pub fn terminal_theme(&self) -> rex::Theme {
         let theme = Theme::get(&self.ui);
@@ -353,6 +361,13 @@ impl Window {
             move || send(message())
         };
         teia.on_select(with_text(Message::Select));
+        teia.on_select_row({
+            let send = send.clone();
+            move |node, row| {
+                let (node, row) = (node.into(), row.into());
+                send(Message::SelectRow { node, row });
+            }
+        });
         teia.on_open(with_text(Message::Open));
         teia.on_toggle(with_text(Message::Toggle));
         teia.on_go_to_main(with_text(Message::GoToMain));

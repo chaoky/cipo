@@ -96,6 +96,8 @@ component ZoomButton inherits Press {
 }
 
 export component Map inherits Rectangle {
+    // How high it would be without the table.
+    in property <length> room;
     private property <float> zoom: 1;
     // Where the map's corner is in the view, and where it's going to be once it has moved there.
     private property <length> pan-x: root.to-x;
@@ -113,6 +115,9 @@ export component Map inherits Rectangle {
     // Moves a place on the map to the middle of the view.
     function centre(x: length, y: length) {
         root.touched = true;
+        root.glide-to(x, y);
+    }
+    function glide-to(x: length, y: length) {
         root.gliding = true;
         root.to-x = root.width / 2 - x * root.zoom;
         root.to-y = root.height / 2 - y * root.zoom;
@@ -182,7 +187,10 @@ export component Map inherits Rectangle {
     }
 
     pure function sees-down(card: Card) -> bool {
-        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Teia.card-height) * root.zoom <= root.height;
+        return root.has-down(card, root.height);
+    }
+    pure function has-down(card: Card, height: length) -> bool {
+        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Teia.card-height) * root.zoom <= height;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -191,9 +199,35 @@ export component Map inherits Rectangle {
         root.refit();
     }
     changed height => {
-        root.refit();
+        let saw-selected = Teia.has-selected-card && root.sees-across(Teia.selected-card) && root.has-down(Teia.selected-card, root.height-before);
+        let only-rows = Teia.table && root.had-table && root.room == root.room-before;
+        root.note-size();
+        if (!only-rows) {
+            root.refit();
+        }
+        // Not when the user has moved the map away from it, nor under their hand.
+        if (Teia.table && saw-selected && !ground.pressed) {
+            root.keep-selected-in-view();
+        }
     }
-    // The table takes room from the map.
+    // The table takes room from the map. Each edge that's added there takes more, and the map keeps its zoom.
+    // Another size of the window or an opened table makes it fit again.
+    private property <length> height-before;
+    private property <length> room-before;
+    private property <bool> had-table;
+    function note-size() {
+        root.height-before = root.height;
+        root.room-before = root.room;
+        root.had-table = Teia.table;
+    }
+    init => {
+        root.note-size();
+    }
+    function keep-selected-in-view() {
+        if (!(root.sees-across(Teia.selected-card) && root.sees-down(Teia.selected-card))) {
+            root.glide-to(Teia.selected-card.x + Teia.card-width / 2, Teia.selected-card.y + Teia.card-height / 2);
+        }
+    }
     private property <bool> table: Teia.table;
     changed table => {
         if (root.table && root.touched && Teia.has-selected-card) {
@@ -254,8 +288,6 @@ export component Map inherits Rectangle {
             if (event.kind == PointerEventKind.down) {
                 Teia.end-typing();
                 root.stop();
-                self.from-x = root.to-x;
-                self.from-y = root.to-y;
                 self.dragged = false;
             }
         }
@@ -263,7 +295,13 @@ export component Map inherits Rectangle {
             let x = self.mouse-x - self.pressed-x;
             let y = self.mouse-y - self.pressed-y;
             // A hand is never quite still while it clicks.
-            self.dragged = self.dragged || abs(x / 1px) + abs(y / 1px) > 4;
+            if (!self.dragged && abs(x / 1px) + abs(y / 1px) > 4) {
+                self.dragged = true;
+                // The map can have been fitted anew since the button went down.
+                root.stop();
+                self.from-x = root.to-x;
+                self.from-y = root.to-y;
+            }
             if (self.dragged) {
                 root.by-hand();
                 root.to-x = self.from-x + x;

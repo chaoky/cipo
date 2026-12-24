@@ -2,6 +2,7 @@ use crate::{
     Project, clock,
     files::{inside, local_folder, lock, teia_folder, write},
     locks::{Task, is_held},
+    mistake::{in_file, read_toml},
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -187,9 +188,9 @@ impl Local {
     fn read(folder: &Path) -> Result<Self> {
         let path = teia_folder(folder).join(".local").join(Self::FILE);
         match fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).with_context(|| path.display().to_string()),
+            Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.into()),
+            Err(e) => Err(in_file(&path, &e.into())),
         }
     }
 

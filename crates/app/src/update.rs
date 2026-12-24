@@ -1,7 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, LostName, Model, Notice, RenamedKind, Unopened},
+    model::{Closing, LostName, Model, Notice, RenamedKind, Unopened, unusable_settings},
     programs::News,
     search,
     table::{self, Field, TableMessage},
@@ -16,6 +16,11 @@ use teia_core::{
 
 pub enum Message {
     Select(String),
+    /// Selects a node by one of its rows in the tree.
+    SelectRow {
+        node: String,
+        row: String,
+    },
     Deselect,
     /// Selects a node and shows it at full size.
     Open(String),
@@ -136,8 +141,12 @@ pub enum Effect {
     Start(String),
     /// End it, and have its summary written.
     Sleep(String),
-    /// Bring the selected node into view.
+    /// Bring the selected node into view on the map.
     Reveal,
+    /// Bring its row into view in the tree.
+    RevealRow,
+    /// Undo has brought the selected node back. It gets the keyboard, unless the user is typing somewhere.
+    HandToRestored,
     /// Bring the node with this ID into view in the tree and on the map, for a search.
     ShowMatch(String),
     /// The search is over, and the tree and the map go back to where they were.
@@ -183,6 +192,7 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
 fn take(model: &mut Model, message: Message) -> Vec<Effect> {
     match message {
         Message::Select(id) => return select(model, &id),
+        Message::SelectRow { node, row } => return select_row(model, &node, row),
         Message::Deselect => deselect(model),
         Message::Open(id) => {
             let effects = select(model, &id);
@@ -272,7 +282,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             let left = left.into_iter().map(Effect::Close);
             return left.chain(again).chain(news).collect();
         }
-        Message::Loaded(Err(reason)) => model.problems.files = Some(reason),
+        Message::Loaded(Err(reason)) => {
+            let shown = "Until it's corrected, teia shows the last good version.";
+            model.problems.files = Some(format!("{reason}\n{shown}"));
+        }
         Message::Local(local) => model.local = local,
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
@@ -293,6 +306,7 @@ impl Message {
     pub fn ends_typing(&self) -> bool {
         match self {
             Self::Select(_)
+            | Self::SelectRow { .. }
             | Self::Deselect
             | Self::Open(_)
             | Self::Toggle(_)
@@ -341,6 +355,7 @@ impl Message {
         matches!(
             self,
             Self::Select(_)
+                | Self::SelectRow { .. }
                 | Self::Open(_)
                 | Self::GoTo(_)
                 | Self::GoToMain(_)
@@ -440,6 +455,7 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
             if deleted {
                 effects.extend(stop_typing(model));
                 effects.extend(show_on_map(model, Some(&node)));
+                effects.push(Effect::HandToRestored);
             } else if model.selected.is_none() && model.project.get(&node).is_some() {
                 effects.extend(select(model, &node));
             }
@@ -474,6 +490,7 @@ fn show_on_map(model: &mut Model, id: Option<&str>) -> Vec<Effect> {
 
 fn go_to_main(model: &mut Model, id: &str) -> Vec<Effect> {
     let mut effects = select(model, id);
+    model.selected_row = None;
     effects.extend(main_row(model, id).map(Effect::ShowRow));
     effects
 }
@@ -749,12 +766,22 @@ pub fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     let id = Some(node.id.clone());
     if model.selected != id {
         model.selected = id;
+        model.selected_row = None;
         model.opening = model.selected.clone();
         table::reset(model);
     }
     show_selected(model);
     open_empty(model);
-    vec![Effect::Reveal]
+    vec![Effect::Reveal, Effect::RevealRow]
+}
+
+/// Slint itself brings a row into view when it gets the keyboard. Together they'd scroll too far, and the second
+/// click of a double click would land on another row.
+fn select_row(model: &mut Model, id: &str, row: String) -> Vec<Effect> {
+    let mut effects = select(model, id);
+    model.selected_row = Some(row);
+    effects.retain(|effect| !matches!(effect, Effect::RevealRow));
+    effects
 }
 
 /// Opens what hides the selected node, if nothing else leads to it.
@@ -828,10 +855,10 @@ fn is_news(change: &Undoable) -> bool {
 
 fn use_project(model: &mut Model, mut project: Project) {
     let problems = &mut model.problems;
-    problems.settings = project.settings_problem.clone();
-    if problems.settings.is_some() {
+    if project.settings_problem.is_some() {
         project.settings = model.project.settings.clone();
     }
+    problems.settings = unusable_settings(&project);
     if problems.files.take().is_some() {
         problems.broken = None;
     }
@@ -1185,7 +1212,9 @@ pub mod tests {
             warning: Some("no log".into()),
         };
         let effects = update(&mut model, Message::Applied(Ok(deleted)));
-        assert!(matches!(&effects[..], [Effect::Close(t), Effect::Reveal] if *t == terminal));
+        assert!(
+            matches!(&effects[..], [Effect::Close(t), Effect::Reveal, Effect::RevealRow] if *t == terminal)
+        );
         assert!(model.selected.as_deref() != Some("dev") && !model.focus);
         assert_eq!(model.problems.all(&[]), ["no log"]);
     }

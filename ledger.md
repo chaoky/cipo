@@ -103,6 +103,9 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 33. **A node whose file just broke** stays visible, greyed out. Otherwise Focus would close in the middle of a hand edit.
 34. **Undoing an archive brings the still running shell back** only in the window, for terminals, within 60 seconds.
 
+34a. **Where does the tree go in a narrow window?** Done: above the map at 700px and below, as in the mock-up, not laid over it.
+34b. **After Undo, which node has the keyboard?** Done: the restored one, so Enter acts on what's selected.
+
 ### Pins, dragging, forks, tools and polish
 35. **Claude's messages: teia's inbox, Claude Code's `SendMessage`, or both?** Done: both. `SendMessage` needs a running agent
     and starts a paid turn; the inbox reaches sleeping agents and starts nothing. teia's tool is called

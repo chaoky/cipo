@@ -6,7 +6,7 @@ use app::{Config, close_terminal, start_agent, start_terminal, stop};
 use fake_claude::{FakeClaude, NEW, body, owe, running, terminal, write_node};
 use rex::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Local, Program, Refusal, Summary, store};
+use teia_core::{Actor, Command, Kind, Local, Program, Refusal, Summary, store};
 
 struct Shop {
     folder: tempfile::TempDir,
@@ -117,6 +117,7 @@ async fn what_is_working_or_unsent_stays_on() {
         let refused = match prompt {
             "" => Refusal::Working {
                 title,
+                kind: Kind::Agent,
                 doing: "1 shell still running".into(),
             },
             _ => Refusal::Unsent { title },

@@ -112,6 +112,8 @@ pub fn next_match(model: &mut Model, back: bool) -> Vec<Effect> {
     let Some(id) = found else { return vec![] };
     model.focus = false;
     let mut effects = select(model, &id);
+    // The row that lists what's inside it, whichever one the user selected it with.
+    model.selected_row = None;
     effects.push(Effect::ShowMatch(id));
     effects
 }

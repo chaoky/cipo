@@ -49,7 +49,7 @@ export component Tip inherits Rectangle {
 export component Press inherits Rectangle {
     in property <string> label;
     in property <string> more;
-    // The bold line of the hover tip.
+    // The bold line of the hover tip. Without one, there's no tip.
     in property <string> tip: root.label;
     in property <bool> enabled: true;
     // Leaves what's being typed open.
@@ -156,7 +156,7 @@ export component Press inherits Rectangle {
             }
         }
 
-        Tooltip {
+        if root.tip != "": Tooltip {
             Tip {
                 name: root.tip;
                 more: root.more;

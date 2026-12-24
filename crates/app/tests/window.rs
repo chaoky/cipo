@@ -103,7 +103,8 @@ fn the_pill_fills_up_to_the_limit_and_goes_past_it() {
     assert_eq!(pill(), "5/3");
     fs::write(&settings, "max_working = 3").unwrap();
     app.reload();
-    assert!(teia.get_problem().contains("teia.toml"));
+    assert!(teia.get_problem().starts_with("teia.toml, line 1: "));
+    assert!(teia.get_problems().ends_with("the last good settings."));
     assert_eq!(pill(), "0/3", "the last good limit stays");
 }
 
@@ -118,9 +119,13 @@ fn a_mistake_in_the_settings_does_not_keep_the_window_closed() {
     let app = App::new(config).unwrap();
     let teia = app.window().global::<Teia>();
     assert_eq!((titles(&app).len(), teia.get_max_working()), (22, 9));
-    assert!(teia.get_problem().contains("teia.toml: "));
+    assert_eq!(
+        teia.get_problem(),
+        "teia.toml, line 1: there is no field \"max_working\""
+    );
     assert!(!teia.get_problem().contains('\n'));
-    assert!(teia.get_problems().contains("unknown field `max_working`"));
+    let problems = teia.get_problems();
+    assert!(problems.ends_with("teia uses the default settings."));
     fs::write(&settings, "max_working_agents = 3").unwrap();
     app.reload();
     assert_eq!((teia.get_problem(), teia.get_max_working()), ("".into(), 3));
@@ -314,7 +319,10 @@ fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
     fs::write(&file, good.replace("agent", "agnet")).unwrap();
     app.reload();
     let teia = app.window().global::<Teia>();
-    assert!(teia.get_problem().contains("pay.md"));
+    assert_eq!(
+        teia.get_problem(),
+        "pay.md, line 2: \"agnet\" isn't a kind of node"
+    );
     assert_eq!(titles(&app).len(), 22);
     fs::write(&file, good.replace("Checkout", "Till")).unwrap();
     app.reload();

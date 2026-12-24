@@ -142,7 +142,7 @@ async fn sleep_and_resume_in_focus(shop: &Shop) {
     .await;
     let app = shop.app();
     let teia = app.window().global::<Teia>();
-    assert_eq!(teia.get_placeholder(), "Writing its summary…");
+    assert_eq!(teia.get_about_text(), "Writing its summary…");
     assert_eq!(teia.get_selected().tip, "Working\nWriting its summary");
     assert!(!shop.is_on("a"));
     assert!(

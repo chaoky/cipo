@@ -232,6 +232,7 @@ pub enum Refusal {
     Own(Verb),
     Working {
         title: String,
+        kind: Kind,
         /// Empty if it doesn't say.
         doing: String,
     },
@@ -300,7 +301,11 @@ impl fmt::Display for Refusal {
                 f,
                 "This is your own node, and you're working. The user can delete it."
             ),
-            Self::Working { title, doing } => {
+            Self::Working { title, kind, doing } => {
+                let is_busy = match kind {
+                    Kind::Terminal => "is running a command",
+                    Kind::Agent | Kind::Note => "is working",
+                };
                 let doing = if doing.is_empty() {
                     String::new()
                 } else {
@@ -308,7 +313,7 @@ impl fmt::Display for Refusal {
                 };
                 write!(
                     f,
-                    "\"{title}\" is working{doing}. Wait for it, or interrupt it."
+                    "\"{title}\" {is_busy}{doing}. Wait for it, or interrupt it."
                 )
             }
             Self::Unsent { title } => {
@@ -350,15 +355,7 @@ impl fmt::Display for Refusal {
             Self::OwnEdge => f.write_str("An edge can't lead to its own node."),
             Self::NoKind(kind) => write!(f, "There is no kind of edge called \"{kind}\"."),
             Self::KindExists(kind) => write!(f, "\"{kind}\" already exists."),
-            Self::Settings(problem) => {
-                let reason = problem
-                    .split_once("teia.toml: ")
-                    .map_or(&problem[..], |(_, r)| r);
-                write!(
-                    f,
-                    "teia.toml can't be used, so kinds can't be changed: {reason}"
-                )
-            }
+            Self::Settings(problem) => write!(f, "Kinds can't be changed: {problem}"),
             Self::Wrong(reason) => f.write_str(reason),
         }
     }
@@ -506,8 +503,8 @@ fn busy(now: &Now, node: &Node) -> Option<Refusal> {
     match now.programs.get(terminal) {
         Some(Program::Resting | Program::Unsent) => None,
         Some(Program::Working(doing)) => {
-            let doing = doing.clone();
-            Some(Refusal::Working { title, doing })
+            let (kind, doing) = (node.kind, doing.clone());
+            Some(Refusal::Working { title, kind, doing })
         }
         None => Some(Refusal::Unknown { title }),
     }
@@ -863,6 +860,7 @@ pub mod tests {
                     refused(&runs, says(Program::Working("a test".into()))),
                     Some(Refusal::Working {
                         title: title(),
+                        kind,
                         doing: "a test".into()
                     })
                 );
@@ -1167,11 +1165,21 @@ pub mod tests {
         let doing = || "1 shell still running".to_owned();
         let working = Refusal::Working {
             title: title(),
+            kind: Kind::Agent,
             doing: doing(),
         };
         assert_eq!(
             working.to_string(),
             "\"a\" is working: 1 shell still running. Wait for it, or interrupt it."
+        );
+        let command = Refusal::Working {
+            title: title(),
+            kind: Kind::Terminal,
+            doing: String::new(),
+        };
+        assert_eq!(
+            command.to_string(),
+            "\"a\" is running a command. Wait for it, or interrupt it."
         );
         for (program, refused) in [
             (Some(Program::Resting), None),

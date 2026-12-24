@@ -7,7 +7,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 use teia_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Graph, Kind, Link, Loaded, Local, Node, Now, Programs,
-    Project, Running, Summary, Talk, Talks, Undoable, Verb, available, talk,
+    Project, Running, Settings, Summary, Talk, Talks, Undoable, Verb, available, talk,
 };
 
 /// Everything the window depends on.
@@ -35,6 +35,9 @@ pub struct Model {
     /// Only while something is typed there.
     pub search: Option<Search>,
     pub selected: Option<String>,
+    /// The key of the row that the user selected it with. A node can have several. Without one, or once it's
+    /// gone, the first row counts.
+    pub selected_row: Option<String>,
     /// Whether the selected node is open at full size, instead of the map.
     pub focus: bool,
     /// The node that the user has just opened, so its program may start. Only until it's seen: an agent that
@@ -131,7 +134,7 @@ impl Model {
             renamed: None,
             followed,
             problems: Problems {
-                settings: project.settings_problem.clone(),
+                settings: unusable_settings(&project),
                 ..Default::default()
             },
             project,
@@ -143,6 +146,7 @@ impl Model {
             collapsed: Collapsed::new(),
             search: None,
             selected: None,
+            selected_row: None,
             focus: false,
             opening: None,
             typing: Typing::default(),
@@ -288,6 +292,17 @@ impl Model {
             && node.body.is_empty()
             && matches!(self.talk(node), Talk::New | Talk::Here)
     }
+}
+
+/// Why the settings can't be used, and which ones are instead.
+pub fn unusable_settings(project: &Project) -> Option<String> {
+    let problem = project.settings_problem.as_ref()?;
+    let used = if project.settings == Settings::default() {
+        "Until it's corrected, teia uses the default settings."
+    } else {
+        "Until it's corrected, teia uses the last good settings."
+    };
+    Some(format!("{problem}\n{used}"))
 }
 
 impl Problems {

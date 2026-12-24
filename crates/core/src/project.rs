@@ -1,4 +1,4 @@
-use crate::{Edge, Node, Settings, files::teia_folder, store::lock_for_reading};
+use crate::{Edge, Node, Settings, files::teia_folder, mistake::in_file, store::lock_for_reading};
 use anyhow::{Context, Result, ensure};
 use std::{
     cmp::Reverse,
@@ -127,7 +127,8 @@ impl Project {
                 let home = std::env::home_dir().unwrap_or_default();
                 home.join(rest.trim_start_matches('/'))
             }
-            _ => self.folder.join(dir),
+            // Without the `.`, which a shell would show in its prompt.
+            _ => self.folder.join(dir).components().collect(),
         }
     }
 
@@ -173,7 +174,7 @@ fn read(path: &Path) -> Result<(Node, String)> {
         let node = Node::parse(id.context("not a usable name")?, &text)?;
         Ok((node, text))
     };
-    read().with_context(|| path.display().to_string())
+    read().map_err(|error| in_file(path, &error))
 }
 
 #[cfg(test)]
@@ -213,6 +214,24 @@ pub mod tests {
             let folder = sample(&[("a", edges), ("b", "")]);
             let error = format!("{:#}", Project::load(folder.path()).unwrap_err());
             assert!(error.contains(reason), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_nodes_folder_is_written_as_a_shell_would_show_it() {
+        let folder = sample(&[("a", "")]);
+        let project = Project::load(folder.path()).unwrap();
+        let mut node = project.get("a").unwrap().clone();
+        let here = &project.folder;
+        for (dir, at) in [
+            (None, here.clone()),
+            (Some("."), here.clone()),
+            (Some("./web/"), here.join("web")),
+            (Some("../other"), here.join("../other")),
+            (Some("/srv"), "/srv".into()),
+        ] {
+            node.dir = dir.map(Into::into);
+            assert_eq!(project.dir_of(&node).as_os_str(), at.as_os_str());
         }
     }
 

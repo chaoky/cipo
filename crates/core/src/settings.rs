@@ -1,9 +1,10 @@
 use crate::{
     files::teia_folder,
     kinds::{Hue, Pattern},
+    mistake::{in_file, read_toml},
     sections,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
@@ -48,11 +49,11 @@ impl Settings {
                 Err(e) => Err(e.into()),
             }
         };
-        read().with_context(|| path.display().to_string())
+        read().map_err(|error| in_file(&path, &error))
     }
 
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        let settings: Self = toml::from_str(text)?;
+        let settings: Self = read_toml(text)?;
         ensure!(
             settings.max_working_agents > 0,
             "max_working_agents is at least 1"

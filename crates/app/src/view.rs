@@ -17,8 +17,8 @@ use std::{
     path::PathBuf,
 };
 use teia_core::{
-    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Running, Summary, Talk, Undoable,
-    Verb, Way, label,
+    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Running, Summary, Undoable, Verb,
+    Way, label,
     layout::{self, Row},
 };
 
@@ -116,8 +116,8 @@ pub enum Focus {
         blocks: Vec<TextBlock>,
         /// It's a note's.
         editable: bool,
-        /// Why there's no text.
-        placeholder: &'static str,
+        /// What to know before the text, or why there's none. Often empty.
+        about: String,
     },
     Editor {
         node: String,
@@ -136,6 +136,7 @@ pub fn view(model: &Model) -> Shown {
     let inside = Inside::new(model, &graph);
     let rows = layout::rows(&graph, &model.collapsed);
     let loose = layout::loose_rows(&graph);
+    let selected = selected_row(model, rows.iter().chain(&loose));
     let map = layout::map(&graph, &model.collapsed);
     let kinds = kinds(model);
     let followed = kinds
@@ -150,11 +151,11 @@ pub fn view(model: &Model) -> Shown {
         naming: name(model, &rows, &loose),
         rows: rows
             .iter()
-            .map(|row| tree_row(model, &inside, &rows, row))
+            .map(|row| tree_row(model, &inside, &rows, row, selected))
             .collect(),
         loose: loose
             .iter()
-            .map(|row| tree_row(model, &inside, &[], row))
+            .map(|row| tree_row(model, &inside, &[], row, selected))
             .collect(),
         table: table(model, &inside, &map),
         renamed: model.renamed.clone(),
@@ -515,7 +516,26 @@ impl<'a> Inside<'a> {
     }
 }
 
-fn tree_row(model: &Model, inside: &Inside, rows: &[Row], row: &Row) -> TreeRow {
+/// The one of the selected node's rows that the user selected it with. Otherwise the one that lists what's
+/// inside it, as the map would have it.
+fn selected_row<'a, 'b: 'a>(
+    model: &Model,
+    rows: impl Iterator<Item = &'a Row<'b>>,
+) -> Option<&'a str> {
+    let rows = rows.filter(|row| model.is_selected(row.node));
+    let is_clicked = |row: &Row| model.selected_row.as_ref() == Some(&row.key);
+    let row = rows.min_by_key(|row| (!is_clicked(row), row.repeated))?;
+    Some(&row.key)
+}
+
+fn tree_row(
+    model: &Model,
+    inside: &Inside,
+    rows: &[Row],
+    row: &Row,
+    selected: Option<&str>,
+) -> TreeRow {
+    let is_clicked = selected == Some(&row.key);
     let count = inside.of(row.node).count();
     let node = info(model, inside, row.node);
     let node = if row.repeated {
@@ -545,7 +565,8 @@ fn tree_row(model: &Model, inside: &Inside, rows: &[Row], row: &Row) -> TreeRow 
         },
         repeated: row.repeated,
         collapsed: model.collapsed.contains(&row.node.id),
-        selected: model.is_selected(row.node),
+        selected: is_clicked,
+        also: !is_clicked && model.is_selected(row.node),
         born,
         dim: !born && search::is_dim(model, row.node),
     }
@@ -633,20 +654,41 @@ fn focus(model: &Model, node: &Node) -> Focus {
         Focus::Text {
             blocks: text::blocks(text),
             editable: node.kind == Kind::Note,
-            placeholder: placeholder(model, node),
+            about: about(model, node),
         }
     }
 }
 
-fn placeholder(model: &Model, node: &Node) -> &'static str {
-    match (node.kind, model.talk(node)) {
-        (Kind::Note | Kind::Terminal, _) => "Nothing here yet",
-        _ if model.is_summarised(node) => "Writing its summary…",
-        (Kind::Agent, Talk::Expired) => {
-            "Claude Code has deleted this conversation, and it has no summary."
-        }
-        (Kind::Agent, _) => "Asleep, without a summary",
+/// An agent's state and how it can go on, in words, because Focus has no buttons.
+fn about(model: &Model, node: &Node) -> String {
+    match node.kind {
+        Kind::Agent if model.is_summarised(node) => "Writing its summary…".into(),
+        Kind::Agent => format!("{}\n{}", asleep(model, node), way_on(model, node)),
+        Kind::Note | Kind::Terminal if node.body.is_empty() => "Nothing here yet".into(),
+        Kind::Note | Kind::Terminal => String::new(),
     }
+}
+
+fn asleep(model: &Model, node: &Node) -> String {
+    match missing(model, node) {
+        Some(missing) => format!("Asleep. {}", sentence(&missing)),
+        None if node.body.is_empty() => "Asleep. It has no summary.".into(),
+        None => "Asleep. This is its summary.".into(),
+    }
+}
+
+fn way_on(model: &Model, node: &Node) -> String {
+    let resume = model.action(Verb::Resume, &node.id);
+    match resume.and_then(|action| action.refused) {
+        Some(why) => sentence(&format!("It can't resume: {why}")),
+        None => "Resume is in the … menu, beside its name.".into(),
+    }
+}
+
+/// A reason from elsewhere can have its full stop already.
+fn sentence(text: &str) -> String {
+    let is_whole = text.ends_with(['.', '!', '?', '…']);
+    format!("{text}{}", if is_whole { "" } else { "." })
 }
 
 /// As last told, because without Rex a terminal that ended is still gone.
@@ -770,7 +812,7 @@ mod tests {
     use crate::{
         programs::News,
         update::{
-            Message,
+            Effect, Message,
             tests::{ask, sample, says, terminal_of},
             update,
         },
@@ -1031,15 +1073,16 @@ mod tests {
             nodes.find(|node| node.id == "mail").unwrap().body = String::new();
         };
         mail(&mut model);
-        let placeholder = |model: &Model| match view(model).focus {
-            Some(Focus::Text { placeholder, .. }) => placeholder,
-            Some(Focus::Terminal { start: true, .. }) => "a new start",
-            _ => "something else",
+        let about = |model: &Model| match view(model).focus {
+            Some(Focus::Text { about, .. }) => about,
+            Some(Focus::Terminal { start: true, .. }) => "a new start".into(),
+            _ => "something else".into(),
         };
+        let resume = "Resume is in the … menu, beside its name.";
         update(&mut model, Message::Open("mail".into()));
-        assert_eq!(placeholder(&model), "a new start");
+        assert_eq!(about(&model), "a new start");
         update(&mut model, says([("mail", Doing::Idle)]));
-        assert_eq!(placeholder(&model), "something else");
+        assert_eq!(about(&model), "something else");
 
         // It goes to sleep, or Rex restarts. Either way it isn't started again.
         change_running(&mut model, "mail", |mail| {
@@ -1049,20 +1092,91 @@ mod tests {
         });
         update(&mut model, Message::Transcripts(["talk".into()].into()));
         update(&mut model, says([]));
-        assert_eq!(placeholder(&model), "Writing its summary…");
+        assert_eq!(about(&model), "Writing its summary…");
         change_running(&mut model, "mail", |mail| {
             mail.summary = Some(Summary::Failed("No network".into()));
         });
-        assert_eq!(placeholder(&model), "Asleep, without a summary");
+        assert_eq!(
+            about(&model),
+            format!("Asleep. It has no summary: No network.\n{resume}")
+        );
         let tip = told(&model, "mail").1;
         assert_eq!(tip, "Asleep\nIt has no summary: No network");
 
         update(&mut model, Message::Select("card".into()));
         update(&mut model, Message::Select("mail".into()));
-        assert_eq!(placeholder(&model), "a new start");
+        assert_eq!(about(&model), "a new start");
         update(&mut model, Message::Transcripts([].into()));
-        assert!(placeholder(&model).starts_with("Claude Code has deleted"));
+        assert_eq!(
+            about(&model),
+            "Asleep. It has no summary: No network.\nIt can't resume: transcript expired."
+        );
         assert_eq!(menu(&model)[0].1, "transcript expired");
+    }
+
+    #[test]
+    fn a_summary_says_that_its_agent_is_asleep() {
+        let mut model = sample();
+        let about = |model: &Model| match view(model).focus {
+            Some(Focus::Text { about, .. }) => about,
+            _ => panic!("a text is open"),
+        };
+        update(&mut model, Message::Open("mail".into()));
+        assert_eq!(
+            about(&model),
+            "Asleep. This is its summary.\nIt can't resume: transcript not on this computer."
+        );
+        change_running(&mut model, "mail", |mail| {
+            mail.claude_session = Some("talk".into());
+        });
+        update(&mut model, Message::Transcripts(["talk".into()].into()));
+        assert!(about(&model).ends_with("\nResume is in the … menu, beside its name."));
+        update(&mut model, Message::Select("sale".into()));
+        assert_eq!(about(&model), "", "a note's text needs no words");
+    }
+
+    #[test]
+    fn of_a_nodes_rows_only_the_clicked_one_is_selected() {
+        let mut model = sample();
+        update(&mut model, Message::Follow("groups".into()));
+        let marked = |model: &Model| {
+            let rows = view(model)
+                .rows
+                .into_iter()
+                .filter(|row| row.node.id == "mail");
+            rows.map(|row| (row.key.to_string(), row.selected, row.also))
+                .collect::<Vec<_>>()
+        };
+        let keys: Vec<_> = marked(&model).into_iter().map(|(key, ..)| key).collect();
+        let [first, second] = &keys[..] else {
+            panic!("it's in two groups: {keys:?}");
+        };
+        let only = |clicked: &String| {
+            let rows = keys.iter();
+            rows.map(|key| (key.clone(), key == clicked, key != clicked))
+                .collect::<Vec<_>>()
+        };
+        update(&mut model, Message::Select("mail".into()));
+        assert_eq!(marked(&model), only(first));
+
+        let (node, row) = ("mail".to_owned(), second.clone());
+        let effects = update(&mut model, Message::SelectRow { node, row });
+        assert!(matches!(&effects[..], [Effect::Reveal]), "{effects:?}");
+        assert_eq!(marked(&model), only(second));
+        update(&mut model, Message::Open("mail".into()));
+        assert_eq!(marked(&model), only(second), "it's opened from there");
+        update(&mut model, Message::GoToMain("mail".into()));
+        assert_eq!(marked(&model), only(first));
+
+        // Its row goes, and with it what the user chose.
+        model.selected_row = Some("gone".into());
+        assert_eq!(marked(&model), only(first));
+        update(&mut model, Message::Deselect);
+        assert!(
+            marked(&model)
+                .iter()
+                .all(|(_, selected, also)| !selected && !also)
+        );
     }
 
     #[test]

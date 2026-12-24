@@ -131,6 +131,132 @@ fn a_node_is_deleted_and_comes_back_with_the_keyboard_alone() {
     shop.assert_keys_arrive();
 }
 
+/// Each window needs a thread of its own.
+fn in_own_window(check: impl FnOnce(Shop) + Send + 'static) {
+    std::thread::spawn(|| check(open())).join().unwrap();
+}
+
+#[derive(Clone, Copy, Debug)]
+enum How {
+    Shortcut,
+    Click,
+    TabAndEnter,
+}
+
+/// Enter opens what has the keyboard.
+fn assert_enter_opens_beta(shop: &Shop) {
+    assert_eq!(shop.selected(), "Beta");
+    shop.keys(&[Key::Return]);
+    assert!(shop.teia().get_focus());
+    assert_eq!(shop.selected(), "Beta");
+}
+
+#[test]
+fn a_node_that_is_back_gets_the_keyboard_from_a_row_a_card_or_the_toast() {
+    let (row, card) = ((Keyboard::Row, "a/b"), (Keyboard::Card, "b"));
+    for (part, key, how, goes_to) in [
+        (Keyboard::Row, "e", How::Shortcut, row),
+        (Keyboard::Row, "e", How::Click, row),
+        (Keyboard::Card, "a", How::Shortcut, card),
+        (Keyboard::Card, "a", How::Click, card),
+        (Keyboard::Card, "a", How::TabAndEnter, card),
+    ] {
+        in_own_window(move |shop| {
+            shop.delete("b");
+            shop.tab_to(part, key);
+            match how {
+                How::Shortcut => shop.undo_keys(),
+                How::Click => shop.click_on("Undo"),
+                How::TabAndEnter => {
+                    shop.tab_to(Keyboard::Undo, "");
+                    shop.keys(&[Key::Return]);
+                }
+            }
+            assert!(shop.has("b"));
+            let teia = shop.teia();
+            let now = (teia.get_keyboard(), teia.get_keyboard_key());
+            assert_eq!((now.0, &now.1[..]), goes_to, "from {part:?} by {how:?}");
+            assert_enter_opens_beta(&shop);
+        });
+    }
+}
+
+#[test]
+fn undo_leaves_the_keyboard_in_the_search() {
+    let shop = open();
+    shop.delete("b");
+    shop.teia().invoke_enter_search();
+    mock_elapsed_time(FRAME);
+    shop.write("al");
+    shop.click_on("Undo");
+    assert!(shop.has("b"));
+    shop.write("p");
+    assert_eq!(shop.teia().get_search(), "alp");
+    assert_eq!(shop.teia().get_keyboard(), Keyboard::Search);
+}
+
+#[test]
+fn undo_leaves_the_keyboard_in_the_table() {
+    let shop = open();
+    shop.delete("b");
+    shop.teia().invoke_enter_table();
+    mock_elapsed_time(FRAME);
+    shop.write("Em");
+    shop.click_on("Undo");
+    assert!(shop.has("b"));
+    assert_eq!(shop.teia().get_keyboard(), Keyboard::Link);
+    assert_eq!(shop.teia().get_keyboard_key(), "node");
+    shop.write("p");
+    assert!(shop.teia().get_link_node().ends_with('p'));
+}
+
+#[test]
+fn undo_saves_a_name_or_a_text_and_gives_its_keyboard_to_no_node() {
+    for in_text in [true, false] {
+        in_own_window(move |shop| {
+            // Beta goes first, because saving would be a later change.
+            shop.delete("b");
+            if in_text {
+                shop.edit("t");
+            } else {
+                shop.double_click_on("Tasks");
+            }
+            shop.write("Mine");
+            shop.click_on("Undo");
+            assert!(shop.has("b"));
+            let saved = [shop.body("t"), shop.title("t")];
+            assert_eq!(
+                saved.iter().filter(|text| text.ends_with("Mine")).count(),
+                1
+            );
+            assert_eq!(shop.teia().get_keyboard(), Keyboard::Other);
+
+            // It has closed, so what comes next neither ends up elsewhere nor opens anything.
+            shop.write("lost");
+            shop.keys(&[Key::Return]);
+            assert_eq!([shop.body("t"), shop.title("t")], saved);
+            assert!(!shop.teia().get_focus() && shop.teia().get_search().is_empty());
+            shop.assert_keys_arrive();
+        });
+    }
+}
+
+#[test]
+fn undo_gives_the_keyboard_of_a_terminal_to_no_node() {
+    let shop = with_an_agent_that_is_on();
+    shop.switch_view();
+    assert!(shop.teia().get_terminal());
+    assert_eq!(shop.teia().get_keyboard(), Keyboard::Content);
+    shop.claude_deletes("b");
+    shop.reload();
+    shop.click_on("Undo");
+    assert_eq!(shop.selected(), "Beta");
+    assert!(![Keyboard::Row, Keyboard::Card].contains(&shop.teia().get_keyboard()));
+    shop.keys(&[Key::Return]);
+    assert!(!shop.teia().get_focus(), "Enter was for the terminal");
+    shop.assert_keys_arrive();
+}
+
 #[test]
 fn undoing_in_a_field_is_about_what_was_typed_there() {
     let shop = open();

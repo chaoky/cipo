@@ -12,6 +12,8 @@ component MenuItem inherits Press {
     in property <bool> current;
     border-radius: 8px;
     more: root.refused;
+    // It would cover the other items, so only for a reason.
+    tip: root.refused == "" ? "" : root.label;
     enabled: root.refused == "";
     background: root.current ? Theme.paper-hover : transparent;
 

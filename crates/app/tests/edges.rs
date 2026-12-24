@@ -487,17 +487,48 @@ fn a_click_in_the_list_picks_and_a_click_elsewhere_closes_it() {
     assert_eq!(shop.edges("a").len(), 1);
     shop.click(slint::LogicalPosition::new(600., 100.));
     assert!(!is_open());
+    assert!(!shop.teia().get_has_selection(), "it's on the empty map");
+    shop.write("Stray");
+    shop.keys(&[Key::Return]);
     assert!(
-        shop.teia().get_has_selection(),
-        "the click was only for the list"
+        shop.project()
+            .nodes
+            .iter()
+            .all(|n| !n.title.contains("Stray"))
     );
 
+    shop.select("a");
+    shop.edge_keys();
     shop.click_on("Other node");
     mock_elapsed_time(PAUSE);
     let offers = ElementHandle::find_by_accessible_label(shop.app.window(), "Tasks");
     let mut offers = offers.filter(|e| e.accessible_role() == Some(AccessibleRole::ListItem));
     shop.click(centre(&offers.next().unwrap()));
     assert_eq!(shop.edges("a").len(), 2);
+}
+
+#[test]
+fn a_click_on_a_card_beside_the_list_takes_the_keyboard_there() {
+    let shop = open();
+    shop.select("a");
+    shop.edge_keys();
+    shop.write("Str");
+    assert!(shop.teia().get_link_list() == LinkList::Nodes);
+    let table = shop.find("Edges").unwrap().absolute_position().y;
+    let buttons = ElementHandle::find_by_accessible_label(shop.app.window(), "Beta");
+    let buttons = buttons.filter(|e| e.accessible_role() == Some(AccessibleRole::Button));
+    // Its row is in the tree, and it's in the table too.
+    let mut cards = buttons
+        .map(|button| centre(&button))
+        .filter(|at| at.x > 264. && at.y < table);
+    shop.click(cards.next().unwrap());
+    assert_eq!(shop.at(), (Keyboard::Card, "b".into()));
+    assert_eq!(shop.teia().get_selected().title, "Beta");
+    let count = shop.project().nodes.len();
+    shop.write("ay");
+    shop.keys(&[Key::Return]);
+    assert_eq!(shop.project().nodes.len(), count);
+    assert!(shop.teia().get_focus(), "Enter opens the card");
 }
 
 #[test]

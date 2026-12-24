@@ -106,11 +106,7 @@ export component CardView inherits Rectangle {
         border-color: root.outline;
         background: root.surface(self.hovered);
         clicked => {
-            if (root.card.selected) {
-                Teia.open(root.card.node.id);
-            } else {
-                Teia.select(root.card.node.id);
-            }
+            Teia.clicked-card(root.card.node.id, root.card.selected);
         }
         key-pressed(event) => {
             if (event.text == Key.F2) {
