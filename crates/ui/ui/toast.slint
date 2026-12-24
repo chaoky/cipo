@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, Teia } from "types.slint";
+import { Keyboard, Cipo } from "types.slint";
 import { Press } from "parts.slint";
 
 export component ToastButton inherits Press {
@@ -30,9 +30,9 @@ export component ToastButton inherits Press {
     keeps-typing: true;
     tip: "";
     got-keyboard => {
-        if (Teia.keyboard != root.holds) {
-            Teia.before-toast = Teia.keyboard;
-            Teia.keyboard = root.holds;
+        if (Cipo.keyboard != root.holds) {
+            Cipo.before-toast = Cipo.keyboard;
+            Cipo.keyboard = root.holds;
         }
     }
     ring: Theme.ink-soft;

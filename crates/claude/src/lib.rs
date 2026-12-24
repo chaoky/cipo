@@ -13,13 +13,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Environment variables that tell `teia mcp` which project and node it's for.
-pub const PROJECT: &str = "TEIA_PROJECT";
-pub const NODE: &str = "TEIA_NODE";
+/// Environment variables that tell `cipo mcp` which project and node it's for.
+pub const PROJECT: &str = "CIPO_PROJECT";
+pub const NODE: &str = "CIPO_NODE";
 /// Where Rex listens, if not in its usual place.
-pub const SOCKET: &str = "TEIA_REX_SOCKET";
+pub const SOCKET: &str = "CIPO_REX_SOCKET";
 
-/// The subcommand of `teia` that takes in what Claude Code says as a conversation starts.
+/// The subcommand of `cipo` that takes in what Claude Code says as a conversation starts.
 pub const SESSION_COMMAND: &str = "session";
 /// The one that notes that something was said in a conversation.
 pub const TURN_COMMAND: &str = "turn";
@@ -33,8 +33,8 @@ pub struct Agent<'a> {
     pub node: &'a str,
     pub title: &'a str,
     pub project: &'a Path,
-    /// The `teia` program, which is also the MCP server.
-    pub teia: &'a Path,
+    /// The `cipo` program, which is also the MCP server.
+    pub cipo: &'a Path,
     /// Where Rex listens, so that the MCP server can start agents too.
     pub socket: &'a Path,
     /// The folder with [`plugin`] in it.
@@ -96,12 +96,12 @@ impl Agent<'_> {
         .into()
     }
 
-    /// Tells Claude Code to start `teia mcp` for this node, and to have its tools at hand without
+    /// Tells Claude Code to start `cipo mcp` for this node, and to have its tools at hand without
     /// searching for them.
     fn tools(&self) -> String {
         let env: BTreeMap<_, _> = self.env().into_iter().collect();
-        json!({ "mcpServers": { "teia": {
-            "command": self.teia,
+        json!({ "mcpServers": { "cipo": {
+            "command": self.cipo,
             "args": ["mcp"],
             "env": env,
             "alwaysLoad": true,
@@ -110,15 +110,15 @@ impl Agent<'_> {
     }
 }
 
-/// The files of a Claude Code plugin, by their place in its folder. Its hooks run `teia session` when a
-/// conversation starts, as `/clear` does with another ID, `teia turn` when it gets a prompt, and `teia message`
+/// The files of a Claude Code plugin, by their place in its folder. Its hooks run `cipo session` when a
+/// conversation starts, as `/clear` does with another ID, `cipo turn` when it gets a prompt, and `cipo message`
 /// before a message is sent.
 ///
 /// A plugin, because the user's own `claude` may already be given a `--settings`.
-pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
-    let teia = quoted(&teia.to_string_lossy());
+pub fn plugin(cipo: &Path) -> [(&'static str, String); 2] {
+    let cipo = quoted(&cipo.to_string_lossy());
     let run = |command| {
-        let command = format!("{teia} {command}");
+        let command = format!("{cipo} {command}");
         json!([{ "type": "command", "command": command, "timeout": 10 }])
     };
     let hooks = json!({ "hooks": {
@@ -126,7 +126,7 @@ pub fn plugin(teia: &Path) -> [(&'static str, String); 2] {
         "UserPromptSubmit": [{ "hooks": run(TURN_COMMAND) }],
         "PreToolUse": [{ "matcher": "SendMessage", "hooks": run(MESSAGE_COMMAND) }],
     }});
-    let about = json!({ "name": "teia", "description": "Keeps teia's map up to date" });
+    let about = json!({ "name": "cipo", "description": "Keeps Cipó's map up to date" });
     [
         (".claude-plugin/plugin.json", about.to_string()),
         ("hooks/hooks.json", hooks.to_string()),
@@ -203,7 +203,7 @@ mod tests {
             node: "7f3a",
             title: "Email \"receipts\"",
             project: Path::new("/home/me/my shop"),
-            teia: Path::new("/bin/teia"),
+            cipo: Path::new("/bin/cipo"),
             socket: Path::new("/run/rex.sock"),
             plugin: Path::new("/plugin"),
             conversation,
@@ -225,10 +225,10 @@ mod tests {
             ]
         );
         let tools: serde_json::Value = serde_json::from_str(&command[6]).unwrap();
-        let server = &tools["mcpServers"]["teia"];
+        let server = &tools["mcpServers"]["cipo"];
         assert_eq!(server["alwaysLoad"], true);
         assert_eq!(command[7..], ["--plugin-dir", "/plugin"]);
-        assert_eq!(server["command"], "/bin/teia");
+        assert_eq!(server["command"], "/bin/cipo");
         assert_eq!(server["args"], json!(["mcp"]));
         assert_eq!(server["env"][NODE], "7f3a");
         assert_eq!(server["env"][SOCKET], "/run/rex.sock");
@@ -243,12 +243,12 @@ mod tests {
 
     #[test]
     fn a_hook_reports_each_conversation() {
-        let [_, (_, hooks)] = plugin(Path::new("/it's here/teia"));
+        let [_, (_, hooks)] = plugin(Path::new("/it's here/cipo"));
         let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
         let hook = &hooks["hooks"]["SessionStart"][0]["hooks"][0];
-        assert_eq!(hook["command"], r"'/it'\''s here/teia' session");
+        assert_eq!(hook["command"], r"'/it'\''s here/cipo' session");
         let hook = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0];
-        assert_eq!(hook["command"], r"'/it'\''s here/teia' turn");
+        assert_eq!(hook["command"], r"'/it'\''s here/cipo' turn");
         let input = r#"{"session_id":"0-1","source":"clear"}"#;
         let cleared = Opened {
             session: "0-1".into(),

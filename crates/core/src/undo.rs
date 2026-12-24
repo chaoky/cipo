@@ -585,7 +585,7 @@ mod tests {
     }
 
     fn file(folder: &Path, id: &str) -> PathBuf {
-        folder.join(format!(".teia/nodes/{id}.md"))
+        folder.join(format!(".cipo/nodes/{id}.md"))
     }
 
     fn read(folder: &Path, id: &str) -> String {
@@ -900,7 +900,7 @@ mod tests {
     fn a_missing_or_damaged_log_offers_nothing_and_stops_nothing() {
         let folder = shop();
         let folder = folder.path();
-        let log = folder.join(".teia/.local/log.jsonl");
+        let log = folder.join(".cipo/.local/log.jsonl");
         let offer = delete(folder, "b", &Actor::User);
         let good = fs::read_to_string(&log).unwrap();
         for damaged in ["", "?\n", "{}\n", good.trim_end(), &good[..40]] {

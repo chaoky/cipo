@@ -3,10 +3,10 @@
 mod fake_claude;
 
 use app::{Config, close_terminal, start_agent, start_terminal, stop};
+use cipo_core::{Actor, Command, Kind, Local, Program, Refusal, store};
 use fake_claude::{FakeClaude, running, terminal, write_agent, write_node};
 use rex::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Kind, Local, Program, Refusal, store};
 
 struct Shop {
     folder: tempfile::TempDir,
@@ -39,7 +39,7 @@ impl Shop {
 
     async fn blocks(&self) -> Vec<String> {
         let (client, _events) = Client::connect(&self.server.socket()).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         let blocks = client.blocks(&session).await.unwrap();
         blocks.into_iter().map(|block| block.id).collect()
     }
@@ -78,7 +78,7 @@ async fn sleep_only_closes_the_agent() {
     assert_eq!(again.session, "talk-of-a");
     assert_eq!(running(shop.path(), "a"), on, "it was on already");
 
-    let file = shop.path().join(".teia/nodes/a.md");
+    let file = shop.path().join(".cipo/nodes/a.md");
     let before = fs::read_to_string(&file).unwrap();
     shop.stop("a").await.unwrap();
     assert!(shop.blocks().await.is_empty());
@@ -154,7 +154,7 @@ async fn what_cannot_go_on_does_not_start_anew() {
     fs::rename(&transcripts, transcripts.with_extension("away")).unwrap();
     assert_eq!(why("a").await, "transcript expired");
     fs::rename(transcripts.with_extension("away"), &transcripts).unwrap();
-    let file = shop.path().join(".teia/nodes/a.md");
+    let file = shop.path().join(".cipo/nodes/a.md");
     let text = fs::read_to_string(&file).unwrap();
     let moved = text.replace("title", "dir = \"~/no-such-bike-shop\"\ntitle");
     fs::write(&file, moved).unwrap();

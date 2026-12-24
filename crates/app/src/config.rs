@@ -9,7 +9,7 @@ pub struct Config {
     pub project: PathBuf,
     pub socket: PathBuf,
     /// This program, which agents start as their MCP server.
-    pub teia: PathBuf,
+    pub cipo: PathBuf,
     /// The user's own.
     pub shell: String,
     /// Runs in place of `claude` and the shell, for tests.
@@ -21,7 +21,7 @@ pub struct Config {
 impl Config {
     /// Where the plugin for Claude Code is written.
     pub fn plugin(&self) -> PathBuf {
-        self.project.join(".teia/.local").join(PLUGIN)
+        self.project.join(".cipo/.local").join(PLUGIN)
     }
 
     pub fn new(folder: PathBuf) -> Result<Self> {
@@ -30,7 +30,7 @@ impl Config {
                 .canonicalize()
                 .with_context(|| format!("{} can't be opened", folder.display()))?,
             socket: env::var_os(claude::SOCKET).map_or_else(rex::socket_path, Into::into),
-            teia: this_program()?,
+            cipo: this_program()?,
             shell: user_shell(),
             stand_in: None,
             claude_folder: claude::config_folder(),

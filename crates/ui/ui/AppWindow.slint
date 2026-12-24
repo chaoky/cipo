@@ -17,7 +17,7 @@ import {
     Pattern,
     SearchStep,
     Status,
-    Teia,
+    Cipo,
     TextBlock,
     Toast,
     TreeRow,
@@ -50,7 +50,7 @@ export {
     Pattern,
     SearchStep,
     Status,
-    Teia,
+    Cipo,
     TextBlock,
     Theme,
     Toast,
@@ -60,7 +60,7 @@ export {
 enum Open { nothing, new-node, edge-kinds, actions, problems, patterns }
 
 export component AppWindow inherits Window {
-    in property <string> name: "teia";
+    in property <string> name: "cipo";
     title: root.name;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -101,10 +101,10 @@ export component AppWindow inherits Window {
     // In a narrow window the tree is above everything else, as in the mock-up, unless the window is too low for
     // both. Then it stays beside it.
     private property <bool> stacked: root.width <= 700px && root.height >= 600px;
-    private property <length> tree-width: !Teia.sidebar ? 0px : root.stacked ? root.width : 264px;
+    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked ? root.width : 264px;
     private property <length> tree-height: root.stacked ? 260px : root.height;
     private property <length> main-x: root.stacked ? 0px : root.tree-width;
-    private property <length> main-y: Teia.sidebar && root.stacked ? root.tree-height : 0px;
+    private property <length> main-y: Cipo.sidebar && root.stacked ? root.tree-height : 0px;
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
     private property <string> menu-node;
@@ -120,7 +120,7 @@ export component AppWindow inherits Window {
         root.menu-x = x;
         root.menu-y = y;
         root.menu = menu;
-        root.before-menu = Teia.keyboard;
+        root.before-menu = Cipo.keyboard;
         shortcuts.focus();
     }
 
@@ -129,10 +129,10 @@ export component AppWindow inherits Window {
         if (root.menu != Open.nothing) {
             root.close-menu();
         }
-        if (Teia.keyboard-is-in-table()) {
-            Teia.close-table();
+        if (Cipo.keyboard-is-in-table()) {
+            Cipo.close-table();
         } else {
-            Teia.enter-table();
+            Cipo.enter-table();
         }
     }
 
@@ -140,29 +140,29 @@ export component AppWindow inherits Window {
         if (root.menu != Open.nothing) {
             root.close-menu();
         }
-        Teia.enter-search();
+        Cipo.enter-search();
     }
 
     // Nobody would know why the map is dim.
-    private property <bool> tree: Teia.sidebar;
+    private property <bool> tree: Cipo.sidebar;
     changed tree => {
-        if (!root.tree && Teia.search != "") {
-            Teia.clear-search();
+        if (!root.tree && Cipo.search != "") {
+            Cipo.clear-search();
         }
     }
 
     // What the user has just opened gets the keyboard from the search.
-    private property <string> opened: Teia.focus ? Teia.selected.id : "";
+    private property <string> opened: Cipo.focus ? Cipo.selected.id : "";
     changed opened => {
-        if (root.opened != "" && Teia.keyboard == Keyboard.search) {
-            Teia.give-keyboard(Keyboard.content);
+        if (root.opened != "" && Cipo.keyboard == Keyboard.search) {
+            Cipo.give-keyboard(Keyboard.content);
         }
     }
 
     // Nothing else takes it back.
-    private property <int> keyboard-turn: Teia.keyboard-turn;
+    private property <int> keyboard-turn: Cipo.keyboard-turn;
     changed keyboard-turn => {
-        if (Teia.keyboard == Keyboard.other) {
+        if (Cipo.keyboard == Keyboard.other) {
             shortcuts.focus();
         }
     }
@@ -170,10 +170,10 @@ export component AppWindow inherits Window {
     function close-menu() {
         root.menu = Open.nothing;
         shortcuts.focus();
-        Teia.give-keyboard(root.before-menu);
+        Cipo.give-keyboard(root.before-menu);
     }
 
-    private property <bool> solved: Teia.problem == "";
+    private property <bool> solved: Cipo.problem == "";
     changed solved => {
         if (root.solved && root.menu == Open.problems) {
             root.close-menu();
@@ -181,7 +181,7 @@ export component AppWindow inherits Window {
     }
 
     // Its items are about the selected node.
-    private property <bool> other-node: !Teia.has-selection || Teia.selected.id != root.menu-node;
+    private property <bool> other-node: !Cipo.has-selection || Cipo.selected.id != root.menu-node;
     changed other-node => {
         if (root.other-node && root.menu == Open.actions) {
             root.close-menu();
@@ -189,11 +189,11 @@ export component AppWindow inherits Window {
     }
 
     // The shortcuts only work while something here has the keyboard.
-    private property <bool> lost: Teia.keyboard-lost;
+    private property <bool> lost: Cipo.keyboard-lost;
     changed lost => {
         if (root.lost) {
-            Teia.pass-keyboard-on();
-            if (Teia.keyboard == Keyboard.other) {
+            Cipo.pass-keyboard-on();
+            if (Cipo.keyboard == Keyboard.other) {
                 shortcuts.focus();
             }
         }
@@ -213,7 +213,7 @@ export component AppWindow inherits Window {
     shortcuts := FocusScope {
         capture-key-pressed(event) => {
             if (event.modifiers.control && event.modifiers.shift && event.text == " ") {
-                Teia.switch-view();
+                Cipo.switch-view();
                 return accept;
             }
             if (event.modifiers.control && event.modifiers.shift && event.text.to-lowercase() == "e") {
@@ -235,21 +235,21 @@ export component AppWindow inherits Window {
             return reject;
         }
         key-pressed(event) => {
-            if (event.text == Key.F2 && root.menu == Open.nothing && Teia.has-selection && !Teia.naming) {
-                Teia.rename(Teia.selected.id, "");
+            if (event.text == Key.F2 && root.menu == Open.nothing && Cipo.has-selection && !Cipo.naming) {
+                Cipo.rename(Cipo.selected.id, "");
                 return accept;
             }
             // A field and a terminal keep it for themselves.
             if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && root.menu == Open.nothing) {
                 if (!event.repeat) {
-                    Teia.undo();
+                    Cipo.undo();
                 }
                 return accept;
             }
             return reject;
         }
         focus-gained(reason) => {
-            Teia.took-keyboard();
+            Cipo.took-keyboard();
         }
 
         // The table of edges is as high as the window allows, so the window can't depend on this.
@@ -259,7 +259,7 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
 
-            if Teia.sidebar: Sidebar {
+            if Cipo.sidebar: Sidebar {
                 x: 0;
                 y: 0;
                 width: root.tree-width;
@@ -285,7 +285,7 @@ export component AppWindow inherits Window {
                         root.open(Open.problems, 0, 0);
                     }
                     show-actions(x, y) => {
-                        root.menu-node = Teia.selected.id;
+                        root.menu-node = Cipo.selected.id;
                         root.open(Open.actions, x, y);
                     }
                 }
@@ -294,52 +294,52 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
 
                     map := Map {
-                        visible: !Teia.focus;
+                        visible: !Cipo.focus;
                         room: root.height - root.main-y - bar.height;
                     }
 
                     // It makes room for a question, but not for what soon goes away: programs in a terminal
                     // draw everything anew for each size.
-                    if Teia.focus: Focus {
+                    if Cipo.focus: Focus {
                         y: 0;
                         height: parent.height - (toast.choice ? toast.height + 12px : 0px);
                     }
 
                     // What the user has to choose about comes before what's only news.
                     toast := ToastView {
-                        property <bool> choice: Teia.conflict.text != "";
+                        property <bool> choice: Cipo.conflict.text != "";
                         visible: self.text != "";
                         x: 12px;
                         y: parent.height - self.height - 12px;
                         width: min(self.preferred-width, parent.width - 24px);
-                        text: self.choice ? Teia.conflict.text : Teia.toast.text;
-                        more: self.choice ? 0 : Teia.toast.more;
+                        text: self.choice ? Cipo.conflict.text : Cipo.toast.text;
+                        more: self.choice ? 0 : Cipo.toast.more;
 
                         if toast.choice: ToastButton {
-                            label: Teia.conflict.keep;
-                            about: Teia.conflict.node + Teia.conflict.text;
+                            label: Cipo.conflict.keep;
+                            about: Cipo.conflict.node + Cipo.conflict.text;
                             holds: Keyboard.choice;
                             chosen => {
-                                Teia.keep-mine(Teia.conflict.node);
+                                Cipo.keep-mine(Cipo.conflict.node);
                             }
                         }
 
                         if toast.choice: ToastButton {
-                            label: Teia.conflict.drop;
-                            about: Teia.conflict.node + Teia.conflict.text;
+                            label: Cipo.conflict.drop;
+                            about: Cipo.conflict.node + Cipo.conflict.text;
                             holds: Keyboard.choice;
                             chosen => {
-                                Teia.use-theirs(Teia.conflict.node);
+                                Cipo.use-theirs(Cipo.conflict.node);
                             }
                         }
 
-                        if !toast.choice && Teia.toast.text != "": ToastButton {
+                        if !toast.choice && Cipo.toast.text != "": ToastButton {
                             label: "Undo";
                             more: "Ctrl+Z";
-                            about: Teia.toast.text + Teia.toast.more;
+                            about: Cipo.toast.text + Cipo.toast.more;
                             holds: Keyboard.undo;
                             chosen => {
-                                Teia.undo();
+                                Cipo.undo();
                             }
                         }
                     }
@@ -350,8 +350,8 @@ export component AppWindow inherits Window {
                     room: root.height - root.main-y - bar.height;
                     restyle(kind, is-new, x, y) => {
                         root.menu-edge = kind;
-                        if (!is-new && kind.name == Teia.renamed-from) {
-                            root.menu-edge.name = Teia.renamed-to;
+                        if (!is-new && kind.name == Cipo.renamed-from) {
+                            root.menu-edge.name = Cipo.renamed-to;
                         }
                         root.menu-edge-is-new = is-new;
                         root.open(Open.patterns, x, y);
@@ -360,7 +360,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        if Teia.table && Teia.link-list != LinkList.nothing: OfferList {
+        if Cipo.table && Cipo.link-list != LinkList.nothing: OfferList {
             width: root.width;
             height: root.height;
             field-x: table.list-x;
@@ -399,9 +399,9 @@ export component AppWindow inherits Window {
                 let line = self.all[index].pattern;
                 root.close-menu();
                 if (!root.menu-edge-is-new) {
-                    Teia.restyle(root.menu-edge.name, line);
-                } else if (Teia.link-is-new && Teia.link-look.name == root.menu-edge.name) {
-                    Teia.choose-line(line);
+                    Cipo.restyle(root.menu-edge.name, line);
+                } else if (Cipo.link-is-new && Cipo.link-look.name == root.menu-edge.name) {
+                    Cipo.choose-line(line);
                 }
             }
         }
@@ -426,30 +426,30 @@ export component AppWindow inherits Window {
             }
             chosen(index) => {
                 root.close-menu();
-                Teia.create(self.kinds[index].kind, root.menu-node);
+                Cipo.create(self.kinds[index].kind, root.menu-node);
             }
         }
 
         if root.menu == Open.actions: Menu {
             place-x: root.menu-x;
             place-y: root.menu-y;
-            count: Teia.actions.length;
+            count: Cipo.actions.length;
             icons: false;
             label(index) => {
-                return Teia.actions[index].label;
+                return Cipo.actions[index].label;
             }
             refused(index) => {
-                return Teia.actions[index].refused;
+                return Cipo.actions[index].refused;
             }
             dismissed => {
                 root.close-menu();
             }
             chosen(index) => {
-                let verb = Teia.actions[index].verb;
+                let verb = Cipo.actions[index].verb;
                 let is-same = !root.other-node;
                 root.close-menu();
                 if (is-same) {
-                    Teia.act(verb, root.menu-node);
+                    Cipo.act(verb, root.menu-node);
                 }
             }
         }
@@ -464,23 +464,23 @@ export component AppWindow inherits Window {
         if root.menu == Open.edge-kinds: Menu {
             place-x: root.menu-x;
             place-y: root.menu-y;
-            count: Teia.kinds.length;
+            count: Cipo.kinds.length;
             patterns: true;
             pattern(index) => {
-                return Teia.kinds[index].pattern;
+                return Cipo.kinds[index].pattern;
             }
             label(index) => {
-                return Teia.kinds[index].label;
+                return Cipo.kinds[index].label;
             }
             icon(index) => {
-                return Teia.kinds[index].name == Teia.followed.name ? @image-url("icons/check.svg") : @image-url("");
+                return Cipo.kinds[index].name == Cipo.followed.name ? @image-url("icons/check.svg") : @image-url("");
             }
             dismissed => {
                 root.close-menu();
             }
             chosen(index) => {
                 root.close-menu();
-                Teia.follow(Teia.kinds[index].name);
+                Cipo.follow(Cipo.kinds[index].name);
             }
         }
     }

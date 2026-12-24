@@ -49,7 +49,7 @@ fn is_own(user: u32) -> bool {
     user == rustix::process::getuid().as_raw()
 }
 
-/// Whether a program was started with this variable. teia gives each agent its project and node.
+/// Whether a program was started with this variable. Cipó gives each agent its project and node.
 fn has(environment: &[u8], name: &str, value: &str) -> bool {
     let wanted = format!("{name}={value}");
     let mut variables = environment.split(|byte| *byte == 0);
@@ -62,10 +62,10 @@ mod tests {
 
     #[test]
     fn only_the_whole_variable_counts() {
-        let environment = b"TEIA_NODE=7f3a\0OTHER_TEIA_NODE=21bc\0";
-        assert!(has(environment, "TEIA_NODE", "7f3a"));
+        let environment = b"CIPO_NODE=7f3a\0OTHER_CIPO_NODE=21bc\0";
+        assert!(has(environment, "CIPO_NODE", "7f3a"));
         for other in ["7f3", "7f3ab", "21bc", ""] {
-            assert!(!has(environment, "TEIA_NODE", other), "{other}");
+            assert!(!has(environment, "CIPO_NODE", other), "{other}");
         }
     }
 }

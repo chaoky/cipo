@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each file of tests uses a part of it")]
 
 use app::Config;
+use cipo_core::{Local, Running, Terminal};
 use serde_json::json;
 use std::{
     env,
@@ -14,10 +15,9 @@ use std::{
     thread,
     time::Duration,
 };
-use teia_core::{Local, Running, Terminal};
 
 /// The folder of the stand-in, for the program that plays an agent.
-const PLAYS: &str = "TEIA_TEST_PLAYS_CLAUDE";
+const PLAYS: &str = "CIPO_TEST_PLAYS_CLAUDE";
 
 pub struct FakeClaude {
     /// Its transcripts, and what became of its agents.
@@ -43,7 +43,7 @@ impl FakeClaude {
     /// Its agents are this very program, which only runs [`plays_an_agent`] then.
     pub fn give_to(&self, config: &mut Config) {
         config.claude_folder = self.folder.path().into();
-        config.teia = env!("CARGO_BIN_EXE_teia").into();
+        config.cipo = env!("CARGO_BIN_EXE_cipo").into();
         let folder = format!("{PLAYS}={}", self.folder.path().display());
         let own = env::current_exe().unwrap().to_string_lossy().into_owned();
         let test = "fake_claude::plays_an_agent";
@@ -108,7 +108,7 @@ fn plays_an_agent() {
         thread::sleep(Duration::from_millis(20));
     }
     let start = json!({ "session_id": format!("talk-of-{node}"), "source": "resume" });
-    let mut hook = teia("session");
+    let mut hook = cipo("session");
     run_hook(hook.env(claude::INBOX, &socket), &start.to_string());
     say_idle();
     for sender in inbox.incoming() {
@@ -131,10 +131,10 @@ fn add_line(file: &Path, line: &str) {
 }
 
 /// One of Claude Code's hooks. The caller says for which node, unless this is its agent.
-pub fn teia(hook: &str) -> Command {
-    let mut teia = Command::new(env!("CARGO_BIN_EXE_teia"));
-    teia.arg(hook).env_remove(claude::INBOX);
-    teia
+pub fn cipo(hook: &str) -> Command {
+    let mut cipo = Command::new(env!("CARGO_BIN_EXE_cipo"));
+    cipo.arg(hook).env_remove(claude::INBOX);
+    cipo
 }
 
 /// Claude would read what it says, so it says nothing.
@@ -151,7 +151,7 @@ pub fn run_hook(hook: &mut Command, input: &str) {
 }
 
 pub fn write_node(project: &Path, id: &str, kind: &str, body: &str) {
-    let nodes = project.join(".teia/nodes");
+    let nodes = project.join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let text = format!("+++\nkind = \"{kind}\"\ntitle = \"{id}\"\n+++\n{body}\n");
     fs::write(nodes.join(format!("{id}.md")), text).unwrap();

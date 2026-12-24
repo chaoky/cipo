@@ -2,8 +2,8 @@
 //! Claude, git or an editor. So what's typed is only given up once a file has it, or the user says so.
 
 use crate::text::end_of_line;
+use cipo_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 use std::collections::BTreeMap;
-use teia_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 
 #[derive(Default)]
 pub struct Typing {
@@ -76,7 +76,7 @@ pub struct Draft {
     pub text: String,
     /// What the file said when the two were last the same.
     pub base: String,
-    /// What teia has tried to save since. A save that fails halfway is finished later, so the file can
+    /// What Cipó has tried to save since. A save that fails halfway is finished later, so the file can
     /// still get any of these.
     pub sent: Vec<String>,
     pub state: DraftState,

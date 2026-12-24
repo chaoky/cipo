@@ -400,11 +400,11 @@ mod tests {
             refused("needs", None, None),
             "Give a name or a line pattern to change."
         );
-        project.settings_problem = Some("teia.toml, line 3: what?".into());
+        project.settings_problem = Some("cipo.toml, line 3: what?".into());
         let broken = edit(&project, "needs", None, Some(Pattern::Dots)).unwrap_err();
         assert_eq!(
             broken.to_string(),
-            "Kinds can't be changed: teia.toml, line 3: what?"
+            "Kinds can't be changed: cipo.toml, line 3: what?"
         );
         let add = Command::AddEdge(new("b", Way::Out, "a", "blocks"));
         assert!(try_in(&project, add).is_ok());

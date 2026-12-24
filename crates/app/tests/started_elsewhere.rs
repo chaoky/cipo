@@ -2,7 +2,8 @@
 
 mod fake_claude;
 
-use app::{App, Config, Message, start_agent, ui::Teia};
+use app::{App, Config, Message, start_agent, ui::Cipo};
+use cipo_core::store::{self, Started};
 use fake_claude::{FakeClaude, running, terminal, write_node};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex::{Client, Program, Spawn, testing::Server};
@@ -11,7 +12,6 @@ use slint::{
     platform::{Key, WindowEvent},
 };
 use std::{fs, path::PathBuf, rc::Rc, time::Duration};
-use teia_core::store::{self, Started};
 
 struct Shop {
     path: PathBuf,
@@ -27,17 +27,17 @@ async fn sleep(milliseconds: u64) {
     let _ = wait.await;
 }
 
-async fn until(app: &App, what: &str, is_true: impl Fn(&Teia) -> bool) {
-    let teia = app.window().global::<Teia>();
+async fn until(app: &App, what: &str, is_true: impl Fn(&Cipo) -> bool) {
+    let cipo = app.window().global::<Cipo>();
     for _ in 0..300 {
         // Nothing is drawn here, and that's what would otherwise build newly shown parts.
         let _ = ElementHandle::find_by_accessible_label(app.window(), "").count();
-        if is_true(&teia) {
+        if is_true(&cipo) {
             return;
         }
         sleep(50).await;
     }
-    let (tip, problem) = (teia.get_selected().tip, teia.get_problem());
+    let (tip, problem) = (cipo.get_selected().tip, cipo.get_problem());
     panic!("waited too long until {what}. It says {tip:?} and {problem:?}");
 }
 
@@ -58,11 +58,11 @@ async fn failed_starts(shop: &Shop, runtime: &tokio::runtime::Handle) {
     let app = &shop.app;
     for id in ["enter", "claude"] {
         let text = format!("+++\nkind = \"agent\"\ntitle = \"{id}\"\ndir = \"{id}\"\n+++\n");
-        fs::write(shop.path.join(format!(".teia/nodes/{id}.md")), text).unwrap();
+        fs::write(shop.path.join(format!(".cipo/nodes/{id}.md")), text).unwrap();
         app.reload();
         app.send(Message::Open(id.into()));
-        until(app, "it has failed", |teia| {
-            teia.get_problem().contains("there is no folder")
+        until(app, "it has failed", |cipo| {
+            cipo.get_problem().contains("there is no folder")
         })
         .await;
         fs::create_dir(shop.path.join(id)).unwrap();
@@ -77,8 +77,8 @@ async fn failed_starts(shop: &Shop, runtime: &tokio::runtime::Handle) {
             assert!(started.await.unwrap());
         }
         // That's only told once its terminal is on the screen.
-        until(app, "it shows", |teia| {
-            shop.is_on(id) && teia.get_terminal() && teia.get_problem().is_empty()
+        until(app, "it shows", |cipo| {
+            shop.is_on(id) && cipo.get_terminal() && cipo.get_problem().is_empty()
         })
         .await;
         assert!(running(&shop.path, id).unused);
@@ -89,8 +89,8 @@ async fn failed_starts(shop: &Shop, runtime: &tokio::runtime::Handle) {
 async fn noted_late(shop: &Shop, runtime: &tokio::runtime::Handle) {
     write_node(&shop.path, "late", "agent", "");
     shop.app.reload();
-    until(&shop.app, "Rex is there", |teia| {
-        teia.get_problem().is_empty()
+    until(&shop.app, "Rex is there", |cipo| {
+        cipo.get_problem().is_empty()
     })
     .await;
     // On the map, because opening it would start it.
@@ -98,7 +98,7 @@ async fn noted_late(shop: &Shop, runtime: &tokio::runtime::Handle) {
     let (socket, command) = (shop.config.socket.clone(), shop.config.stand_in.clone());
     let spawned = runtime.spawn(async move {
         let (client, _events) = Client::connect(&socket).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         let spawn = Spawn {
             program: Program::Direct(command.unwrap()),
             ..Default::default()
@@ -113,8 +113,8 @@ async fn noted_late(shop: &Shop, runtime: &tokio::runtime::Handle) {
         is_new: true,
     };
     assert!(store::note_started(&shop.path, "late", started, |_| {}).unwrap());
-    until(&shop.app, "it's on", |teia| {
-        teia.get_selected().tip.starts_with("Idle")
+    until(&shop.app, "it's on", |cipo| {
+        cipo.get_selected().tip.starts_with("Idle")
     })
     .await;
 }

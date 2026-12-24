@@ -11,6 +11,7 @@ use crate::{
     window::Window,
 };
 use anyhow::Result;
+use cipo_core::{Actor, Command, Done, Local, Programs, Refusal, store};
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
@@ -19,7 +20,6 @@ use std::{
     rc::{Rc, Weak},
     time::Duration,
 };
-use teia_core::{Actor, Command, Done, Local, Programs, Refusal, store};
 use term::Event;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -165,7 +165,7 @@ impl App {
         match effect {
             Effect::Reveal => self.window.reveal_selected(),
             Effect::RevealRow => self.window.reveal_row(),
-            Effect::HandToRestored => self.window.teia().invoke_hand_to_restored(),
+            Effect::HandToRestored => self.window.cipo().invoke_hand_to_restored(),
             Effect::Apply(command) => {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));

@@ -1,10 +1,15 @@
-//! Claude's tools: the MCP server behind `teia mcp`. Claude Code starts one for each agent and talks
+//! Claude's tools: the MCP server behind `cipo mcp`. Claude Code starts one for each agent and talks
 //! to it over standard input and output.
 //!
 //! It reads and writes the project's files. The app watches them and shows the change. Starting
 //! and stopping programs is left to functions it's given, so it knows nothing of Rex.
 
 use anyhow::Result;
+use cipo_core::{
+    Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, Link, NewEdge, NewNode, Node,
+    Other, Pattern, Programs, Project, Query, Refusal, SearchText, Source, Terminal, Version, Way,
+    store,
+};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::wrapper::Parameters,
@@ -15,11 +20,6 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
-use teia_core::{
-    Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, Link, NewEdge, NewNode, Node,
-    Other, Pattern, Programs, Project, Query, Refusal, SearchText, Source, Terminal, Version, Way,
-    store,
-};
 
 pub struct Tools {
     pub project: PathBuf,
@@ -551,7 +551,7 @@ impl Tools {
     async fn close_programs(&self, answer: &mut Value, effects: Vec<Effect>) {
         for Effect::Close(terminal) in effects {
             if let Err(error) = (self.close)(terminal).await {
-                let reason = format!("{error:#}. teia closes it the next time it connects");
+                let reason = format!("{error:#}. Cipó closes it the next time it connects");
                 answer["still_open"] = reason.into();
             }
         }
@@ -620,7 +620,7 @@ fn explain_refusal(refusal: Refusal) -> String {
     match &refusal {
         Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
         Refusal::Broken(_) => {
-            format!("Its file in .teia has a mistake. Nothing was changed. {refusal}")
+            format!("Its file in .cipo has a mistake. Nothing was changed. {refusal}")
         }
         Refusal::Archived { .. } => format!("{refusal} restore_node brings it back."),
         Refusal::Working { .. } => {
@@ -742,9 +742,9 @@ fn end(project: &Project, edge: &Edge, node: &Node) -> Value {
 impl ServerHandler for Tools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("teia", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("cipo", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "You are a node on the user's map in teia, beside other agents, notes and \
+                "You are a node on the user's map in Cipó, beside other agents, notes and \
                  terminals. read_node without an ID shows your own. Change the map with these tools, \
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. edit_node needs \
@@ -774,11 +774,11 @@ pub fn serve(tools: Tools) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use teia_core::Local;
+    use cipo_core::Local;
 
     fn tools() -> (tempfile::TempDir, Tools) {
         let folder = tempfile::tempdir().unwrap();
-        let nodes = folder.path().join(".teia/nodes");
+        let nodes = folder.path().join(".cipo/nodes");
         std::fs::create_dir_all(&nodes).unwrap();
         for (id, rest, body) in [
             (
@@ -841,7 +841,7 @@ mod tests {
         .unwrap();
     }
 
-    fn says(program: teia_core::Program) -> With<Vec<String>, Programs> {
+    fn says(program: cipo_core::Program) -> With<Vec<String>, Programs> {
         Box::new(move |_| {
             let terminal = ("s".to_owned(), "b".to_owned()).into();
             let programs = [(terminal, program.clone())].into();
@@ -860,7 +860,7 @@ mod tests {
         give_terminal(&folder, "root");
         let unknown = delete(&tools, "root", None).await.unwrap_err();
         assert!(unknown.contains("Rex isn't answering"), "{unknown}");
-        tools.ask = says(teia_core::Program::Working("a test".into()));
+        tools.ask = says(cipo_core::Program::Working("a test".into()));
         let working = delete(&tools, "root", None).await.unwrap_err();
         assert!(
             working.contains("ask the user to interrupt it"),
@@ -869,10 +869,10 @@ mod tests {
         assert_eq!(tools.load().unwrap().nodes.len(), 2);
 
         // It's idle, but Rex goes away before it can be closed.
-        tools.ask = says(teia_core::Program::Resting);
+        tools.ask = says(cipo_core::Program::Resting);
         let gone = json(delete(&tools, "root", None).await);
         let still_open = gone["still_open"].as_str().unwrap();
-        assert!(still_open.starts_with("Rex isn't running. teia closes it"));
+        assert!(still_open.starts_with("Rex isn't running. Cipó closes it"));
         assert_eq!(tools.load().unwrap().nodes.len(), 1);
         assert_eq!(Local::load(folder.path()).unwrap().closing.len(), 1);
     }
@@ -890,12 +890,12 @@ mod tests {
         give_terminal(&folder, "pay");
         let unknown = tools.archive_node(inside("root")).await.unwrap_err();
         assert_eq!(unknown, "Rex isn't answering.");
-        tools.ask = says(teia_core::Program::Unsent);
+        tools.ask = says(cipo_core::Program::Unsent);
         let unsent = tools.archive_node(inside("root")).await.unwrap_err();
         assert!(unsent.contains("unsent text in \"Checkout\""), "{unsent}");
         assert_eq!(tools.load().unwrap().archived, []);
 
-        let resting = says(teia_core::Program::Resting);
+        let resting = says(cipo_core::Program::Resting);
         tools.ask = Box::new(move |ids| {
             assert_eq!(ids, ["root", "pay"]);
             resting(ids)
@@ -963,7 +963,7 @@ mod tests {
         let (folder, mut tools) = tools();
         tools.node = "root".into();
         // Somebody edits it while Rex is being asked. What's deleted is what the answer describes.
-        let file = folder.path().join(".teia/nodes/pay.md");
+        let file = folder.path().join(".cipo/nodes/pay.md");
         tools.ask = Box::new(move |_| {
             let text = std::fs::read_to_string(&file).unwrap();
             std::fs::write(&file, text + "And cash\n").unwrap();
@@ -982,7 +982,7 @@ mod tests {
     #[tokio::test]
     async fn a_broken_file_is_told_about_and_no_tool_changes_it() {
         let (folder, tools) = tools();
-        let file = folder.path().join(".teia/nodes/root.md");
+        let file = folder.path().join(".cipo/nodes/root.md");
         let good = std::fs::read_to_string(&file).unwrap();
         let version = tools.load().unwrap().get("root").unwrap().version();
         give_terminal(&folder, "root");
@@ -1055,7 +1055,7 @@ mod tests {
         };
         let old = read();
         // By hand, which leaves the number.
-        let file = folder.path().join(".teia/nodes/pay.md");
+        let file = folder.path().join(".cipo/nodes/pay.md");
         let text = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, text.replace("Card", "Cash")).unwrap();
         let error = delete(&tools, "pay", Some(&old)).await.unwrap_err();
@@ -1163,7 +1163,7 @@ mod tests {
     #[tokio::test]
     async fn starts_and_stops_what_has_a_program() {
         let (folder, mut tools) = tools();
-        let nodes = folder.path().join(".teia/nodes");
+        let nodes = folder.path().join(".cipo/nodes");
         for kind in ["note", "terminal"] {
             let text = format!("+++\nkind = \"{kind}\"\ntitle = \"{kind}\"\n+++\n");
             std::fs::write(nodes.join(format!("{kind}.md")), text).unwrap();

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Card, Keyboard, Kind, Status, Teia } from "types.slint";
+import { Card, Keyboard, Kind, Status, Cipo } from "types.slint";
 import { KindIcon, Press } from "parts.slint";
 
 // Slint's own borders can't be dashed.
@@ -38,11 +38,11 @@ component Badge inherits Press {
     // Not see-through when dim, because then nobody could read it.
     background: root.card.dim ? Theme.pink.mix(Theme.stage, Theme.dim) : Theme.pink;
     got-keyboard => {
-        Teia.keyboard-key = root.card.node.id;
-        Teia.keyboard = Keyboard.card;
+        Cipo.keyboard-key = root.card.node.id;
+        Cipo.keyboard = Keyboard.card;
     }
     clicked => {
-        Teia.toggle(root.card.node.id);
+        Cipo.toggle(root.card.node.id);
     }
 
     count := Text {
@@ -59,7 +59,7 @@ export component CardView inherits Rectangle {
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
     private property <bool> resting: root.card.node.status == Status.resting;
-    private property <color> status: Teia.status-color(root.card.node.status, root.card.node.kind);
+    private property <color> status: Cipo.status-color(root.card.node.status, root.card.node.kind);
     private property <color> outline: root.card.node.attention != "" ? Theme.yellow : root.status;
     private property <color> ink: root.card.selected ? Theme.ink : root.resting ? Theme.text : Theme.bright;
     private property <length> radius: root.corner(root.card.node.kind) * root.zoom;
@@ -92,8 +92,8 @@ export component CardView inherits Rectangle {
 
     x: root.card.x * root.zoom;
     y: root.card.y * root.zoom;
-    width: Teia.card-width * root.zoom;
-    height: Teia.card-height * root.zoom;
+    width: Cipo.card-width * root.zoom;
+    height: Cipo.card-height * root.zoom;
 
     face := Press {
         opacity: root.card.dim ? Theme.dim : 1;
@@ -107,11 +107,11 @@ export component CardView inherits Rectangle {
         border-color: root.outline;
         background: root.surface(self.hovered);
         clicked => {
-            Teia.clicked-card(root.card.node.id, root.card.selected);
+            Cipo.clicked-card(root.card.node.id, root.card.selected);
         }
         key-pressed(event) => {
             if (event.text == Key.F2) {
-                Teia.rename(root.card.node.id, "");
+                Cipo.rename(root.card.node.id, "");
                 return accept;
             }
             return reject;

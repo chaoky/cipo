@@ -1,13 +1,13 @@
 use anyhow::{Context, Result, bail};
 use app::Config;
+use cipo_core::Actor;
 use std::{env, io, path::PathBuf, sync::Arc};
-use teia_core::Actor;
 
-const USAGE: &str = "usage: teia [project folder]
-       teia mcp      Claude's tools, started by Claude Code
-       teia session  Notes which conversation is open, also started by Claude Code
-       teia turn     Notes that a conversation is in use, also started by Claude Code
-       teia message  Says whether a message may be sent now, also started by Claude Code";
+const USAGE: &str = "usage: cipo [project folder]
+       cipo mcp      Claude's tools, started by Claude Code
+       cipo session  Notes which conversation is open, also started by Claude Code
+       cipo turn     Notes that a conversation is in use, also started by Claude Code
+       cipo message  Says whether a message may be sent now, also started by Claude Code";
 const NOT_CLAUDE: &str = "this isn't from Claude Code";
 
 fn main() -> Result<()> {

@@ -15,13 +15,13 @@ slint-build = "1.19.1"
 # must match `slint` exactly. Bump them together.
 i-slint-backend-testing = "=1.19.1"
 
-# `teia-core` and `teia-ui` carry a prefix because a crate named `core` would shadow Rust's own,
+# `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
 claude = { path = "crates/claude" }
 mcp-client = { path = "crates/mcp-client" }
 rex = { path = "crates/rex" }
-teia-core = { path = "crates/core" }
-teia-ui = { path = "crates/ui" }
+cipo-core = { path = "crates/core" }
+cipo-ui = { path = "crates/ui" }
 term = { path = "crates/term" }
 
 anyhow = "1"

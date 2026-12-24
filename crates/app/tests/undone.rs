@@ -1,11 +1,11 @@
 //! What becomes of the program of a node that's deleted in the window and comes back, on a real Rex server.
 
-use app::{App, Config, Message, start_agent, ui::Teia};
+use app::{App, Config, Message, start_agent, ui::Cipo};
+use cipo_core::{Actor, Command, Local, Program, Project, Running, Verb, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Local, Program, Project, Running, Verb, store};
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -35,7 +35,7 @@ fn is_there(folder: &Path, id: &str) -> bool {
 
 /// Why the selected node can't be deleted, or nothing.
 fn refused(app: &App) -> Option<String> {
-    let actions = app.window().global::<Teia>().get_actions();
+    let actions = app.window().global::<Cipo>().get_actions();
     let delete = actions.iter().find(|action| action.label == "Delete")?;
     Some(delete.refused.into())
 }
@@ -85,7 +85,7 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = server.socket();
@@ -127,7 +127,7 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
 
     let left = runtime.block_on(async {
         let (client, _events) = Client::connect(&server.socket()).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
     let is_left = |running: &Running| {

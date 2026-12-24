@@ -79,7 +79,7 @@ impl Client {
     }
 
     pub(crate) async fn call(&self, method: &str, payload: Value) -> Result<Value> {
-        let id = format!("teia-{}", self.next.fetch_add(1, Ordering::Relaxed));
+        let id = format!("cipo-{}", self.next.fetch_add(1, Ordering::Relaxed));
         let (answer, answered) = oneshot::channel();
         self.waiting.lock().unwrap().insert(id.clone(), answer);
         let request = json!({
@@ -109,7 +109,7 @@ async fn shake_hands(ws: &mut Socket) -> Result<()> {
         "client": {
             "kind": "cli",
             "platform": std::env::consts::OS,
-            "name": "teia",
+            "name": "cipo",
             "version": env!("CARGO_PKG_VERSION"),
         },
         "api_revision": API_REVISION,

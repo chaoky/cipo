@@ -19,7 +19,7 @@ pub enum Pattern {
     Dots,
 }
 
-/// By name instead of as numbers, so that every one can be read on teia's background.
+/// By name instead of as numbers, so that every one can be read on Cipó's background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Hue {

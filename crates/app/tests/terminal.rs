@@ -1,7 +1,8 @@
 //! From a key in the window, through a real Rex server, to pixels on the screen and back again after
 //! the connection drops.
 
-use app::{App, Config, Message, ui::Teia};
+use app::{App, Config, Message, ui::Cipo};
+use cipo_core::Local;
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex::{
     Block, Client,
@@ -12,7 +13,6 @@ use slint::{
     platform::{Key, WindowEvent},
 };
 use std::{fs, rc::Rc, time::Duration};
-use teia_core::Local;
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -45,7 +45,7 @@ fn type_text(app: &App, text: &str) {
 
 /// The rows as raw pixels.
 fn pixels(app: &App) -> Vec<Vec<u8>> {
-    let rows = app.window().global::<Teia>().get_screen();
+    let rows = app.window().global::<Cipo>().get_screen();
     rows.iter()
         .map(|row| {
             row.to_rgba8()
@@ -65,13 +65,13 @@ fn a_shell_in_the_window() {
         server.relay().unwrap()
     };
     let folder = tempfile::tempdir().unwrap();
-    fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
     for (id, rest) in [
         ("root", "kind = \"note\"\ntitle = \"Shop\"\n+++\n"),
         ("dev", "kind = \"terminal\"\ntitle = \"Dev\"\n+++\n"),
     ] {
         let text = format!("+++\n{rest}");
-        fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+        fs::write(folder.path().join(format!(".cipo/nodes/{id}.md")), text).unwrap();
     }
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = relay.path.clone();
@@ -94,23 +94,23 @@ fn a_shell_in_the_window() {
                 handle
                     .spawn(async move {
                         let (client, _events) = Client::connect(&socket).await?;
-                        client.open_session("teia").await?;
+                        client.open_session("cipo").await?;
                         text_when(&client, &Block { session, id }, |t| t.contains(expected)).await
                     })
                     .await
                     .unwrap()
                     .unwrap()
             };
-            let teia = app.window().global::<Teia>();
+            let cipo = app.window().global::<Cipo>();
             let status = {
                 let app = app.clone();
-                move || app.window().global::<Teia>().get_selected().tip.to_string()
+                move || app.window().global::<Cipo>().get_selected().tip.to_string()
             };
 
-            until(&app, "Rex is there", || teia.get_problem().is_empty()).await;
+            until(&app, "Rex is there", || cipo.get_problem().is_empty()).await;
             app.send(Message::Open("dev".into()));
             until(&app, "the first frame", || {
-                teia.get_screen().row_count() > 10
+                cipo.get_screen().row_count() > 10
             })
             .await;
             shows("$").await;
@@ -127,9 +127,9 @@ fn a_shell_in_the_window() {
             until(&app, "Idle", || status().starts_with("Idle")).await;
 
             // The size follows the window.
-            let rows = teia.get_screen().row_count();
+            let rows = cipo.get_screen().row_count();
             window.set_size(slint::LogicalSize::new(900., 500.));
-            until(&app, "fewer rows", || teia.get_screen().row_count() < rows).await;
+            until(&app, "fewer rows", || cipo.get_screen().row_count() < rows).await;
             sleep(300).await;
             // Each row is drawn below the last one.
             let tops: Vec<_> = ElementHandle::find_by_element_id(app.window(), "Terminal::line")
@@ -142,10 +142,10 @@ fn a_shell_in_the_window() {
 
             relay.cut();
             until(&app, "the loss is noticed", || {
-                !teia.get_problem().is_empty()
+                !cipo.get_problem().is_empty()
             })
             .await;
-            until(&app, "it's back", || teia.get_problem().is_empty()).await;
+            until(&app, "it's back", || cipo.get_problem().is_empty()).await;
             sleep(500).await;
             let after = pixels(&app);
             assert!(before == after, "the same screen comes back");
@@ -154,22 +154,22 @@ fn a_shell_in_the_window() {
 
             // Leaving doesn't end the program, and a new window finds it again.
             app.send(Message::Deselect);
-            assert_eq!(teia.get_screen().row_count(), 0);
+            assert_eq!(cipo.get_screen().row_count(), 0);
             app.send(Message::Open("dev".into()));
             shows("back-2").await;
 
-            until(&app, "shown again", || teia.get_screen().row_count() > 0).await;
+            until(&app, "shown again", || cipo.get_screen().row_count() > 0).await;
 
             // The connection drops while the terminal opens.
             app.send(Message::Deselect);
             relay.cut_at_next();
             app.send(Message::Open("dev".into()));
             until(&app, "the loss is noticed", || {
-                !teia.get_problem().is_empty()
+                !cipo.get_problem().is_empty()
             })
             .await;
             until(&app, "opened after all", || {
-                teia.get_problem().is_empty() && teia.get_screen().row_count() > 0
+                cipo.get_problem().is_empty() && cipo.get_screen().row_count() > 0
             })
             .await;
 
@@ -178,12 +178,12 @@ fn a_shell_in_the_window() {
             relay.garble_next();
             app.send(Message::Open("dev".into()));
             until(&app, "the user is told", || {
-                teia.get_problem().starts_with("Dev can't be shown")
+                cipo.get_problem().starts_with("Dev can't be shown")
             })
             .await;
-            assert_eq!(teia.get_screen().row_count(), 0);
+            assert_eq!(cipo.get_screen().row_count(), 0);
             until(&app, "a new stream", || {
-                teia.get_problem().is_empty() && teia.get_screen().row_count() > 0
+                cipo.get_problem().is_empty() && cipo.get_screen().row_count() > 0
             })
             .await;
 

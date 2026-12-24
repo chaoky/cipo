@@ -1,6 +1,6 @@
 use crate::{
     Project,
-    files::{inside, local_folder, lock, teia_folder, write},
+    files::{cipo_folder, inside, local_folder, lock, write},
     mistake::{in_file, read_toml, unreadable},
 };
 use anyhow::{Context, Result};
@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// What only means something on this computer, in `.teia/.local/running.toml`: which Rex terminal and
+/// What only means something on this computer, in `.cipo/.local/running.toml`: which Rex terminal and
 /// Claude session belong to a node.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {
@@ -32,7 +32,7 @@ pub struct Running {
     pub terminal: Option<Terminal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_session: Option<String>,
-    /// teia has started this conversation, and nothing was said there yet. Claude Code only writes its
+    /// Cipó has started this conversation, and nothing was said there yet. Claude Code only writes its
     /// transcript with the first prompt, so a missing one is no loss.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unused: bool,
@@ -107,7 +107,7 @@ impl Local {
     }
 
     pub fn load(folder: &Path) -> Result<Self> {
-        let path = teia_folder(folder).join(".local").join(Self::FILE);
+        let path = cipo_folder(folder).join(".local").join(Self::FILE);
         match fs::read_to_string(&path) {
             Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -115,7 +115,7 @@ impl Local {
         }
     }
 
-    /// Changes the file as it is now, because the window and every `teia mcp` write to it. Returns
+    /// Changes the file as it is now, because the window and every `cipo mcp` write to it. Returns
     /// what it says afterwards.
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
         let _lock = lock(folder)?;
@@ -131,7 +131,7 @@ impl Local {
         Ok(local)
     }
 
-    /// Every terminal that teia has started and not closed yet.
+    /// Every terminal that Cipó has started and not closed yet.
     pub fn terminals(&self) -> impl Iterator<Item = &Terminal> {
         let nodes = self.nodes.values();
         nodes
@@ -268,12 +268,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(Local::load(folder.path()).unwrap(), local);
-        let text = fs::read_to_string(folder.path().join(".teia/.local/running.toml")).unwrap();
+        let text = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
         assert!(text.contains(r#"terminal = ["s", "b"]"#), "{text}");
-        let ignore = fs::read_to_string(folder.path().join(".teia/.local/.gitignore")).unwrap();
+        let ignore = fs::read_to_string(folder.path().join(".cipo/.local/.gitignore")).unwrap();
         assert_eq!(ignore, "*\n");
         write_local(folder.path(), "a/b.json", "{}").unwrap();
-        let written = fs::read_to_string(folder.path().join(".teia/.local/a/b.json"));
+        let written = fs::read_to_string(folder.path().join(".cipo/.local/a/b.json"));
         assert_eq!(written.unwrap(), "{}");
         // A later change keeps the ones before it.
         let both = Local::update(folder.path(), |local| {

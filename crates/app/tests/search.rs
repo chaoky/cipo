@@ -28,23 +28,23 @@ impl Shop {
     }
 
     fn typed(&self) -> String {
-        self.teia().get_search().into()
+        self.cipo().get_search().into()
     }
 
     fn selected(&self) -> String {
-        self.teia().get_selected().id.into()
+        self.cipo().get_selected().id.into()
     }
 
     /// The titles of the rows that aren't dim.
     fn bright(&self) -> Vec<String> {
-        let teia = self.teia();
-        let (rows, loose) = (teia.get_rows(), teia.get_loose());
+        let cipo = self.cipo();
+        let (rows, loose) = (cipo.get_rows(), cipo.get_loose());
         let rows = rows.iter().chain(loose.iter()).filter(|row| !row.dim);
         rows.map(|row| row.node.title.into()).collect()
     }
 
     fn keyboard(&self) -> Keyboard {
-        self.teia().get_keyboard()
+        self.cipo().get_keyboard()
     }
 
     /// Where a node's row is, if it's in view: nothing finds what's scrolled away.
@@ -84,10 +84,10 @@ impl Shop {
 fn finds_a_node_with_the_keyboard_alone() {
     let shop = open();
     shop.app.send(Message::Toggle("a".into()));
-    shop.teia().set_sidebar(false);
+    shop.cipo().set_sidebar(false);
     mock_elapsed_time(FRAME);
     shop.ctrl("k");
-    assert!(shop.teia().get_sidebar());
+    assert!(shop.cipo().get_sidebar());
     // It's in the text of one, and the title of another.
     shop.write("BETA");
     assert_eq!(shop.bright(), ["Alpha", "Beta"]);
@@ -99,7 +99,7 @@ fn finds_a_node_with_the_keyboard_alone() {
         (shop.selected(), shop.typed()),
         ("b".into(), "BETA second".into())
     );
-    assert!(!shop.teia().get_focus());
+    assert!(!shop.cipo().get_focus());
     assert_eq!(shop.keyboard(), Keyboard::Search);
 
     // Ctrl+K again selects the text, so typing replaces it.
@@ -139,7 +139,7 @@ fn escape_clears_and_then_leaves() {
     assert_eq!(shop.keyboard(), Keyboard::Card);
     // The shortcuts work, and F2 is one of them.
     shop.keys(&[Key::F2]);
-    assert!(shop.teia().get_naming());
+    assert!(shop.cipo().get_naming());
 }
 
 #[test]
@@ -183,10 +183,10 @@ fn hiding_the_tree_ends_the_search() {
     shop.click_on("Hide tree");
     mock_elapsed_time(FRAME);
     assert_eq!(shop.typed(), "");
-    assert!(shop.teia().get_cards().iter().all(|card| !card.dim));
+    assert!(shop.cipo().get_cards().iter().all(|card| !card.dim));
     shop.select("a");
     shop.keys(&[Key::F2]);
-    assert!(shop.teia().get_naming(), "the shortcuts work");
+    assert!(shop.cipo().get_naming(), "the shortcuts work");
 }
 
 /// What a terminal in Focus gets, without a program.
@@ -196,14 +196,14 @@ fn open_terminal(shop: &Shop) -> Rc<RefCell<String>> {
     shop.reload();
     let got = Rc::new(RefCell::new(String::new()));
     let keys = got.clone();
-    shop.teia().on_screen_key(move |event, down| {
+    shop.cipo().on_screen_key(move |event, down| {
         if down {
             keys.borrow_mut().push_str(&event.text);
         }
     });
     shop.app.send(Message::Open("b".into()));
     mock_elapsed_time(FRAME);
-    assert!(shop.teia().get_terminal());
+    assert!(shop.cipo().get_terminal());
     got
 }
 
@@ -216,7 +216,7 @@ fn a_terminal_gives_the_keyboard_and_gets_it_back() {
     shop.ctrl("k");
     shop.write("al");
     assert_eq!(shop.typed(), "al");
-    assert!(shop.teia().get_focus());
+    assert!(shop.cipo().get_focus());
     shop.keys(&[Key::Escape]);
     shop.keys(&[Key::Escape]);
     got.borrow_mut().clear();
@@ -228,12 +228,12 @@ fn a_terminal_gives_the_keyboard_and_gets_it_back() {
     shop.write("beta");
     shop.keys(&[Key::Return]);
     assert_eq!(
-        (shop.selected(), shop.teia().get_focus()),
+        (shop.selected(), shop.cipo().get_focus()),
         ("a".into(), false)
     );
     shop.keys(&[Key::Return]);
     assert_eq!(
-        (shop.selected(), shop.teia().get_focus()),
+        (shop.selected(), shop.cipo().get_focus()),
         ("b".into(), false)
     );
     // This opens it, and it gets what's typed next.
@@ -253,7 +253,7 @@ fn a_terminal_that_opens_by_itself_does_not_take_the_keyboard() {
     shop.replace("b", "\"note\"", "\"terminal\"");
     shop.replace("b", "First\n\nSecond\n", "");
     shop.reload();
-    assert!(shop.teia().get_terminal());
+    assert!(shop.cipo().get_terminal());
     shop.write("pha");
     assert_eq!(shop.typed(), "alpha");
 }
@@ -288,7 +288,7 @@ fn a_new_node_ends_it_and_its_name_can_be_typed() {
     mock_elapsed_time(FRAME);
     shop.write("Fresh");
     assert_eq!(
-        (shop.typed(), shop.teia().get_name()),
+        (shop.typed(), shop.cipo().get_name()),
         ("".into(), "Fresh".into())
     );
     shop.keys(&[Key::Return]);
@@ -304,7 +304,7 @@ fn what_was_typed_elsewhere_is_saved() {
     shop.write("t");
     assert_eq!(shop.body("b"), "First\n\nSecond!");
     assert_eq!(shop.typed(), "t");
-    assert!(!shop.teia().get_writing());
+    assert!(!shop.cipo().get_writing());
 
     shop.app.send(Message::Rename {
         node: "b".into(),
@@ -318,7 +318,7 @@ fn what_was_typed_elsewhere_is_saved() {
         (shop.title("b"), shop.typed()),
         ("Gamma".into(), "gam".into())
     );
-    assert!(!shop.teia().get_naming());
+    assert!(!shop.cipo().get_naming());
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn a_note_made_in_the_table_is_not_dim() {
     shop.select("a");
     shop.ctrl("k");
     shop.write("beta");
-    shop.teia().invoke_enter_table();
+    shop.cipo().invoke_enter_table();
     mock_elapsed_time(FRAME);
     shop.write("Fresh");
     shop.keys(&[Key::Return]);
@@ -472,7 +472,7 @@ fn a_note_made_in_the_table_is_not_dim() {
     mock_elapsed_time(Duration::from_secs(4));
     assert_eq!(shop.typed(), "beta");
     assert!(shop.bright().contains(&"Fresh".into()));
-    let cards = shop.teia().get_cards();
+    let cards = shop.cipo().get_cards();
     assert!(
         cards
             .iter()

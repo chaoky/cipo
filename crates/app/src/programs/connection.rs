@@ -3,9 +3,9 @@
 use super::{Programs, Seen};
 use crate::Config;
 use anyhow::{Context, Result};
+use cipo_core::{Command, Node, Refusal, Terminal};
 use rex::{Client, Input, Size, Stream, Theme};
 use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use teia_core::{Command, Node, Refusal, Terminal};
 use term::Screen;
 use tokio::sync::mpsc;
 
@@ -26,7 +26,7 @@ pub enum News {
     /// What the programs are doing that this command is about.
     Looked {
         command: Command,
-        programs: teia_core::Programs,
+        programs: cipo_core::Programs,
     },
     /// The terminal of a deleted or archived node couldn't be closed, for this reason.
     StillOpen(String),

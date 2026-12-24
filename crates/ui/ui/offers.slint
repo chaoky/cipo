@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Offer, Teia } from "types.slint";
+import { Offer, Cipo } from "types.slint";
 import { KindIcon } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -18,7 +18,7 @@ component OfferItem inherits Rectangle {
     accessible-item-selectable: true;
     accessible-item-selected: root.marked;
     accessible-action-default => {
-        Teia.choose(root.offer.key);
+        Cipo.choose(root.offer.key);
     }
 
     touch := TouchArea {
@@ -77,11 +77,11 @@ export component OfferList inherits Rectangle {
     private property <length> field-bottom: root.field-top + 36px;
     private property <length> below: root.height - root.field-bottom - 12px;
     private property <length> above: root.field-top - 12px;
-    private property <length> wanted: min(320px, max(1, Teia.offers.length) * 36px + 12px);
+    private property <length> wanted: min(320px, max(1, Cipo.offers.length) * 36px + 12px);
     private property <bool> is-below: root.below >= min(root.wanted, 260px) || root.below > root.above;
     private property <bool> unread;
 
-    property <int> turn: Teia.offers-turn;
+    property <int> turn: Cipo.offers-turn;
     changed turn => {
         root.unread = true;
         reading.restart();
@@ -95,7 +95,7 @@ export component OfferList inherits Rectangle {
         }
     }
 
-    property <int> marked: Teia.marked;
+    property <int> marked: Cipo.marked;
     changed marked => {
         root.show-marked();
     }
@@ -118,7 +118,7 @@ export component OfferList inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 self.pressed-through = true;
-                Teia.close-list();
+                Cipo.close-list();
             }
         }
     }
@@ -136,10 +136,10 @@ export component OfferList inherits Rectangle {
 
         TouchArea { }
 
-        if Teia.offers.length == 0: Text {
+        if Cipo.offers.length == 0: Text {
             x: 16px;
             width: parent.width - 32px;
-            text: Teia.nothing;
+            text: Cipo.nothing;
             accessible-role: text;
             accessible-label: self.text;
             overflow: elide;
@@ -153,12 +153,12 @@ export component OfferList inherits Rectangle {
             width: parent.width - 12px;
             height: parent.height - 12px;
 
-            for offer[at] in Teia.offers: OfferItem {
+            for offer[at] in Cipo.offers: OfferItem {
                 offer: offer;
                 marked: at == root.marked;
                 chosen => {
                     if (!root.unread) {
-                        Teia.choose(offer.key);
+                        Cipo.choose(offer.key);
                     }
                 }
             }

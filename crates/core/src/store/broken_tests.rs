@@ -1,4 +1,4 @@
-//! Files with a mistake in them, and edges that lead nowhere. The rest goes on, and teia leaves them alone.
+//! Files with a mistake in them, and edges that lead nowhere. The rest goes on, and Cipó leaves them alone.
 
 use super::*;
 use crate::{
@@ -15,7 +15,7 @@ fn shop() -> tempfile::TempDir {
 }
 
 fn file(folder: &Path, id: &str) -> PathBuf {
-    folder.join(format!(".teia/nodes/{id}.md"))
+    folder.join(format!(".cipo/nodes/{id}.md"))
 }
 
 fn write(folder: &Path, id: &str, text: impl AsRef<[u8]>) {
@@ -277,7 +277,7 @@ fn a_file_that_turns_up_or_locks_while_deciding_is_not_overwritten() {
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
-/// teia was stopped at any moment of a deletion, and then one of its files broke.
+/// Cipó was stopped at any moment of a deletion, and then one of its files broke.
 #[test]
 fn an_interrupted_deletion_leaves_a_broken_file_alone() {
     for broken in ["a", "b"] {
@@ -402,7 +402,7 @@ fn an_edge_that_leads_nowhere_stays_until_somebody_removes_it() {
     }
 }
 
-/// The net for teia's own slips.
+/// The net for Cipó's own slips.
 #[test]
 fn no_change_may_leave_an_edge_behind_or_touch_a_broken_file() {
     let folder = shop();

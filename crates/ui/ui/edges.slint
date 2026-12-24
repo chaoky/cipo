@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { EdgeKind, EdgeRow, Keyboard, LinkList, Teia } from "types.slint";
+import { EdgeKind, EdgeRow, Keyboard, LinkList, Cipo } from "types.slint";
 import { Icon, KindIcon, NameField, Press, Tip } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -45,18 +45,18 @@ component EdgeRowView inherits Rectangle {
     callback move(by: int, control: string);
     callback got-keyboard();
     callback restyle(x: length, y: length);
-    private property <bool> naming: Teia.naming && Teia.naming-kind && Teia.naming-row == root.item.key;
+    private property <bool> naming: Cipo.naming && Cipo.naming-kind && Cipo.naming-row == root.item.key;
     private property <bool> hovered: over.has-hover || line.hovered || kind.hovered || node.hovered || remove.hovered;
 
     height: 36px;
     border-radius: 6px;
-    background: root.hovered || Teia.keyboard-in-edge(root.item.key) ? Theme.hover : transparent;
+    background: root.hovered || Cipo.keyboard-in-edge(root.item.key) ? Theme.hover : transparent;
 
     changed hovered => {
         if (root.hovered) {
-            Teia.hovered-edge = root.item.key;
-        } else if (Teia.hovered-edge == root.item.key) {
-            Teia.hovered-edge = "";
+            Cipo.hovered-edge = root.item.key;
+        } else if (Cipo.hovered-edge == root.item.key) {
+            Cipo.hovered-edge = "";
         }
     }
 
@@ -70,7 +70,7 @@ component EdgeRowView inherits Rectangle {
             return accept;
         }
         if (event.text == Key.Escape) {
-            Teia.close-table();
+            Cipo.close-table();
             return accept;
         }
         return reject;
@@ -102,7 +102,7 @@ component EdgeRowView inherits Rectangle {
             width: 46px;
             label: "Change pattern of " + root.item.kind.label;
             tip: "Change pattern";
-            enabled: !Teia.read-only;
+            enabled: !Cipo.read-only;
             part: Keyboard.edge;
             part-key: root.item.key + "\nline";
             unread: root.unread;
@@ -118,7 +118,7 @@ component EdgeRowView inherits Rectangle {
 
             Sample {
                 pattern: root.item.kind.pattern;
-                ink: Teia.hue(root.item.kind.hue);
+                ink: Cipo.hue(root.item.kind.hue);
             }
         }
 
@@ -129,7 +129,7 @@ component EdgeRowView inherits Rectangle {
             label: root.item.kind.label;
             more: "Double-click or press F2 to rename";
             tip-more: "";
-            enabled: !Teia.read-only;
+            enabled: !Cipo.read-only;
             part: Keyboard.edge;
             part-key: root.item.key + "\nkind";
             unread: root.unread;
@@ -141,15 +141,15 @@ component EdgeRowView inherits Rectangle {
             clicked => {}
             double-clicked => {
                 if (!root.unread) {
-                    Teia.rename-kind(root.item.key);
+                    Cipo.rename-kind(root.item.key);
                 }
             }
             activated => {
-                Teia.rename-kind(root.item.key);
+                Cipo.rename-kind(root.item.key);
             }
             key-pressed(event) => {
                 if (event.text == Key.F2 && self.enabled) {
-                    Teia.rename-kind(root.item.key);
+                    Cipo.rename-kind(root.item.key);
                     return accept;
                 }
                 return root.key(event, "kind");
@@ -190,7 +190,7 @@ component EdgeRowView inherits Rectangle {
                 return root.key(event, "node");
             }
             chosen => {
-                Teia.select(root.item.other.id);
+                Cipo.select(root.item.other.id);
             }
 
             HorizontalLayout {
@@ -201,7 +201,7 @@ component EdgeRowView inherits Rectangle {
                 if !root.item.missing: KindIcon {
                     kind: root.item.other.kind;
                     width: 16px;
-                    color: Teia.status-color(root.item.other.status, root.item.other.kind);
+                    color: Cipo.status-color(root.item.other.status, root.item.other.kind);
                 }
 
                 Words {
@@ -212,8 +212,8 @@ component EdgeRowView inherits Rectangle {
         }
 
         remove := Cell {
-            width: Teia.read-only ? 0px : 36px;
-            visible: !Teia.read-only;
+            width: Cipo.read-only ? 0px : 36px;
+            visible: !Cipo.read-only;
             enabled: self.visible;
             label: "Remove edge " + (root.item.out ? "to " : "from ") + root.item.other.title;
             tip: "Remove";
@@ -227,7 +227,7 @@ component EdgeRowView inherits Rectangle {
                 return root.key(event, "remove");
             }
             chosen => {
-                Teia.remove-edge(root.item.key);
+                Cipo.remove-edge(root.item.key);
             }
 
             Text {
@@ -249,7 +249,7 @@ component SearchField inherits Rectangle {
     callback edited(text: string);
     callback open();
     callback left();
-    private property <bool> listed: Teia.link-list == root.list;
+    private property <bool> listed: Cipo.link-list == root.list;
 
     height: 36px;
     border-radius: 8px;
@@ -259,13 +259,13 @@ component SearchField inherits Rectangle {
     clip: true;
 
     function take-back() {
-        if (Teia.keyboard == Keyboard.link && Teia.keyboard-key == root.part-key && !input.has-focus) {
+        if (Cipo.keyboard == Keyboard.link && Cipo.keyboard-key == root.part-key && !input.has-focus) {
             input.focus();
             input.select-all();
         }
     }
 
-    property <int> turn: Teia.keyboard-turn;
+    property <int> turn: Cipo.keyboard-turn;
     changed turn => {
         root.take-back();
     }
@@ -273,7 +273,7 @@ component SearchField inherits Rectangle {
     function key(event: KeyEvent) -> EventResult {
         if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
             if (root.listed) {
-                Teia.move-mark(event.text == Key.DownArrow ? 1 : -1);
+                Cipo.move-mark(event.text == Key.DownArrow ? 1 : -1);
             } else {
                 root.open();
             }
@@ -282,26 +282,26 @@ component SearchField inherits Rectangle {
         if (event.text == Key.Return) {
             // Held down, it's still about the name before.
             if (!event.repeat) {
-                Teia.choose-marked();
+                Cipo.choose-marked();
             }
             return accept;
         }
-        if (event.text == Key.Tab && root.listed && Teia.marked >= 0) {
-            Teia.choose-marked();
+        if (event.text == Key.Tab && root.listed && Cipo.marked >= 0) {
+            Cipo.choose-marked();
             return accept;
         }
         if (event.text == Key.Escape) {
             if (root.listed) {
-                Teia.close-list();
+                Cipo.close-list();
             } else {
-                Teia.close-table();
+                Cipo.close-table();
             }
             return accept;
         }
         // There's no typing to undo here.
         if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && root.text == "") {
             if (!event.repeat) {
-                Teia.undo();
+                Cipo.undo();
             }
             return accept;
         }
@@ -333,10 +333,10 @@ component SearchField inherits Rectangle {
             }
             changed has-focus => {
                 if (self.has-focus) {
-                    Teia.entering(Keyboard.link);
-                    Teia.took-keyboard();
-                    Teia.keyboard-key = root.part-key;
-                    Teia.keyboard = Keyboard.link;
+                    Cipo.entering(Keyboard.link);
+                    Cipo.took-keyboard();
+                    Cipo.keyboard-key = root.part-key;
+                    Cipo.keyboard = Keyboard.link;
                 } else {
                     root.left();
                 }
@@ -372,7 +372,7 @@ component NewEdge inherits Rectangle {
     out property <length> list-x: root.lists-kinds ? kind.absolute-position.x : node.absolute-position.x;
     out property <length> list-width: root.lists-kinds ? kind.width : node.width;
     out property <length> list-top: root.lists-kinds ? kind.absolute-position.y : node.absolute-position.y;
-    private property <bool> lists-kinds: Teia.link-list == LinkList.kinds;
+    private property <bool> lists-kinds: Cipo.link-list == LinkList.kinds;
     // Where the fields start, and how the rest of the line is shared.
     private property <length> start: 28px + 4px + 46px + 4px;
     private property <length> rest: root.width - root.start;
@@ -381,7 +381,7 @@ component NewEdge inherits Rectangle {
 
     function key(event: KeyEvent) -> EventResult {
         if (event.text == Key.Escape) {
-            Teia.close-table();
+            Cipo.close-table();
             return accept;
         }
         return reject;
@@ -394,32 +394,32 @@ component NewEdge inherits Rectangle {
         height: 36px;
         border-radius: 6px;
         background: self.hovered ? Theme.active : transparent;
-        label: Teia.link-out ? "To the other node" : "From the other node";
+        label: Cipo.link-out ? "To the other node" : "From the other node";
         more: "Turn it round";
         tip: self.more;
         tip-more: "";
         part: Keyboard.link;
         part-key: "way";
         clicked => {
-            Teia.flip();
+            Cipo.flip();
         }
         key-pressed(event) => {
             return root.key(event);
         }
 
         Arrow {
-            out: Teia.link-out;
+            out: Cipo.link-out;
         }
     }
 
-    if Teia.link-is-new: Press {
+    if Cipo.link-is-new: Press {
         x: 32px;
         y: 2px;
         width: 46px;
         height: 36px;
         border-radius: 6px;
         background: self.hovered ? Theme.active : Theme.hover;
-        label: "Change pattern of " + Teia.link-look.label;
+        label: "Change pattern of " + Cipo.link-look.label;
         tip: "Change pattern";
         part: Keyboard.link;
         part-key: "line";
@@ -434,8 +434,8 @@ component NewEdge inherits Rectangle {
     Sample {
         x: 32px + 6px;
         y: 17px;
-        pattern: Teia.link-look.pattern;
-        ink: Teia.hue(Teia.link-look.hue);
+        pattern: Cipo.link-look.pattern;
+        ink: Cipo.hue(Cipo.link-look.hue);
     }
 
     kind := SearchField {
@@ -446,15 +446,15 @@ component NewEdge inherits Rectangle {
         hint: "Kind";
         part-key: "kind";
         list: LinkList.kinds;
-        text <=> Teia.link-kind;
+        text <=> Cipo.link-kind;
         edited(text) => {
-            Teia.link-kind-typed(text);
+            Cipo.link-kind-typed(text);
         }
         open => {
-            Teia.open-kinds();
+            Cipo.open-kinds();
         }
         left => {
-            Teia.left-kind();
+            Cipo.left-kind();
         }
     }
 
@@ -466,15 +466,15 @@ component NewEdge inherits Rectangle {
         hint: "Node";
         part-key: "node";
         list: LinkList.nodes;
-        text <=> Teia.link-node;
+        text <=> Cipo.link-node;
         edited(text) => {
-            Teia.link-node-typed(text);
+            Cipo.link-node-typed(text);
         }
         open => {
-            Teia.open-nodes();
+            Cipo.open-nodes();
         }
         left => {
-            Teia.left-node();
+            Cipo.left-node();
         }
     }
 }
@@ -499,12 +499,12 @@ export component EdgeTable inherits Rectangle {
     out property <length> list-top: new.list-top;
     private property <length> each: 36px;
     private property <length> heading: root.narrow ? 0px : 26px;
-    private property <length> all: Teia.edges.length * root.each;
+    private property <length> all: Cipo.edges.length * root.each;
     private property <length> around: root.heading + new.height + 12px;
     private property <bool> unread;
 
-    height: Teia.table ? min(root.all + root.around, max(root.around + root.each, root.room * 0.45)) : 0px;
-    visible: Teia.table;
+    height: Cipo.table ? min(root.all + root.around, max(root.around + root.each, root.room * 0.45)) : 0px;
+    visible: Cipo.table;
     clip: true;
     background: Theme.side;
     accessible-role: region;
@@ -519,7 +519,7 @@ export component EdgeTable inherits Rectangle {
         }
     }
 
-    property <int> turn: Teia.edges-turn;
+    property <int> turn: Cipo.edges-turn;
     changed turn => {
         root.unread = true;
         reading.restart();
@@ -534,12 +534,12 @@ export component EdgeTable inherits Rectangle {
     }
 
     function move(at: int, control: string) {
-        if (at >= 0 && at < Teia.edges.length) {
-            Teia.keyboard-key = Teia.edges[at].key + "\n" + control;
-            Teia.give-keyboard(Keyboard.edge);
-        } else if (at >= Teia.edges.length && !Teia.read-only) {
-            Teia.keyboard-key = control == "kind" ? "kind" : "node";
-            Teia.give-keyboard(Keyboard.link);
+        if (at >= 0 && at < Cipo.edges.length) {
+            Cipo.keyboard-key = Cipo.edges[at].key + "\n" + control;
+            Cipo.give-keyboard(Keyboard.edge);
+        } else if (at >= Cipo.edges.length && !Cipo.read-only) {
+            Cipo.keyboard-key = control == "kind" ? "kind" : "node";
+            Cipo.give-keyboard(Keyboard.link);
         }
     }
 
@@ -568,7 +568,7 @@ export component EdgeTable inherits Rectangle {
         VerticalLayout {
             alignment: start;
 
-            for item[at] in Teia.edges: EdgeRowView {
+            for item[at] in Cipo.edges: EdgeRowView {
                 item: item;
                 unread: root.unread;
                 move(by, control) => {
@@ -585,13 +585,13 @@ export component EdgeTable inherits Rectangle {
     }
 
     new := NewEdge {
-        visible: !Teia.read-only;
+        visible: !Cipo.read-only;
         x: 14px;
         y: root.height - self.height - 6px;
         width: root.width - 28px;
         narrow: root.narrow;
         restyle(x, y) => {
-            root.restyle(Teia.link-look, true, x, y);
+            root.restyle(Cipo.link-look, true, x, y);
         }
     }
 }

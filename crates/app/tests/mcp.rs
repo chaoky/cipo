@@ -1,8 +1,9 @@
-//! Claude's tools as Claude Code uses them: a `teia mcp` process, over standard input and output.
+//! Claude's tools as Claude Code uses them: a `cipo mcp` process, over standard input and output.
 
 mod fake_claude;
 
-use fake_claude::{run_hook, running, teia, write_node};
+use cipo_core::store::{self, Started};
+use fake_claude::{cipo, run_hook, running, write_node};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -10,11 +11,10 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-use teia_core::store::{self, Started};
 
 /// Runs one for the node "root".
 fn hook(folder: &Path, name: &str, socket: Option<&str>, input: &str) {
-    let mut hook = teia(name);
+    let mut hook = cipo(name);
     hook.env(claude::PROJECT, folder).env(claude::NODE, "root");
     if let Some(socket) = socket {
         hook.env(claude::INBOX, socket);
@@ -81,20 +81,20 @@ fn a_prompt_says_which_conversation_is_in_use() {
     for nonsense in ["", "{}", "?"] {
         hook(folder, "turn", None, nonsense);
     }
-    fs::write(folder.join(".teia/.local/running.toml"), "?").unwrap();
+    fs::write(folder.join(".cipo/.local/running.toml"), "?").unwrap();
     hook(folder, "turn", None, &prompt("talk"));
 }
 
 #[test]
 fn an_agent_can_look_around_and_leave_a_note() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
     std::fs::write(
-        folder.path().join(".teia/nodes/root.md"),
+        folder.path().join(".cipo/nodes/root.md"),
         "+++\nkind = \"agent\"\ntitle = \"Shop\"\n+++\nSell bikes\n",
     )
     .unwrap();
-    let mut server = Command::new(env!("CARGO_BIN_EXE_teia"))
+    let mut server = Command::new(env!("CARGO_BIN_EXE_cipo"))
         .arg("mcp")
         .env(claude::PROJECT, folder.path())
         .env(claude::NODE, "root")
@@ -123,7 +123,7 @@ fn an_agent_can_look_around_and_leave_a_note() {
             "clientInfo": {"name": "test", "version": "0"},
         }}),
     );
-    assert_eq!(answer(1)["serverInfo"]["name"], "teia");
+    assert_eq!(answer(1)["serverInfo"]["name"], "cipo");
     send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
 
     send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
@@ -167,13 +167,13 @@ fn an_agent_can_look_around_and_leave_a_note() {
         json!({"kind": "note", "title": "Prices", "text": "From 5"}),
     );
     assert_ne!(made["isError"], true, "{made}");
-    let project = teia_core::Project::load(folder.path()).unwrap();
+    let project = cipo_core::Project::load(folder.path()).unwrap();
     let edge = &project.get("root").unwrap().edges[0];
     assert_eq!(project.get(&edge.to).unwrap().title, "Prices");
     assert_eq!(edge.kind, "branches");
     let deleted = call(6, "delete_node", json!({"id": edge.to}));
     assert_ne!(deleted["isError"], true, "{deleted}");
-    let load = || teia_core::Project::load(folder.path()).unwrap();
+    let load = || cipo_core::Project::load(folder.path()).unwrap();
     assert!(load().get("root").unwrap().edges.is_empty());
     let undone = call(7, "undo", json!({}));
     assert_ne!(undone["isError"], true, "{undone}");
@@ -181,7 +181,7 @@ fn an_agent_can_look_around_and_leave_a_note() {
         load().get("root").unwrap().edges,
         std::slice::from_ref(edge)
     );
-    let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
+    let log = std::fs::read_to_string(folder.path().join(".cipo/.local/log.jsonl")).unwrap();
     let log: Vec<Value> = log
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -204,11 +204,11 @@ fn an_agent_can_look_around_and_leave_a_note() {
 #[test]
 fn two_servers_at_once_lose_nothing() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
     let nodes = ["root", "pay"];
     for id in nodes {
         let text = format!("+++\nkind = \"agent\"\ntitle = \"{id}\"\n+++\n");
-        std::fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+        std::fs::write(folder.path().join(format!(".cipo/nodes/{id}.md")), text).unwrap();
     }
     std::thread::scope(|s| {
         for id in nodes {
@@ -216,16 +216,16 @@ fn two_servers_at_once_lose_nothing() {
             s.spawn(move || add_and_delete(folder, id));
         }
     });
-    let project = teia_core::Project::load(folder.path()).unwrap();
+    let project = cipo_core::Project::load(folder.path()).unwrap();
     assert_eq!(project.nodes.len(), 2 + 2 * 5);
     assert_eq!(project.get("root").unwrap().edges.len(), 10);
-    let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
+    let log = std::fs::read_to_string(folder.path().join(".cipo/.local/log.jsonl")).unwrap();
     assert_eq!(log.lines().count(), 2 * (10 + 5));
 }
 
 /// Ten new notes under the same node, and every other one is deleted.
 fn add_and_delete(folder: &std::path::Path, node: &str) {
-    let mut server = Command::new(env!("CARGO_BIN_EXE_teia"))
+    let mut server = Command::new(env!("CARGO_BIN_EXE_cipo"))
         .arg("mcp")
         .env(claude::PROJECT, folder)
         .env(claude::NODE, node)

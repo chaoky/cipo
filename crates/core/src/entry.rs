@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn only_the_files_of_nodes_and_the_settings_have_a_place() {
         for path in [
-            "teia.toml",
+            "cipo.toml",
             "nodes/7f3a.md",
             "archive/7f3a.md",
             ".local/trash/7f3a.md",
@@ -360,11 +360,11 @@ mod tests {
             "nodes/a\0.md",
             ".local/running.toml",
             ".local/trash/../running.md",
-            ".local/teia.toml",
-            "nodes/teia.toml",
+            ".local/cipo.toml",
+            "nodes/cipo.toml",
             "archive/../a.md",
             "archive/.md",
-            "./teia.toml",
+            "./cipo.toml",
         ] {
             assert!(path.parse::<Place>().is_err(), "{path}");
         }

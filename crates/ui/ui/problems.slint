@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Cipo } from "types.slint";
 
 // Every problem in full, under the bar. The text can be scrolled and copied. A click anywhere else
 // dismisses it.
@@ -40,7 +40,7 @@ export component Problems inherits TouchArea {
             text := TextInput {
                 width: scroll.visible-width;
                 height: 100%;
-                text: Teia.problems;
+                text: Cipo.problems;
                 read-only: true;
                 single-line: false;
                 wrap: word-wrap;

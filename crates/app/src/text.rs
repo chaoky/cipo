@@ -110,7 +110,7 @@ fn styled(kind: BlockKind, markdown: &str) -> TextBlock {
     };
     TextBlock {
         kind,
-        plain: teia_core::plain(&markdown).into(),
+        plain: cipo_core::plain(&markdown).into(),
         // Markdown that Slint doesn't know, such as an image, is shown as written.
         text: StyledText::from_markdown(&markdown)
             .unwrap_or_else(|_| StyledText::from_plain_text(&markdown)),

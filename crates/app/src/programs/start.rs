@@ -7,17 +7,17 @@ use super::{
 };
 use crate::{Config, config::PLUGIN};
 use anyhow::{Context, Result, bail, ensure};
+use cipo_core::{
+    Kind, Loaded, Local, Node, Project, Refusal, Running, Talk,
+    locks::{Held, try_hold},
+    store::{self, Started},
+    talk, write_local,
+};
 use claude::{Agent, Conversation};
 use rex::{Activity, Block, Client, Program, Session, Size, Spawn, Theme};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
-};
-use teia_core::{
-    Kind, Loaded, Local, Node, Project, Refusal, Running, Talk,
-    locks::{Held, try_hold},
-    store::{self, Started},
-    talk, write_local,
 };
 
 /// How long somebody else may take to start or close the same node.
@@ -136,7 +136,7 @@ pub async fn hold_program(config: &Config, id: &str) -> Result<Held> {
 fn who_is_busy(project: Option<&Project>, id: &str) -> String {
     let node = project.and_then(|project| project.get(id));
     let title = node.map_or(id, |node| &node.title);
-    format!("another teia is starting or closing \"{title}\"")
+    format!("another Cipó is starting or closing \"{title}\"")
 }
 
 /// The node as it is now, and makes sure that its terminal isn't about to be closed.
@@ -238,14 +238,14 @@ fn spawn(
 type Env = Vec<(String, String)>;
 
 fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(Program, Env)> {
-    for (name, text) in claude::plugin(&config.teia) {
+    for (name, text) in claude::plugin(&config.cipo) {
         write_local(&config.project, &format!("{PLUGIN}/{name}"), &text)?;
     }
     let agent = Agent {
         node: &node.id,
         title: &node.title,
         project: &config.project,
-        teia: &config.teia,
+        cipo: &config.cipo,
         socket: &config.socket,
         plugin: &config.plugin(),
         conversation,
@@ -272,7 +272,7 @@ mod tests {
     fn a_busy_node_is_named() {
         let shop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
         let shop = Project::load(&shop).unwrap();
-        let busy = "another teia is starting or closing";
+        let busy = "another Cipó is starting or closing";
         assert_eq!(
             who_is_busy(Some(&shop), "pay"),
             format!("{busy} \"Checkout\"")

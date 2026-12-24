@@ -3,11 +3,11 @@
 mod shop;
 
 use app::{Message, ui::Keyboard};
+use cipo_core::{Actor, Command, Local, Programs, Verb, store};
 use i_slint_backend_testing::mock_elapsed_time;
 use shop::*;
 use slint::{Model, SharedString, platform::Key, platform::WindowEvent};
 use std::{fs, path::PathBuf, time::Duration};
-use teia_core::{Actor, Command, Local, Programs, Verb, store};
 
 /// Until a menu that has just opened takes a choice, and the map stands still.
 const GLIDE: Duration = Duration::from_millis(300);
@@ -24,7 +24,7 @@ impl Shop {
         mock_elapsed_time(GLIDE);
     }
 
-    /// As `teia mcp` does it, in a process of its own.
+    /// As `cipo mcp` does it, in a process of its own.
     fn claude_does(&self, command: Command) {
         let (claude, nothing) = (Actor::Agent("x".into()), Programs::new());
         let done = store::change(self.folder.path(), command, &claude, &nothing);
@@ -33,7 +33,7 @@ impl Shop {
     }
 
     fn archived_file(&self, id: &str) -> PathBuf {
-        self.folder.path().join(format!(".teia/archive/{id}.md"))
+        self.folder.path().join(format!(".cipo/archive/{id}.md"))
     }
 
     fn is_archived(&self, id: &str) -> bool {
@@ -42,29 +42,29 @@ impl Shop {
 
     /// The rows of the tree, without the dim ones.
     fn tree(&self) -> Vec<String> {
-        let teia = self.teia();
-        let (rows, loose) = (teia.get_rows(), teia.get_loose());
+        let cipo = self.cipo();
+        let (rows, loose) = (cipo.get_rows(), cipo.get_loose());
         let rows = rows.iter().chain(loose.iter()).filter(|row| !row.dim);
         rows.map(|row| row.node.title.into()).collect()
     }
 
     fn cards(&self) -> Vec<String> {
-        let cards = self.teia().get_cards();
+        let cards = self.cipo().get_cards();
         let mut titles: Vec<_> = cards.iter().map(|card| card.node.title.into()).collect();
         titles.sort();
         titles
     }
 
     fn selected(&self) -> String {
-        self.teia().get_selected().title.into()
+        self.cipo().get_selected().title.into()
     }
 
     fn toast(&self) -> String {
-        self.teia().get_toast().text.into()
+        self.cipo().get_toast().text.into()
     }
 
     fn others(&self) -> Vec<String> {
-        let rows = self.teia().get_edges();
+        let rows = self.cipo().get_edges();
         rows.iter().map(|row| row.other.title.into()).collect()
     }
 
@@ -89,9 +89,9 @@ impl Shop {
 
     /// Goes on with Tab until this has the keyboard, and presses it.
     fn press(&self, part: Keyboard, key: &str) {
-        let teia = self.teia();
+        let cipo = self.cipo();
         for _ in 0..60 {
-            if teia.get_keyboard() == part && (key.is_empty() || teia.get_keyboard_key() == key) {
+            if cipo.get_keyboard() == part && (key.is_empty() || cipo.get_keyboard_key() == key) {
                 self.keys(&[Key::Return]);
                 return mock_elapsed_time(PAUSE);
             }
@@ -103,7 +103,7 @@ impl Shop {
     /// With the menu of the selected node, and only the keyboard.
     fn choose(&self, label: &str) {
         self.press(Keyboard::Actions, "");
-        let labels = self.teia().get_actions();
+        let labels = self.cipo().get_actions();
         let at = labels.iter().position(|action| action.label == label);
         for _ in 0..at.expect(label) {
             self.keys(&[Key::DownArrow]);
@@ -113,9 +113,9 @@ impl Shop {
     }
 
     fn assert_keys_arrive(&self) {
-        let before = self.teia().get_table();
+        let before = self.cipo().get_table();
         self.ctrl("E");
-        assert_ne!(self.teia().get_table(), before, "nobody has the keyboard");
+        assert_ne!(self.cipo().get_table(), before, "nobody has the keyboard");
         self.ctrl("E");
     }
 }
@@ -133,7 +133,7 @@ fn restore(id: &str) -> Command {
 #[test]
 fn a_node_goes_to_the_archive_and_back_with_the_keyboard_alone() {
     let shop = open();
-    assert!(!shop.folder.path().join(".teia/archive").exists());
+    assert!(!shop.folder.path().join(".cipo/archive").exists());
     shop.select("a");
     shop.choose("Archive with 1 inside");
     assert!(shop.is_archived("a") && shop.is_archived("b"));
@@ -146,12 +146,12 @@ fn a_node_goes_to_the_archive_and_back_with_the_keyboard_alone() {
     assert_eq!(shop.cards(), ["Empty", "Tasks"], "the map shows live nodes");
     assert!(shop.find("Hide archive").is_some());
     shop.press(Keyboard::Row, "");
-    assert!(shop.teia().get_focus() && shop.teia().get_read_only());
+    assert!(shop.cipo().get_focus() && shop.cipo().get_read_only());
     assert_eq!(shop.selected(), "Alpha");
 
     shop.choose("Restore with 1 inside");
     assert!(shop.has("a") && shop.has("b"));
-    assert!(!shop.teia().get_archive() && !shop.teia().get_focus());
+    assert!(!shop.cipo().get_archive() && !shop.cipo().get_focus());
     assert_eq!(shop.selected(), "Alpha");
     assert_eq!(shop.toast(), "", "nothing was lost");
     shop.assert_keys_arrive();
@@ -180,7 +180,7 @@ fn archiving_is_undone_with_the_toast_and_with_ctrl_z() {
         shop.toast()
     );
     shop.undo_keys();
-    assert!(shop.has("b") && !shop.teia().get_archive());
+    assert!(shop.has("b") && !shop.cipo().get_archive());
 }
 
 #[test]
@@ -189,14 +189,14 @@ fn an_archived_node_can_only_be_read_restored_or_deleted() {
     shop.act(Verb::Archive, "t");
     let before = fs::read(shop.archived_file("t")).unwrap();
     shop.select("t");
-    let teia = shop.teia();
-    assert!(teia.get_archive() && teia.get_focus() && teia.get_read_only());
+    let cipo = shop.cipo();
+    assert!(cipo.get_archive() && cipo.get_focus() && cipo.get_read_only());
     assert!(shop.find("New node").is_none());
-    let labels: Vec<_> = teia.get_actions().iter().map(|it| it.label).collect();
+    let labels: Vec<_> = cipo.get_actions().iter().map(|it| it.label).collect();
     assert_eq!(labels, ["Restore", "Delete"]);
 
     shop.app.send(Message::EditText(None));
-    assert!(!teia.get_writing());
+    assert!(!cipo.get_writing());
     shop.keys(&[Key::F2]);
     shop.write("typed\n");
     shop.double_click_on("One");
@@ -214,20 +214,20 @@ fn an_archived_node_can_only_be_read_restored_or_deleted() {
         shop.project().archived("t").unwrap().body,
         "- [ ] One\n- [x] Two"
     );
-    assert!(teia.get_archive());
+    assert!(cipo.get_archive());
     assert_eq!(shop.selected(), "Tasks");
 
     shop.switch_view();
-    assert!(!teia.get_focus());
+    assert!(!cipo.get_focus());
     shop.assert_keys_arrive();
     shop.switch_view();
-    assert!(teia.get_focus() && teia.get_read_only());
+    assert!(cipo.get_focus() && cipo.get_read_only());
 
     // It has no edges, so nothing in the table takes the keyboard.
     shop.ctrl("E");
-    assert!(teia.get_table());
+    assert!(cipo.get_table());
     shop.ctrl("E");
-    assert!(!teia.get_table());
+    assert!(!cipo.get_table());
 }
 
 #[test]
@@ -240,9 +240,9 @@ fn the_search_looks_in_both() {
     assert_eq!(shop.tree(), ["Alpha"]);
     assert!(shop.find("In the archive (1)").is_some());
     shop.press(Keyboard::Sidebar, "in-archive");
-    assert!(shop.teia().get_archive());
+    assert!(shop.cipo().get_archive());
     assert!(shop.find("In the archive (1)").is_none());
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Search);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Search);
     shop.keys(&[Key::Return]);
     assert_eq!(shop.selected(), "Beta");
     assert_eq!(shop.tree(), ["Beta"], "Alpha is there for its edge only");
@@ -255,7 +255,7 @@ fn the_search_looks_in_both() {
     shop.ctrl("k");
     shop.write("nowhere");
     assert!(shop.find("No matches").is_some());
-    assert_eq!(shop.teia().get_in_archive(), 0);
+    assert_eq!(shop.cipo().get_in_archive(), 0);
 }
 
 #[test]
@@ -276,13 +276,13 @@ fn edges_between_live_and_archived_nodes_show_in_the_archive() {
     assert!(shop.find("Remove edge from Alpha").is_none());
     // The live one is there for its edge only.
     assert_eq!(shop.tree(), ["Beta"]);
-    assert_eq!(shop.teia().get_rows().row_count(), 2);
+    assert_eq!(shop.cipo().get_rows().row_count(), 2);
     shop.ctrl("E");
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Edge);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Edge);
     shop.keys(&[Key::Return]);
     mock_elapsed_time(GLIDE);
     assert_eq!(shop.selected(), "Alpha");
-    assert!(!shop.teia().get_read_only());
+    assert!(!shop.cipo().get_read_only());
 }
 
 #[test]
@@ -293,14 +293,14 @@ fn what_others_archive_and_restore_shows() {
     assert_eq!(shop.selected(), "", "it left the map");
     // Without a selection there's no table, so another shortcut tells.
     shop.ctrl("k");
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Search);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Search);
 
     shop.click_on("Show archive");
     shop.select("b");
-    assert!(shop.teia().get_focus());
+    assert!(shop.cipo().get_focus());
     shop.claude_does(restore("b"));
     assert!(shop.has("b"));
-    assert!(!shop.teia().get_focus(), "opening it would start it");
+    assert!(!shop.cipo().get_focus(), "opening it would start it");
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn an_empty_archive_says_so_and_git_can_fill_it() {
     shop.click_on("Show archive");
     assert!(shop.find("Nothing archived").is_some());
     let text = "+++\nkind = \"note\"\ntitle = \"Pulled\"\n+++\n";
-    fs::create_dir(shop.folder.path().join(".teia/archive")).unwrap();
+    fs::create_dir(shop.folder.path().join(".cipo/archive")).unwrap();
     fs::write(shop.archived_file("p"), text).unwrap();
     shop.reload();
     assert_eq!(shop.tree(), ["Pulled"]);
@@ -349,6 +349,6 @@ fn nothing_is_archived_while_a_program_cannot_be_asked() {
     shop.reload();
     shop.act(Verb::Archive, "a");
     assert!(shop.has("a") && shop.has("b"));
-    let problem = shop.teia().get_problem();
+    let problem = shop.cipo().get_problem();
     assert!(problem.starts_with("Rex isn't"), "{problem}");
 }

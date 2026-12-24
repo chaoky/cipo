@@ -78,7 +78,7 @@ fn answer(request: &Value) -> Value {
                 &json!({ "id": "a", "version": version, "text": RECAP }),
             )
         }
-        None if last.to_string().contains("clicked Recap in teia") => {
+        None if last.to_string().contains("clicked Recap in Cipó") => {
             use_tool("read_node", &json!({ "id": "a" }))
         }
         _ => json!({ "type": "text", "text": "Done." }),
@@ -96,7 +96,7 @@ fn use_tool(name: &str, input: &Value) -> Value {
     json!({
         "type": "tool_use",
         "id": format!("toolu_{name}"),
-        "name": format!("mcp__teia__{name}"),
+        "name": format!("mcp__cipo__{name}"),
         "input": input,
     })
 }

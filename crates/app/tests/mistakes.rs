@@ -3,6 +3,7 @@
 mod shop;
 
 use app::{App, Config, Message, TableMessage};
+use cipo_core::{Actor, Command, Verb, store};
 use i_slint_backend_testing::mock_elapsed_time;
 use shop::*;
 use slint::Model;
@@ -11,18 +12,17 @@ use std::{
     os::unix::fs::PermissionsExt,
     time::Duration,
 };
-use teia_core::{Actor, Command, Verb, store};
 
 /// Until a mistake is told.
 const TOLD: Duration = Duration::from_millis(1010);
 
 impl Shop {
     fn problem(&self) -> String {
-        self.teia().get_problem().into()
+        self.cipo().get_problem().into()
     }
 
     fn titles(&self) -> Vec<String> {
-        let (rows, loose) = (self.teia().get_rows(), self.teia().get_loose());
+        let (rows, loose) = (self.cipo().get_rows(), self.cipo().get_loose());
         let rows = rows.iter().chain(loose.iter());
         rows.map(|row| row.node.title.into()).collect()
     }
@@ -38,7 +38,7 @@ impl Shop {
     }
 
     fn table(&self) -> Vec<(String, bool)> {
-        let rows = self.teia().get_edges();
+        let rows = self.cipo().get_edges();
         let row = |row: app::ui::EdgeRow| (row.other.title.into(), row.missing);
         rows.iter().map(row).collect()
     }
@@ -58,8 +58,8 @@ fn a_half_saved_file_is_not_noticed() {
                 (shop.problem(), shop.titles()),
                 (String::new(), titles.clone())
             );
-            assert!(shop.teia().get_focus());
-            assert_eq!(shop.teia().get_selected().title, "Beta");
+            assert!(shop.cipo().get_focus());
+            assert_eq!(shop.cipo().get_selected().title, "Beta");
             mock_elapsed_time(Duration::from_millis(200));
         }
     }
@@ -80,8 +80,8 @@ fn a_node_with_a_broken_file_stays_and_says_why_nothing_can_be_done() {
     mock_elapsed_time(TOLD);
     let reason = "b.md, line 3: git left a conflict here";
     assert_eq!((shop.problem(), shop.titles()), (reason.into(), titles));
-    assert!(shop.teia().get_focus());
-    for action in shop.teia().get_actions().iter() {
+    assert!(shop.cipo().get_focus());
+    for action in shop.cipo().get_actions().iter() {
         assert_eq!(action.refused, reason, "{}", action.label);
     }
 
@@ -124,7 +124,7 @@ fn a_new_edge_is_found_beside_a_broken_file() {
     shop.app
         .send(Message::Table(TableMessage::NodeTyped("Tasks".into())));
     shop.app.send(Message::Table(TableMessage::Choose(None)));
-    let rows = shop.teia().get_rows();
+    let rows = shop.cipo().get_rows();
     let born: Vec<_> = rows.iter().filter(|row| row.born).collect();
     assert_eq!(born.len(), 1);
     assert_eq!(born[0].node.title, "Tasks");
@@ -142,7 +142,7 @@ fn a_text_waits_until_its_file_is_fixed() {
         shop.reload();
         mock_elapsed_time(AGAIN);
         assert!(shop.problem().contains("\"Beta\" isn't saved: b.md: "));
-        assert!(shop.teia().get_writing());
+        assert!(shop.cipo().get_writing());
         fs::set_permissions(shop.file("b"), Permissions::from_mode(0o644)).unwrap();
         assert_eq!(shop.read("b"), bytes);
     }
@@ -173,10 +173,10 @@ fn an_edge_to_a_missing_node_can_be_removed_and_comes_back() {
     // There's nothing to go to.
     mock_elapsed_time(PAUSE);
     shop.click_on("Missing: 7f3a");
-    assert_eq!(shop.teia().get_selected().title, "Alpha");
+    assert_eq!(shop.cipo().get_selected().title, "Alpha");
     shop.click_on("Remove edge to Missing: 7f3a");
     assert_eq!((shop.table(), shop.problem()), (vec![], String::new()));
-    assert_eq!(shop.teia().get_toast().text, "Removed \"Alpha\" → \"7f3a\"");
+    assert_eq!(shop.cipo().get_toast().text, "Removed \"Alpha\" → \"7f3a\"");
     shop.app.send(Message::Undo);
     assert_eq!(shop.table(), [missing]);
     assert_eq!(shop.project().get("a").unwrap().edges, before);
@@ -188,7 +188,7 @@ fn an_edge_to_a_missing_node_can_be_removed_and_comes_back() {
     assert_eq!(shop.problem(), "");
 }
 
-/// Another teia knows nothing of what this window last saw.
+/// Another Cipó knows nothing of what this window last saw.
 #[test]
 fn a_second_window_opens_without_the_broken_node() {
     let shop = open();
@@ -205,7 +205,7 @@ fn a_second_window_opens_without_the_broken_node() {
     assert_eq!(second.problem(), "b.md: the file isn't text in UTF-8");
     assert_eq!(second.titles(), ["Alpha", "Empty", "Tasks"]);
     second.app.send(Message::Select("b".into()));
-    assert!(!second.teia().get_focus());
+    assert!(!second.cipo().get_focus());
 
     let (node, seen) = ("b".into(), None);
     let command = Command::Delete { node, seen };

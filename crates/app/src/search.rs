@@ -5,8 +5,8 @@ use crate::{
     model::Model,
     update::{Effect, select, show_selected},
 };
+use cipo_core::{Collapsed, Graph, Node, Project, Query, SearchText};
 use std::{collections::HashSet, mem};
-use teia_core::{Collapsed, Graph, Node, Project, Query, SearchText};
 
 /// Something is typed in the search field.
 #[derive(Default)]
@@ -279,7 +279,7 @@ mod tests {
         },
         view::view,
     };
-    use teia_core::Kind;
+    use cipo_core::Kind;
 
     fn search(model: &mut Model, text: &str) -> Vec<String> {
         shown(update(model, Message::Search(text.into())))

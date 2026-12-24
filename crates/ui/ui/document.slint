@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Keyboard, Teia, TextBlock } from "types.slint";
+import { BlockKind, Keyboard, Cipo, TextBlock } from "types.slint";
 import { Icon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
@@ -56,7 +56,7 @@ component Checkbox inherits VerticalLayout {
     padding-top: 3px;
     alignment: start;
 
-    if !Teia.editable: Box {
+    if !Cipo.editable: Box {
         width: 18px;
         height: 18px;
         done: root.done;
@@ -65,7 +65,7 @@ component Checkbox inherits VerticalLayout {
         accessible-label: root.block.plain;
     }
 
-    if Teia.editable: Press {
+    if Cipo.editable: Press {
         width: 18px;
         height: 18px;
         border-radius: 4px;
@@ -78,7 +78,7 @@ component Checkbox inherits VerticalLayout {
         accessible-checkable: true;
         accessible-checked: root.done;
         clicked => {
-            Teia.tick(root.block.line);
+            Cipo.tick(root.block.line);
         }
 
         Box {
@@ -99,8 +99,8 @@ component Twice inherits TouchArea {
         if (reason != FocusReason.pointer-click) {
             return;
         }
-        Teia.took-keyboard();
-        Teia.keyboard = Keyboard.content;
+        Cipo.took-keyboard();
+        Cipo.keyboard = Keyboard.content;
         root.recent = !root.recent;
         if (!root.recent) {
             root.twice(root.mouse-y / root.height);
@@ -113,8 +113,8 @@ component Twice inherits TouchArea {
         triggered => {
             root.recent = false;
             // To the whole text, because this block can go away.
-            if (Teia.keyboard == Keyboard.content) {
-                Teia.give-keyboard(Keyboard.content);
+            if (Cipo.keyboard == Keyboard.content) {
+                Cipo.give-keyboard(Keyboard.content);
             }
         }
     }
@@ -123,7 +123,7 @@ component Twice inherits TouchArea {
         @children
     }
 
-    for scope in Teia.editable ? 2 : 0: FocusScope {
+    for scope in Cipo.editable ? 2 : 0: FocusScope {
         focus-on-tab-navigation: false;
         focus-gained(reason) => {
             root.hear(reason);
@@ -137,7 +137,7 @@ component Block inherits VerticalLayout {
     padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
 
     function edit(share: float) {
-        Teia.edit-text-at(root.block.line, root.block.lines, share);
+        Cipo.edit-text-at(root.block.line, root.block.lines, share);
     }
 
     if root.block.kind == BlockKind.code: Twice {
@@ -171,7 +171,7 @@ component Block inherits VerticalLayout {
                 default-color: Theme.terminal-text;
                 link-color: Theme.accent;
                 link-clicked(link) => {
-                    Teia.go-to(link);
+                    Cipo.go-to(link);
                 }
             }
         }
@@ -188,8 +188,8 @@ component Page inherits ScrollView {
             root.beside();
         }
         double-clicked => {
-            if (Teia.editable) {
-                Teia.edit-text();
+            if (Cipo.editable) {
+                Cipo.edit-text();
             }
         }
 
@@ -204,8 +204,8 @@ component Page inherits ScrollView {
                 spacing: 7px;
                 alignment: start;
 
-                if Teia.about-text != "": Text {
-                    text: Teia.about-text;
+                if Cipo.about-text != "": Text {
+                    text: Cipo.about-text;
                     accessible-role: text;
                     accessible-label: self.text;
                     wrap: word-wrap;
@@ -213,7 +213,7 @@ component Page inherits ScrollView {
                     color: Theme.resting;
                 }
 
-                for block in Teia.text: Block {
+                for block in Cipo.text: Block {
                     block: block;
                 }
             }
@@ -227,21 +227,21 @@ component Page inherits ScrollView {
 component Editor inherits ScrollView {
     horizontal-scrollbar-policy: always-off;
 
-    property <string> node: Teia.writing-node;
+    property <string> node: Cipo.writing-node;
     changed node => {
         root.place-cursor();
     }
-    property <int> turn: Teia.keyboard-turn;
+    property <int> turn: Cipo.keyboard-turn;
     changed turn => {
-        if (Teia.keyboard == Keyboard.content) {
+        if (Cipo.keyboard == Keyboard.content) {
             input.focus();
         }
     }
 
     function place-cursor() {
-        input.set-selection-offsets(Teia.caret, Teia.caret);
-        if (!Teia.other-comes-first()) {
-            Teia.keyboard = Keyboard.content;
+        input.set-selection-offsets(Cipo.caret, Cipo.caret);
+        if (!Cipo.other-comes-first()) {
+            Cipo.keyboard = Keyboard.content;
             input.focus();
         }
     }
@@ -254,7 +254,7 @@ component Editor inherits ScrollView {
         x: min(root.visible-width, 660px);
         width: parent.width - self.x;
         clicked => {
-            Teia.text-done();
+            Cipo.text-done();
         }
     }
 
@@ -268,7 +268,7 @@ component Editor inherits ScrollView {
         if !input.visible-ink: StyledText {
             width: 100%;
             height: 100%;
-            text: Teia.draft-colors;
+            text: Cipo.draft-colors;
             default-font-family: Theme.mono;
             default-font-size: 15px;
             default-color: Theme.terminal-text;
@@ -277,7 +277,7 @@ component Editor inherits ScrollView {
         input := TextInput {
             // Letters that are being composed, as with an input method, are only in the field.
             property <bool> composing: self.preedit-text != "";
-            property <bool> visible-ink: self.composing || !Teia.draft-colored;
+            property <bool> visible-ink: self.composing || !Cipo.draft-colored;
             property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
             property <length> cursor-x;
             property <length> cursor-y;
@@ -285,7 +285,7 @@ component Editor inherits ScrollView {
             height: 100%;
             single-line: false;
             wrap: word-wrap;
-            text <=> Teia.draft;
+            text <=> Cipo.draft;
             font-family: Theme.mono;
             font-size: 15px;
             // Slint doesn't draw the selection either when the text is fully transparent.
@@ -299,19 +299,19 @@ component Editor inherits ScrollView {
                 root.place-cursor();
             }
             edited => {
-                Teia.text-typed(self.text);
+                Cipo.text-typed(self.text);
             }
             changed has-focus => {
                 if (self.has-focus) {
-                    Teia.keyboard = Keyboard.content;
-                    if (Teia.naming) {
-                        Teia.name-left();
+                    Cipo.keyboard = Keyboard.content;
+                    if (Cipo.naming) {
+                        Cipo.name-left();
                     }
                 }
             }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
-                    Teia.text-done();
+                    Cipo.text-done();
                     return accept;
                 }
                 return reject;
@@ -345,15 +345,15 @@ component Editor inherits ScrollView {
 
 // Notes and recaps. All of it takes the keyboard as one, so that Enter can edit a note.
 export component Document inherits Rectangle {
-    property <bool> writing: Teia.writing;
+    property <bool> writing: Cipo.writing;
     changed writing => {
         root.keep-keyboard();
     }
-    property <string> node: Teia.selected.id;
+    property <string> node: Cipo.selected.id;
     changed node => {
         root.keep-keyboard();
     }
-    property <int> turn: Teia.keyboard-turn;
+    property <int> turn: Cipo.keyboard-turn;
     changed turn => {
         root.keep-keyboard();
     }
@@ -362,37 +362,37 @@ export component Document inherits Rectangle {
     }
 
     function keep-keyboard() {
-        if (!Teia.writing && Teia.keyboard == Keyboard.content) {
+        if (!Cipo.writing && Cipo.keyboard == Keyboard.content) {
             reader.focus();
         }
     }
 
     reader := FocusScope {
         property <bool> by-tab;
-        enabled: !Teia.writing;
+        enabled: !Cipo.writing;
         accessible-role: region;
-        accessible-label: "Text of " + Teia.selected.title;
+        accessible-label: "Text of " + Cipo.selected.title;
         accessible-action-default => {
-            if (Teia.editable) {
-                Teia.edit-text();
+            if (Cipo.editable) {
+                Cipo.edit-text();
             }
         }
         focus-gained(reason) => {
-            Teia.took-keyboard();
-            Teia.keyboard = Keyboard.content;
+            Cipo.took-keyboard();
+            Cipo.keyboard = Keyboard.content;
             self.by-tab = reason == FocusReason.tab-navigation;
         }
         key-pressed(event) => {
-            if (Teia.editable && !Teia.writing && !event.repeat && (event.text == Key.Return || event.text == Key.F2)) {
-                Teia.edit-text();
+            if (Cipo.editable && !Cipo.writing && !event.repeat && (event.text == Key.Return || event.text == Key.F2)) {
+                Cipo.edit-text();
                 return accept;
             }
             return reject;
         }
 
-        if Teia.writing: Editor { }
+        if Cipo.writing: Editor { }
 
-        if !Teia.writing: Page {
+        if !Cipo.writing: Page {
             beside => {
                 reader.focus();
             }

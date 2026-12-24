@@ -1,7 +1,7 @@
 use crate::{
     Edge, Node, Refusal, Settings,
     entry::{ARCHIVE, NODES, Place, Shelf},
-    files::teia_folder,
+    files::cipo_folder,
     mistake::{in_file, unreadable},
     store::lock_for_reading,
 };
@@ -28,7 +28,7 @@ pub struct Project {
     pub nodes: Vec<Node>,
     /// The nodes in the archive, by title. No ID is in both.
     pub archived: Vec<Node>,
-    /// The nodes whose file can't be used. Nobody knows what's in it, so teia never changes it.
+    /// The nodes whose file can't be used. Nobody knows what's in it, so Cipó never changes it.
     pub broken: Vec<Flaw>,
 }
 
@@ -144,7 +144,7 @@ impl Project {
     }
 
     pub fn nodes_folder(folder: &Path) -> PathBuf {
-        teia_folder(folder).join("nodes")
+        cipo_folder(folder).join("nodes")
     }
 
     /// A node that isn't archived.
@@ -317,7 +317,7 @@ impl Project {
 
 /// Those in the archive come last. A project without that folder has archived nothing.
 fn node_files(project: &Path) -> Result<Vec<(Place, PathBuf)>> {
-    let is_project = || format!("{} isn't a teia project", project.display());
+    let is_project = || format!("{} isn't a Cipó project", project.display());
     let nodes = files_in(project, Shelf::Nodes)
         .and_then(|files| files.context("no nodes"))
         .with_context(is_project)?;
@@ -327,7 +327,7 @@ fn node_files(project: &Path) -> Result<Vec<(Place, PathBuf)>> {
 
 /// `None` without the folder.
 fn files_in(project: &Path, shelf: Shelf) -> Result<Option<Vec<(Place, PathBuf)>>> {
-    let folder = teia_folder(project).join(shelf.folder());
+    let folder = cipo_folder(project).join(shelf.folder());
     let entries = match fs::read_dir(&folder) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         entries => entries.with_context(|| folder.display().to_string())?,
@@ -392,7 +392,7 @@ pub mod tests {
     /// Notes, each with the edges it has: "a needs, b needs".
     pub fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
-        fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+        fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
         for (id, edges) in files {
             let edges: String = edges
                 .split(", ")
@@ -400,7 +400,7 @@ pub mod tests {
                 .map(|(to, kind)| format!("{{ to = \"{to}\", kind = \"{kind}\" }}, "))
                 .collect();
             let text = format!("+++\nkind = \"note\"\ntitle = \"{id}\"\nedges = [{edges}]\n+++\n");
-            fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+            fs::write(folder.path().join(format!(".cipo/nodes/{id}.md")), text).unwrap();
         }
         folder
     }

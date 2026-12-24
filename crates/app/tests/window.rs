@@ -2,7 +2,7 @@
 
 use app::{
     App, Config, Message,
-    ui::{AppWindow, Kind, Teia},
+    ui::{AppWindow, Cipo, Kind},
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
@@ -17,9 +17,9 @@ use std::{fs, path::Path, rc::Rc, time::Duration};
 fn open() -> (tempfile::TempDir, Rc<App>) {
     init_no_event_loop();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop/.teia/nodes");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop/.cipo/nodes");
     for file in fs::read_dir(sample).unwrap() {
         let file = file.unwrap();
         fs::copy(file.path(), nodes.join(file.file_name())).unwrap();
@@ -79,83 +79,83 @@ fn in_the_bar(window: &AppWindow) -> Vec<(f32, f32)> {
 }
 
 fn titles(app: &App) -> Vec<String> {
-    let rows = app.window().global::<Teia>().get_rows();
+    let rows = app.window().global::<Cipo>().get_rows();
     rows.iter().map(|r| r.node.title.into()).collect()
 }
 
 fn selected(app: &App) -> String {
-    app.window().global::<Teia>().get_selected().title.into()
+    app.window().global::<Cipo>().get_selected().title.into()
 }
 
 #[test]
 fn the_pill_fills_up_to_the_limit_and_goes_past_it() {
     let (folder, app) = open();
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     let pill = || {
         let mut found = ElementHandle::find_by_accessible_label(app.window(), "Working agents");
         found.next().unwrap().accessible_value().unwrap()
     };
     assert_eq!(pill(), "0/9");
-    let settings = folder.path().join(".teia/teia.toml");
+    let settings = folder.path().join(".cipo/cipo.toml");
     fs::write(&settings, "max_working_agents = 3").unwrap();
     app.reload();
-    teia.set_working(5);
+    cipo.set_working(5);
     assert_eq!(pill(), "5/3");
     fs::write(&settings, "max_working = 3").unwrap();
     app.reload();
     mock_elapsed_time(Duration::from_secs(1));
-    assert!(teia.get_problem().starts_with("teia.toml, line 1: "));
-    assert!(teia.get_problems().ends_with("the last good settings."));
+    assert!(cipo.get_problem().starts_with("cipo.toml, line 1: "));
+    assert!(cipo.get_problems().ends_with("the last good settings."));
     assert_eq!(pill(), "0/3", "the last good limit stays");
 }
 
 #[test]
 fn a_mistake_in_the_settings_does_not_keep_the_window_closed() {
     let (folder, app) = open();
-    let settings = folder.path().join(".teia/teia.toml");
+    let settings = folder.path().join(".cipo/cipo.toml");
     fs::write(&settings, "max_working = 3").unwrap();
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = folder.path().join("no-rex.sock");
     drop(app);
     let app = App::new(config).unwrap();
-    let teia = app.window().global::<Teia>();
-    assert_eq!((titles(&app).len(), teia.get_max_working()), (22, 9));
+    let cipo = app.window().global::<Cipo>();
+    assert_eq!((titles(&app).len(), cipo.get_max_working()), (22, 9));
     assert_eq!(
-        teia.get_problem(),
-        "teia.toml, line 1: there is no field \"max_working\""
+        cipo.get_problem(),
+        "cipo.toml, line 1: there is no field \"max_working\""
     );
-    assert!(!teia.get_problem().contains('\n'));
-    let problems = teia.get_problems();
+    assert!(!cipo.get_problem().contains('\n'));
+    let problems = cipo.get_problems();
     assert!(problems.ends_with("Using the default settings."));
     fs::write(&settings, "max_working_agents = 3").unwrap();
     app.reload();
-    assert_eq!((teia.get_problem(), teia.get_max_working()), ("".into(), 3));
+    assert_eq!((cipo.get_problem(), cipo.get_max_working()), ("".into(), 3));
 }
 
 #[test]
 fn a_problem_can_be_read_in_full_with_the_keyboard() {
     let (folder, app) = open();
-    let (window, teia) = (app.window(), app.window().global::<Teia>());
+    let (window, cipo) = (app.window(), app.window().global::<Cipo>());
     let shown = || {
         mock_elapsed_time(Duration::from_millis(16));
         let mut found = ElementHandle::find_by_accessible_label(window, "Problems");
         found.next().and_then(|text| text.accessible_value())
     };
-    let settings = folder.path().join(".teia/teia.toml");
+    let settings = folder.path().join(".cipo/cipo.toml");
     fs::write(&settings, "max_working = 3").unwrap();
     app.reload();
     mock_elapsed_time(Duration::from_secs(1));
     assert_eq!(shown(), None);
     press(window, "Problem");
-    assert_eq!(shown(), Some(teia.get_problems()));
+    assert_eq!(shown(), Some(cipo.get_problems()));
     keys(window, &[Key::Escape.into()]);
     assert_eq!(shown(), None);
 
     // Without the tree, it's the first thing that Tab reaches.
-    teia.set_sidebar(false);
+    cipo.set_sidebar(false);
     keys(window, &[Key::Tab.into()]);
     keys(window, &[Key::Return.into()]);
-    assert_eq!(shown(), Some(teia.get_problems()));
+    assert_eq!(shown(), Some(cipo.get_problems()));
     fs::remove_file(&settings).unwrap();
     app.reload();
     assert_eq!(shown(), None, "there's nothing left to read");
@@ -164,14 +164,14 @@ fn a_problem_can_be_read_in_full_with_the_keyboard() {
 #[test]
 fn everything_in_the_bar_fits_the_smallest_window() {
     let (folder, app) = open();
-    let (window, teia) = (app.window(), app.window().global::<Teia>());
-    fs::write(folder.path().join(".teia/teia.toml"), "max_working = 3").unwrap();
+    let (window, cipo) = (app.window(), app.window().global::<Cipo>());
+    fs::write(folder.path().join(".cipo/cipo.toml"), "max_working = 3").unwrap();
     app.reload();
     mock_elapsed_time(Duration::from_secs(1));
     app.send(Message::Select("card".into()));
-    teia.set_needing(12);
+    cipo.set_needing(12);
     for (width, sidebar) in [(560., true), (560., false), (800., true), (1280., true)] {
-        teia.set_sidebar(sidebar);
+        cipo.set_sidebar(sidebar);
         window
             .window()
             .set_size(slint::LogicalSize::new(width, 320.));
@@ -211,30 +211,30 @@ fn shows_the_project_in_the_tree_and_on_the_map() {
 #[test]
 fn a_second_click_opens_a_note() {
     let (_folder, app) = open();
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     press(app.window(), "Payment decisions");
     assert_eq!(selected(&app), "Payment decisions");
-    assert!(!teia.get_focus());
+    assert!(!cipo.get_focus());
     press(app.window(), "Payment decisions");
-    assert!(teia.get_focus());
-    assert!(!teia.get_terminal());
-    assert_eq!(teia.get_text().row_count(), 6);
+    assert!(cipo.get_focus());
+    assert!(!cipo.get_terminal());
+    assert_eq!(cipo.get_text().row_count(), 6);
     press(app.window(), "Back to the map");
-    assert!(!teia.get_focus());
+    assert!(!cipo.get_focus());
     assert_eq!(selected(&app), "Payment decisions");
 }
 
 #[test]
 fn a_sleeping_agent_shows_its_recap_and_links_lead_on() {
     let (_folder, app) = open();
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     app.send(Message::Open("mail".into()));
-    assert!(teia.get_focus() && !teia.get_terminal());
-    teia.invoke_go_to("node:paynote".into());
+    assert!(cipo.get_focus() && !cipo.get_terminal());
+    cipo.invoke_go_to("node:paynote".into());
     assert_eq!(selected(&app), "Payment decisions");
     app.send(Message::Open("pay".into()));
     assert!(
-        teia.get_terminal(),
+        cipo.get_terminal(),
         "an agent without a recap has a terminal"
     );
 }
@@ -250,16 +250,16 @@ fn a_selection_inside_something_collapsed_opens_it() {
 #[test]
 fn the_tree_and_the_map_follow_the_chosen_kind() {
     let (_folder, app) = open();
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     press(app.window(), "Edges: Branches");
     mock_elapsed_time(Duration::from_millis(16));
     press(app.window(), "Groups");
-    assert_eq!(teia.get_followed().label, "Groups");
+    assert_eq!(cipo.get_followed().label, "Groups");
     assert_eq!(
         titles(&app)[..3],
         ["Holiday sale", "Stock sync", "Email receipts"]
     );
-    assert_eq!(teia.get_cards().row_count(), 22);
+    assert_eq!(cipo.get_cards().row_count(), 22);
     let found = ElementHandle::find_by_accessible_label(app.window(), "No edges");
     assert_eq!(found.count(), 1);
 }
@@ -271,9 +271,9 @@ fn new_nodes_are_files() {
     mock_elapsed_time(Duration::from_millis(16));
     press(app.window(), "Note");
     assert_eq!(selected(&app), "New note");
-    let teia = app.window().global::<Teia>();
-    teia.invoke_create(Kind::Terminal, "sale".into());
-    let project = teia_core::Project::load(folder.path()).unwrap();
+    let cipo = app.window().global::<Cipo>();
+    cipo.invoke_create(Kind::Terminal, "sale".into());
+    let project = cipo_core::Project::load(folder.path()).unwrap();
     assert_eq!(project.nodes.len(), 24);
     let title = |id: &str| project.get(id).unwrap().title.clone();
     let edge = project.get("sale").unwrap().edges.last().unwrap();
@@ -293,13 +293,13 @@ fn new_nodes_are_files() {
 fn a_refusal_can_be_read_until_the_next_click() {
     let (folder, app) = open();
     let window = app.window();
-    let file = folder.path().join(".teia/nodes/alone.md");
+    let file = folder.path().join(".cipo/nodes/alone.md");
     fs::write(&file, "+++\nkind = \"note\"\ntitle = \"Alone\"\n+++\n").unwrap();
     app.reload();
     // Somebody deletes it, and the user clicks before the window has noticed.
     fs::remove_file(&file).unwrap();
     window
-        .global::<Teia>()
+        .global::<Cipo>()
         .invoke_create(Kind::Note, "alone".into());
     press(window, "Problem");
     mock_elapsed_time(Duration::from_millis(16));
@@ -311,26 +311,26 @@ fn a_refusal_can_be_read_until_the_next_click() {
     let alone = ElementHandle::find_by_accessible_label(window, "Alone");
     assert_eq!(alone.count(), 0, "the window has caught up");
     press(window, "Payment decisions");
-    assert_eq!(window.global::<Teia>().get_problem(), "");
+    assert_eq!(window.global::<Cipo>().get_problem(), "");
 }
 
 #[test]
 fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
     let (folder, app) = open();
-    let file = folder.path().join(".teia/nodes/pay.md");
+    let file = folder.path().join(".cipo/nodes/pay.md");
     let good = fs::read_to_string(&file).unwrap();
     fs::write(&file, good.replace("agent", "agnet")).unwrap();
     app.reload();
     mock_elapsed_time(Duration::from_secs(1));
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     assert_eq!(
-        teia.get_problem(),
+        cipo.get_problem(),
         "pay.md, line 2: \"agnet\" isn't a kind of node"
     );
     assert_eq!(titles(&app).len(), 22);
     fs::write(&file, good.replace("Checkout", "Till")).unwrap();
     app.reload();
-    assert_eq!(teia.get_problem(), "");
+    assert_eq!(cipo.get_problem(), "");
     assert!(titles(&app).contains(&"Till".into()));
 }
 
@@ -338,14 +338,14 @@ fn a_mistake_in_a_file_is_reported_and_changes_nothing() {
 fn shortcuts_work_after_a_terminal_and_with_a_menu_open() {
     let (_folder, app) = open();
     let window = app.window();
-    let teia = window.global::<Teia>();
+    let cipo = window.global::<Cipo>();
     let switch = [Key::Control.into(), Key::Shift.into(), ' '];
     app.send(Message::Open("dev".into()));
     mock_elapsed_time(Duration::from_millis(16));
-    assert!(teia.get_terminal());
+    assert!(cipo.get_terminal());
     for focus in [false, true, false] {
         keys(window, &switch);
-        assert_eq!(teia.get_focus(), focus);
+        assert_eq!(cipo.get_focus(), focus);
     }
 
     let menu = || ElementHandle::find_by_accessible_label(window, "Terminal").count();

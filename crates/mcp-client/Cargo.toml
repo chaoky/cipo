@@ -2,7 +2,7 @@
 name = "mcp-client"
 version.workspace = true
 edition.workspace = true
-description = "The MCP server behind `teia mcp`, which lets agents search, read and change nodes"
+description = "The MCP server behind `cipo mcp`, which lets agents search, read and change nodes"
 
 [dependencies]
 anyhow = { workspace = true }
@@ -10,7 +10,7 @@ rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-teia-core = { workspace = true }
+cipo-core = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]

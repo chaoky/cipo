@@ -22,12 +22,12 @@ use start::{On, Wanted};
 
 use crate::Config;
 use anyhow::{Result, ensure};
+use cipo_core::{Actor, Command, Kind, Local, Running, Terminal, store};
 use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Actor, Command, Kind, Local, Running, Terminal, store};
 
-/// Rex's name for the group of teia's terminals.
-const SESSION: &str = "teia";
+/// Rex's name for the group of Cipó's terminals.
+const SESSION: &str = "cipo";
 const ENDED: &[u8] = b"\r\n\x1b[0;2mEnded. Press Enter to start again.\x1b[0m\x1b[?25l";
 
 /// For as long as one connection to Rex lasts.
@@ -221,7 +221,7 @@ impl<'a> Programs<'a> {
             },
         };
         self.client.resize(&block, view.size).await?;
-        // An agent that `teia mcp` started doesn't have them yet.
+        // An agent that `cipo mcp` started doesn't have them yet.
         self.client.set_theme(&block, self.theme).await?;
         let stream = Stream::open(&self.client, &block).await?;
         view.screen.start(view.number, stream.nonce);
@@ -288,7 +288,7 @@ impl<'a> Programs<'a> {
             Event::Closed(block) => return self.closed(block),
         };
         if node_of(&self.local, block).is_none() {
-            // It may be an agent that `teia mcp` has started. If that isn't noted yet, `look_at_new` finds it.
+            // It may be an agent that `cipo mcp` has started. If that isn't noted yet, `look_at_new` finds it.
             self.reload()?;
         }
         let Some(node) = node_of(&self.local, block) else {
@@ -328,7 +328,7 @@ impl<'a> Programs<'a> {
     }
 
     /// Forgets a terminal that's gone. Its node can have another one by now, from a second window or
-    /// `teia mcp`, so nothing here goes by the node.
+    /// `cipo mcp`, so nothing here goes by the node.
     fn closed(&mut self, block: &str) -> Result<()> {
         self.reload()?;
         let saved = self.local.terminals().filter(|t| t.block == block);

@@ -14,14 +14,14 @@ use crate::{
     },
     update::what_became_of,
 };
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
-use teia_core::{
+use cipo_core::{
     Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Refusal, Undoable, Verb, Way,
     label,
     layout::{self, Row},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
 };
 
 pub struct Shown {
@@ -831,7 +831,7 @@ mod tests {
             update,
         },
     };
-    use teia_core::{Edge, Local, Running};
+    use cipo_core::{Edge, Local, Running};
 
     fn row<'a>(shown: &'a Shown, id: &str) -> &'a NodeInfo {
         let row = shown.rows.iter().find(|row| row.node.id == id);
@@ -894,8 +894,8 @@ mod tests {
     fn the_bar_has_one_line_for_every_problem() {
         assert_eq!(summary(&[]), "");
         assert_eq!(
-            summary(&["teia.toml: line 1\n  | max = 3"]),
-            "teia.toml: line 1"
+            summary(&["cipo.toml: line 1\n  | max = 3"]),
+            "cipo.toml: line 1"
         );
         assert_eq!(
             summary(&["Rex is away", "pay.md"]),

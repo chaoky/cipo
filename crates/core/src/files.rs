@@ -12,20 +12,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Everything teia keeps is in here, so the rest of the project's folder is the user's.
-pub fn teia_folder(project: &Path) -> PathBuf {
-    project.join(".teia")
+/// Everything Cipó keeps is in here, so the rest of the project's folder is the user's.
+pub fn cipo_folder(project: &Path) -> PathBuf {
+    project.join(".cipo")
 }
 
-/// A path inside teia's folder. A link on the way could lead out of the project, and a project from
+/// A path inside Cipó's folder. A link on the way could lead out of the project, and a project from
 /// somebody else can bring one, so it's refused.
 pub fn inside(project: &Path, name: &str) -> Result<PathBuf> {
-    let mut path = teia_folder(project);
+    let mut path = cipo_folder(project);
     for part in name.split('/') {
         path.push(part);
         ensure!(
             !path.is_symlink(),
-            "{} is a link, and teia doesn't change what's behind one",
+            "{} is a link, and Cipó doesn't change what's behind one",
             path.display()
         );
     }
@@ -49,7 +49,7 @@ pub fn lock(project: &Path) -> Result<File> {
 /// Waits for a change that's being made, and holds off the next one. Without a lock file, nothing has
 /// ever changed the project.
 pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
-    let Ok(file) = File::open(teia_folder(project).join(".local/lock")) else {
+    let Ok(file) = File::open(cipo_folder(project).join(".local/lock")) else {
         return Ok(None);
     };
     file.lock_shared()?;

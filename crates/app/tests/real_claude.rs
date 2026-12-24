@@ -1,15 +1,16 @@
 //! The real Claude Code writes a recap, with an API that this test makes up, so it costs nothing. Run it after an
-//! update of Claude Code, because the message that teia sends it isn't documented:
+//! update of Claude Code, because the message that Cipó sends it isn't documented:
 //!
 //! `cargo test -p app --test real_claude -- --ignored`
 //!
 //! It runs in a sandbox without a network and with its own `/tmp`, so the user's own sessions are out of reach.
-//! `TEIA_TEST_CLAUDE` is the program to use, if the `claude` on the `PATH` only works in the user's home.
+//! `CIPO_TEST_CLAUDE` is the program to use, if the `claude` on the `PATH` only works in the user's home.
 
 mod fake_api;
 mod fake_claude;
 
-use app::{App, Config, Message, ui::Teia};
+use app::{App, Config, Message, ui::Cipo};
+use cipo_core::{Project, Verb};
 use fake_api::FakeApi;
 use fake_claude::{terminal, write_node};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
@@ -26,10 +27,9 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use teia_core::{Project, Verb};
 
-const INSIDE: &str = "TEIA_TEST_IS_IN_SANDBOX";
-const CLAUDE: &str = "TEIA_TEST_CLAUDE";
+const INSIDE: &str = "CIPO_TEST_IS_IN_SANDBOX";
+const CLAUDE: &str = "CIPO_TEST_CLAUDE";
 const SETTINGS: &str = "/tmp/claude";
 const SHOP: &str = "/tmp/shop";
 const KEY: &str = "sk-ant-fake";
@@ -114,7 +114,7 @@ fn write_settings() {
             "projects": { SHOP: { "hasTrustDialogAccepted": true } },
         }),
     );
-    let settings = json!({ "permissions": { "allow": ["mcp__teia"] } });
+    let settings = json!({ "permissions": { "allow": ["mcp__cipo"] } });
     write("settings.json", settings);
 }
 
@@ -127,7 +127,7 @@ fn try_it() {
     write_node(Path::new(SHOP), "a", "agent", "");
     let mut config = Config::new(SHOP.into()).unwrap();
     config.socket = server.socket();
-    config.teia = env!("CARGO_BIN_EXE_teia").into();
+    config.cipo = env!("CARGO_BIN_EXE_cipo").into();
     let app = App::new(config).unwrap();
     app.window().show().unwrap();
     let handle = runtime.handle().clone();
@@ -147,7 +147,7 @@ async fn use_the_window(
     server: &Server,
     runtime: &tokio::runtime::Handle,
 ) {
-    let is_idle = |teia: &Teia| teia.get_selected().tip.starts_with("Idle");
+    let is_idle = |cipo: &Cipo| cipo.get_selected().tip.starts_with("Idle");
     let act = |verb| {
         let node = "a".into();
         app.send(Message::Do { verb, node });
@@ -161,7 +161,7 @@ async fn use_the_window(
     assert_eq!(api.requests(), 0, "nobody has asked for anything");
 
     act(Verb::Recap);
-    until(app, "the toast", |teia| !teia.get_toast().text.is_empty()).await;
+    until(app, "the toast", |cipo| !cipo.get_toast().text.is_empty()).await;
     let body = || {
         Project::load(Path::new(SHOP))
             .unwrap()
@@ -172,15 +172,15 @@ async fn use_the_window(
     };
     assert_eq!(body(), fake_api::RECAP);
     let shown = shown(server, runtime).await;
-    assert!(shown.contains("Message from @teia"), "{shown}");
+    assert!(shown.contains("Message from @cipo"), "{shown}");
     until(app, "it's done", is_idle).await;
     // Claude Code can still have a request of its own to make about that turn.
     sleep(2000).await;
 
     let before = api.requests();
     act(Verb::Sleep);
-    until(app, "it sleeps", |teia| {
-        teia.get_focus() && !teia.get_terminal()
+    until(app, "it sleeps", |cipo| {
+        cipo.get_focus() && !cipo.get_terminal()
     })
     .await;
     act(Verb::Resume);
@@ -196,12 +196,12 @@ async fn shown(server: &Server, runtime: &tokio::runtime::Handle) -> String {
     let socket = server.socket();
     let text = runtime.spawn(async move {
         let (client, _events) = Client::connect(&socket).await.unwrap();
-        client.open_session("teia").await.unwrap();
+        client.open_session("cipo").await.unwrap();
         let block = Block {
             session: terminal.session,
             id: terminal.block,
         };
-        text_when(&client, &block, |text| text.contains("@teia")).await
+        text_when(&client, &block, |text| text.contains("@cipo")).await
     });
     text.await.unwrap().unwrap()
 }
@@ -214,16 +214,16 @@ async fn sleep(milliseconds: u64) {
     let _ = wait.await;
 }
 
-async fn until(app: &App, what: &str, is_true: impl Fn(&Teia) -> bool) {
-    let teia = app.window().global::<Teia>();
+async fn until(app: &App, what: &str, is_true: impl Fn(&Cipo) -> bool) {
+    let cipo = app.window().global::<Cipo>();
     for _ in 0..600 {
         // Nothing is drawn here, and that's what would otherwise build newly shown parts.
         let _ = ElementHandle::find_by_accessible_label(app.window(), "").count();
-        if is_true(&teia) {
+        if is_true(&cipo) {
             return;
         }
         sleep(50).await;
     }
-    let (tip, problem) = (teia.get_selected().tip, teia.get_problem());
+    let (tip, problem) = (cipo.get_selected().tip, cipo.get_problem());
     panic!("waited too long until {what}. It says {tip:?} and {problem:?}");
 }

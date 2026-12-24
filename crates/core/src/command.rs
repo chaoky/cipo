@@ -500,7 +500,7 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
     }
 }
 
-/// One that can't be used, or teia would know the node by it.
+/// One that can't be used, or Cipó would know the node by it.
 fn file_in_the_way(now: &Now, verb: Verb, node: &Node) -> Option<Refusal> {
     let flaw = now.project.flaw_at(&shelf_after(verb).place(&node.id))?;
     Some(Refusal::Broken(flaw.reason.clone()))

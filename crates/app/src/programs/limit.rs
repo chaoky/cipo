@@ -5,12 +5,12 @@
 use super::{Doing, SESSION, from_saved};
 use crate::Config;
 use anyhow::Result;
+use cipo_core::{Kind, Local, Project};
 use rex::Client;
 use std::{
     collections::BTreeSet,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use teia_core::{Kind, Local, Project};
 
 /// How long a message may take to show up as work. Until then, its receiver counts as working, so
 /// that many messages sent at once can't all slip through.

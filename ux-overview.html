@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Teia UX overview</title>
-<meta name="claude:search" content="UX design overview for teia, a desktop mind map of Claude Code sessions, notes and terminals. Opens with a clickable mock-up: a tree-tab sidebar beside a zoomable map and a full-size focus view. Nodes are agents, notes or terminals. The tree follows one kind of edge. Below it: node kinds, status, sleeping and archiving, edges, ways to start an agent, Claude’s controls, and notes for whoever builds it. Deep wine and pale pink. Also a product design spec or prototype.">
+<title>Cipó UX overview</title>
+<meta name="claude:search" content="UX design overview for Cipó, a desktop mind map of Claude Code sessions, notes and terminals. Opens with a clickable mock-up: a tree-tab sidebar beside a zoomable map and a full-size focus view. Nodes are agents, notes or terminals. The tree follows one kind of edge. Below it: node kinds, status, sleeping and archiving, edges, ways to start an agent, Claude’s controls, and notes for whoever builds it. Deep wine and pale pink. Also a product design spec or prototype.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fdf1f2,#1b0710);--ink:light-dark(#2c0b1a,#fbe6ea);--field:light-dark(#f7d5da,#35101f);--line:light-dark(#d9a5b1,#6b3349);--map:light-dark(#4a1029,#2b0918);--card:#641b3b;--pink:#ffdfe5;--yel:#ffd84a}
@@ -102,7 +102,7 @@ svg.k{flex:none;width:18px;height:18px;color:var(--c);vertical-align:-3px;margin
 @media(max-width:640px){#why{columns:1}.cols,.two,.steps{grid-template-columns:minmax(0,1fr)}.steps li:first-child{border-radius:14px 14px 0 0}.steps li:last-child{border-radius:0 0 14px 14px}.sig div{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style></head><body>
 <header class="wine">
-<h1><span data-tip="Mock-up with sample data">Teia: a map of your Claude sessions</span></h1>
+<h1><span data-tip="Mock-up with sample data">Cipó: a map of your Claude sessions</span></h1>
 <p>Agents, notes and terminals live together on one map. Leave a conversation for a week, then read its recap and pick up where you stopped.</p>
 <div class="inn" id="app" style="margin-top:22px"><div class="left"><input id="q" type="search" aria-label="Search nodes" placeholder="Search" data-tip="Search titles, notes and recaps
 Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><div class="bar"><div id="who"></div><button id="need"></button><div class="seg" role="group" aria-label="View"><button id="side" aria-controls="tree"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v14" stroke="currentColor" stroke-width="1.8"/></svg></button><span id="vw"></span></div></div>
@@ -162,7 +162,7 @@ Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><di
 <h2>You and Claude share the same controls</h2>
 <div class="two">
 <div><h3>One set of rules</h3><p>Menus and Claude’s tools follow the same rules. What isn’t possible right now is left out, or greyed out with the reason. Claude can do anything you can.</p></div>
-<div><h3>You choose what needs approval</h3><p>Claude Code asks before using a teia tool unless you’ve allowed it. The map records who did what. Moving, archiving, deleting and removing an edge can be undone.</p></div>
+<div><h3>You choose what needs approval</h3><p>Claude Code asks before using a Cipó tool unless you’ve allowed it. The map records who did what. Moving, archiving, deleting and removing an edge can be undone.</p></div>
 </div></section>
 
 <section>
@@ -375,7 +375,7 @@ const act={
 act.new=(n,k)=>{const id='x'+(++S.n);S.nodes.splice(S.nodes.findIndex(n=>n.id==='root')+1,0,{id,p:'root',...{agent:{t:'New agent',s:'asleep',brief:'Starts with an empty conversation.'},note:{t:'New note',kind:'note',s:'note',text:''},terminal:{t:'New terminal',kind:'terminal',s:'off',log:''}}[k]});
  S.sel=id;reveal(id);pin(id,true);S.ren={id,fresh:true,at:S.wide?'bar':'r-'+id,v:get(id).t}};
 const showName=()=>{const f=$('title'),T=$('tree');if(!f||!T.contains(f))return;const a=f.getBoundingClientRect(),v=T.getBoundingClientRect();T.scrollTop+=Math.max(0,a.bottom-v.bottom+12)+Math.min(0,a.top-v.top-98)};
-// Pinned nodes lead the tree, whatever kind it follows. A new node is pinned by teia, until its first edit; names and edges don't count. A pin you set stays.
+// Pinned nodes lead the tree, whatever kind it follows. A new node is pinned by Cipó, until its first edit; names and edges don't count. A pin you set stays.
 const pinOf=id=>S.pins?.find(p=>p.id===id);
 const pin=(id,auto)=>{S.pins=[{id,auto},...(S.pins||[]).filter(p=>p.id!==id)]},unpin=id=>{S.pins=S.pins.filter(p=>p.id!==id)};
 const edited=id=>{if(pinOf(id)?.auto){unpin(id);tree()}};

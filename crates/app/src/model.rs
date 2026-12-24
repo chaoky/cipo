@@ -5,11 +5,11 @@ use crate::{
     table::Table,
     typing::Typing,
 };
-use std::collections::{BTreeMap, BTreeSet};
-use teia_core::{
+use cipo_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,
     Place, Programs, Project, Running, Settings, Talk, Talks, Undoable, Verb, available, talk,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Everything the window depends on.
 #[derive(Clone, Debug, PartialEq, Eq)]

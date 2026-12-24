@@ -1,7 +1,7 @@
 //! The toast: what was just taken away or replaced, by the user or by Claude, and how to get it back.
 
 use crate::{model::Model, typing::Draft, update::Effect};
-use teia_core::{Refusal, Undoable};
+use cipo_core::{Refusal, Undoable};
 
 /// What can be undone, the latest first. The toast is about that one, and counts the others.
 pub type Notice = Vec<Loss>;

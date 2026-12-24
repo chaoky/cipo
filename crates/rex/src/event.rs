@@ -10,7 +10,7 @@ pub enum Event {
 }
 
 impl Event {
-    /// `None` for the many events teia has no use for.
+    /// `None` for the many events Cipó has no use for.
     pub(crate) fn read(message: &Value) -> Option<Self> {
         let event = &message["payload"]["payload"]["event"];
         let payload = &event["payload"];

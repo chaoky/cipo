@@ -1,11 +1,11 @@
 //! A running agent whose file breaks, on a real Rex server.
 
-use app::{App, Config, Message, start_agent, ui::Teia};
+use app::{App, Config, Message, start_agent, ui::Cipo};
+use cipo_core::{Local, Terminal, Verb};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Local, Terminal, Verb};
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -31,20 +31,20 @@ fn terminal(folder: &Path, id: &str) -> Option<Terminal> {
 }
 
 fn tip(app: &App) -> String {
-    app.window().global::<Teia>().get_selected().tip.into()
+    app.window().global::<Cipo>().get_selected().tip.into()
 }
 
 fn problems(app: &App) -> String {
-    app.window().global::<Teia>().get_problems().into()
+    app.window().global::<Cipo>().get_problems().into()
 }
 
 /// The window opens while "pay" is broken, and connects.
 async fn use_the_window(app: &App, folder: &Path, good: &str) {
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     let pay = terminal(folder, "pay");
     app.send(Message::Select("other".into()));
     until("it's connected", || tip(app).starts_with("Idle")).await;
-    assert_eq!(teia.get_loose().row_count(), 1);
+    assert_eq!(cipo.get_loose().row_count(), 1);
     app.send(Message::Do {
         verb: Verb::Delete,
         node: "other".into(),
@@ -56,7 +56,7 @@ async fn use_the_window(app: &App, folder: &Path, good: &str) {
     assert_eq!(terminal(folder, "pay"), pay);
 
     // Once it's fixed, the same program is there, and it stays there when the file breaks again.
-    let file = folder.join(".teia/nodes/pay.md");
+    let file = folder.join(".cipo/nodes/pay.md");
     fs::write(&file, good).unwrap();
     app.reload();
     app.send(Message::Open("pay".into()));
@@ -66,7 +66,7 @@ async fn use_the_window(app: &App, folder: &Path, good: &str) {
     app.send(Message::SwitchView);
     app.send(Message::SwitchView);
     until("the mistake is told", || problems(app).contains("pay.md")).await;
-    assert!(teia.get_terminal() && tip(app).starts_with("Idle"));
+    assert!(cipo.get_terminal() && tip(app).starts_with("Idle"));
     assert!(
         !problems(app).contains("can't be shown"),
         "{}",
@@ -82,7 +82,7 @@ fn a_running_agent_outlives_a_mistake_in_its_file() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = server.socket();
@@ -114,7 +114,7 @@ fn a_running_agent_outlives_a_mistake_in_its_file() {
 
     let left = runtime.block_on(async {
         let (client, _events) = Client::connect(&server.socket()).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
     let left: Vec<_> = left.into_iter().map(|block| block.id).collect();

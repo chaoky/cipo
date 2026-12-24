@@ -1,15 +1,15 @@
-//! The only place that changes the project's nodes. The window and every `teia mcp` do it at the same
+//! The only place that changes the project's nodes. The window and every `cipo mcp` do it at the same
 //! time, and each of them can be stopped at any moment.
 //!
 //! A change is written down whole before it's made, in `.local/pending.json`. Whoever uses the project
-//! next finishes one that was interrupted, so teia never sees half of it.
+//! next finishes one that was interrupted, so Cipó never sees half of it.
 
 use crate::{
     Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
     Verb, clock,
     command::{Change, NO_TALKS, Write, apply},
     entry::{Entry, FileChange, Move, Place, Shelf, State},
-    files::{self, local_folder, read_bytes, sync_folder, teia_folder},
+    files::{self, cipo_folder, local_folder, read_bytes, sync_folder},
     kinds::settled,
     label, log,
     project::Texts,
@@ -286,7 +286,7 @@ impl Plan {
         );
         write_down(folder, entry)?;
         let ending = finish(folder, entry, OnEdit::TakeBack).context(
-            "The change isn't finished. teia tries again the next time it reads the project",
+            "The change isn't finished. Cipó tries again the next time it reads the project",
         )?;
         let warning = match ending {
             Ending::Made { warning } => warning,
@@ -313,7 +313,7 @@ impl Plan {
 
 /// Where the file of a deleted node is kept.
 pub fn trash_file(folder: &Path, id: &str) -> PathBuf {
-    teia_folder(folder).join(Place::Trash(id.into()).to_string())
+    cipo_folder(folder).join(Place::Trash(id.into()).to_string())
 }
 
 /// Holds off everyone else, and finishes what the last one left.
@@ -396,7 +396,7 @@ pub(crate) fn lock_for_reading(folder: &Path) -> Result<Option<File>> {
 }
 
 fn pending_file(folder: &Path) -> PathBuf {
-    teia_folder(folder).join(".local").join(PENDING)
+    cipo_folder(folder).join(".local").join(PENDING)
 }
 
 fn pending(folder: &Path) -> Result<Option<Entry>> {
@@ -406,14 +406,14 @@ fn pending(folder: &Path) -> Result<Option<Entry>> {
     };
     let entry = serde_json::from_slice(&text).with_context(|| {
         format!(
-            "{} isn't a change that teia wrote. Nothing was changed. Delete the file to go on",
+            "{} isn't a change that Cipó wrote. Nothing was changed. Delete the file to go on",
             path.display()
         )
     })?;
     Ok(Some(entry))
 }
 
-/// From here on the change happens, even if teia is stopped.
+/// From here on the change happens, even if Cipó is stopped.
 fn write_down(folder: &Path, entry: &Entry) -> Result<()> {
     let local = local_folder(folder)?;
     files::write(&local.join(PENDING), &serde_json::to_string(entry)?)?;
@@ -570,14 +570,14 @@ impl Step<'_> {
 
 fn sync(folder: &Path) -> Result<()> {
     let local = local_folder(folder)?;
-    let teia = teia_folder(folder);
+    let cipo = cipo_folder(folder);
     // These two come with the first node in them.
-    let archive = teia.join(Shelf::Archive.folder());
+    let archive = cipo.join(Shelf::Archive.folder());
     let new = [archive, local.join("trash")].into_iter();
     let new = new.filter(|folder| folder.exists());
     let mut folders = [Project::nodes_folder(folder)].into_iter().chain(new);
     folders.try_for_each(|folder| sync_folder(&folder))?;
-    sync_folder(&teia)?;
+    sync_folder(&cipo)?;
     sync_folder(&local)
 }
 
@@ -811,16 +811,16 @@ mod tests {
     }
 
     fn log(folder: &Path) -> Vec<Entry> {
-        let text = fs::read_to_string(folder.join(".teia/.local/log.jsonl")).unwrap_or_default();
+        let text = fs::read_to_string(folder.join(".cipo/.local/log.jsonl")).unwrap_or_default();
         text.lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
 
-    /// Every file teia keeps, but the lock.
+    /// Every file Cipó keeps, but the lock.
     fn everything(folder: &Path) -> BTreeMap<PathBuf, String> {
-        let teia = folder.join(".teia");
-        let folders = ["", "nodes", ".local", ".local/trash"].map(|name| teia.join(name));
+        let cipo = folder.join(".cipo");
+        let folders = ["", "nodes", ".local", ".local/trash"].map(|name| cipo.join(name));
         folders
             .iter()
             .filter_map(|folder| fs::read_dir(folder).ok())
@@ -856,7 +856,7 @@ mod tests {
         for is_interrupted in [false, true] {
             let folder = sample(&[("a", "b needs"), ("b", "")]);
             let folder = folder.path();
-            let note = folder.join(".teia/nodes/a.md");
+            let note = folder.join(".cipo/nodes/a.md");
             let agent = fs::read_to_string(&note).unwrap();
             fs::write(&note, agent.replace("\"note\"", "\"agent\"") + "Recap\n").unwrap();
             let offers = by_user(folder, delete("b")).unwrap().loaded.undo;
@@ -903,7 +903,7 @@ mod tests {
     fn an_edit_is_saved_and_one_without_a_difference_leaves_no_trace() {
         let folder = sample(&[("a", "b needs"), ("b", "")]);
         let folder = folder.path();
-        let file = folder.join(".teia/nodes/a.md");
+        let file = folder.join(".cipo/nodes/a.md");
         let text = fs::read_to_string(&file).unwrap();
         fs::write(&file, text.replace("title", "# mine\ntitle")).unwrap();
         let edit = |text: &str| {
@@ -935,9 +935,9 @@ mod tests {
             ("c", ""),
         ]);
         let folder = folder.path();
-        let file = |name: &str| fs::read_to_string(folder.join(".teia").join(name)).unwrap();
+        let file = |name: &str| fs::read_to_string(folder.join(".cipo").join(name)).unwrap();
         let commented = file("nodes/b.md").replace("title", "# mine\ntitle");
-        fs::write(folder.join(".teia/nodes/b.md"), &commented).unwrap();
+        fs::write(folder.join(".cipo/nodes/b.md"), &commented).unwrap();
         let a = file("nodes/a.md");
         give_terminal(folder, "b");
         let actor = Actor::Agent("a".into());
@@ -1052,7 +1052,7 @@ mod tests {
         let folder = sample(&[("a", ""), ("b", "")]);
         let folder = folder.path();
         planned(folder, new("d", Some("a")));
-        let a = folder.join(".teia/nodes/a.md");
+        let a = folder.join(".cipo/nodes/a.md");
         let edited = fs::read_to_string(&a).unwrap() + "By hand\n";
         fs::write(&a, &edited).unwrap();
         assert_eq!(load(folder).unwrap().project.nodes.len(), 3);
@@ -1061,7 +1061,7 @@ mod tests {
     }
 
     fn append(folder: &Path, id: &str) -> String {
-        let path = folder.join(format!(".teia/nodes/{id}.md"));
+        let path = folder.join(format!(".cipo/nodes/{id}.md"));
         let text = fs::read_to_string(&path).unwrap() + "By hand\n";
         fs::write(&path, &text).unwrap();
         text
@@ -1088,7 +1088,7 @@ mod tests {
                 }
                 let text = append(folder, edited);
                 let loaded = load(folder).unwrap();
-                let file = folder.join(format!(".teia/nodes/{edited}.md"));
+                let file = folder.join(format!(".cipo/nodes/{edited}.md"));
                 assert_eq!(fs::read_to_string(file).unwrap(), text);
                 assert_eq!(
                     loaded.project.get("b").is_none(),
@@ -1120,7 +1120,7 @@ mod tests {
             append(folder, edited);
             let nodes = || {
                 let mut files = everything(folder);
-                files.retain(|path, _| path.starts_with(folder.join(".teia/nodes")));
+                files.retain(|path, _| path.starts_with(folder.join(".cipo/nodes")));
                 files
             };
             let before = nodes();
@@ -1139,13 +1139,13 @@ mod tests {
         let folder = folder.path();
         give_terminal(folder, "b");
         planned(folder, delete("b"));
-        let file = folder.join(".teia/.local/running.toml");
+        let file = folder.join(".cipo/.local/running.toml");
         let good = fs::read_to_string(&file).unwrap();
         fs::write(&file, "?").unwrap();
         assert!(load(folder).unwrap().project.get("b").is_none());
 
         // The deletion itself is over, so a node that comes back stays.
-        fs::copy(trash_file(folder, "b"), folder.join(".teia/nodes/b.md")).unwrap();
+        fs::copy(trash_file(folder, "b"), folder.join(".cipo/nodes/b.md")).unwrap();
         assert!(load(folder).unwrap().project.get("b").is_some());
         assert!(change(folder, new("c", None), &Actor::User, &Programs::new()).is_err());
         fs::write(&file, good).unwrap();
@@ -1158,7 +1158,7 @@ mod tests {
     fn a_log_that_cannot_be_written_stops_nothing() {
         let folder = sample(&[("a", "")]);
         let folder = folder.path();
-        fs::create_dir_all(folder.join(".teia/.local/log.jsonl")).unwrap();
+        fs::create_dir_all(folder.join(".cipo/.local/log.jsonl")).unwrap();
         for title in ["b", "c"] {
             let warning = by_user(folder, new(title, None)).unwrap().warning.unwrap();
             assert!(warning.starts_with("Done, but it can't be undone"));
@@ -1171,7 +1171,7 @@ mod tests {
         let folder = sample(&[("a", ""), ("b", ""), ("c", "")]);
         let folder = folder.path();
         let offer = by_user(folder, delete("a")).unwrap().loaded.undo[0].clone();
-        let path = folder.join(".teia/.local/log.jsonl");
+        let path = folder.join(".cipo/.local/log.jsonl");
         let allow = |mode| fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
         allow(0o444);
         let done = by_user(folder, delete("b")).unwrap();
@@ -1218,14 +1218,14 @@ mod tests {
         assert!(local.closing.is_empty());
         assert_eq!(local.nodes["b"].terminal, Some(terminal("b")));
 
-        fs::write(folder.join(".teia/nodes/b.md"), "?").unwrap();
+        fs::write(folder.join(".cipo/nodes/b.md"), "?").unwrap();
         assert!(start("b"), "nobody knows");
     }
 
     #[test]
     fn whatever_is_written_down_can_be_read_again() {
         let folder = sample(&[("a", ""), ("b", "")]);
-        let nodes = folder.path().join(".teia/nodes");
+        let nodes = folder.path().join(".cipo/nodes");
         fs::rename(nodes.join("b.md"), nodes.join("b\\c.md")).unwrap();
         planned(folder.path(), delete("b\\c"));
         assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
@@ -1235,7 +1235,7 @@ mod tests {
     fn a_linked_local_folder_is_refused() {
         let folder = sample(&[("a", "")]);
         let outside = tempfile::tempdir().unwrap();
-        symlink(outside.path(), folder.path().join(".teia/.local")).unwrap();
+        symlink(outside.path(), folder.path().join(".cipo/.local")).unwrap();
         let made = change(
             folder.path(),
             new("b", None),
@@ -1284,13 +1284,13 @@ mod tests {
         hostile(".local/running.toml");
 
         // A link to a file, and one to the folder it would be in.
-        let link = folder.path().join(".teia/nodes/link.md");
+        let link = folder.path().join(".cipo/nodes/link.md");
         symlink(&absolute, &link).unwrap();
         hostile("nodes/link.md");
         fs::remove_file(link).unwrap();
-        let settings = folder.path().join(".teia/teia.toml");
+        let settings = folder.path().join(".cipo/cipo.toml");
         symlink(&absolute, &settings).unwrap();
-        hostile("teia.toml");
+        hostile("cipo.toml");
         fs::remove_file(settings).unwrap();
         symlink(outside.path(), local.join("trash")).unwrap();
         hostile(".local/trash/a.md");
@@ -1304,9 +1304,9 @@ mod tests {
     #[test]
     fn a_linked_folder_of_nodes_is_left_alone() {
         let folder = sample(&[("a", "")]);
-        let teia = folder.path().join(".teia");
-        fs::rename(teia.join("nodes"), folder.path().join("elsewhere")).unwrap();
-        symlink(folder.path().join("elsewhere"), teia.join("nodes")).unwrap();
+        let cipo = folder.path().join(".cipo");
+        fs::rename(cipo.join("nodes"), folder.path().join("elsewhere")).unwrap();
+        symlink(folder.path().join("elsewhere"), cipo.join("nodes")).unwrap();
         let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
         let error = format!("{:#}", error.unwrap_err());
         assert!(error.contains("nodes is a link"), "{error}");
@@ -1316,13 +1316,13 @@ mod tests {
     #[test]
     fn a_mistake_in_the_settings_leaves_the_nodes_usable() {
         let folder = sample(&[("a", "")]);
-        fs::write(folder.path().join(".teia/teia.toml"), "max = 3").unwrap();
+        fs::write(folder.path().join(".cipo/cipo.toml"), "max = 3").unwrap();
         by_user(folder.path(), new("b", None)).unwrap();
         let project = Project::load(folder.path()).unwrap();
         assert_eq!(project.nodes.len(), 2);
         assert_eq!(project.settings, Settings::default());
         let problem = project.settings_problem.unwrap();
-        assert!(problem.starts_with("teia.toml, line 1: "), "{problem}");
+        assert!(problem.starts_with("cipo.toml, line 1: "), "{problem}");
     }
 
     #[test]

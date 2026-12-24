@@ -1,5 +1,5 @@
 use crate::{
-    files::teia_folder,
+    files::cipo_folder,
     kinds::{Hue, Pattern},
     mistake::{in_file, read_toml, unreadable},
     sections,
@@ -9,13 +9,13 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 /// The name of their file.
-pub const SETTINGS: &str = "teia.toml";
+pub const SETTINGS: &str = "cipo.toml";
 
-/// What the user can choose for a project, in `.teia/teia.toml`. Everything has a default.
+/// What the user can choose for a project, in `.cipo/cipo.toml`. Everything has a default.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// How many agents should work at the same time, at most. teia helps to stay within it, but
+    /// How many agents should work at the same time, at most. Cipó helps to stay within it, but
     /// doesn't stop the user from going over.
     pub max_working_agents: usize,
     /// How kinds of edges look, by name. `Project::looks` fills in what's missing.
@@ -41,7 +41,7 @@ impl Default for Settings {
 impl Settings {
     /// Also gives the exact text of the file, if there is one.
     pub(crate) fn load(project: &Path) -> Result<(Self, Option<String>)> {
-        let path = teia_folder(project).join(SETTINGS);
+        let path = cipo_folder(project).join(SETTINGS);
         let read = || -> Result<_> {
             match fs::read_to_string(&path) {
                 Ok(text) => Ok((Self::parse(&text)?, Some(text))),
@@ -86,9 +86,9 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read_is_named() {
         let folder = tempfile::tempdir().unwrap();
-        fs::create_dir_all(folder.path().join(".teia/teia.toml")).unwrap();
+        fs::create_dir_all(folder.path().join(".cipo/cipo.toml")).unwrap();
         let error = Settings::load(folder.path()).unwrap_err();
-        assert!(format!("{error:#}").contains("teia.toml: "), "{error:#}");
+        assert!(format!("{error:#}").contains("cipo.toml: "), "{error:#}");
     }
 
     #[test]

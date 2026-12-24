@@ -58,7 +58,7 @@ mod tests {
             Talk::New,
             "after /clear"
         );
-        // Also from before teia noted whether it was used.
+        // Also from before Cipó noted whether it was used.
         assert_eq!(talk_of(true, false, false, "Text"), Talk::Expired);
         assert_eq!(talk_of(true, false, false, ""), Talk::Expired);
         assert_eq!(talk_of(false, false, false, "Text"), Talk::Elsewhere);

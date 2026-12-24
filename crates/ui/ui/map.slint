@@ -6,7 +6,7 @@ import {
     MapLine,
     Pattern,
     SearchStep,
-    Teia,
+    Cipo,
 } from "types.slint";
 import { Press } from "parts.slint";
 import { CardView } from "card.slint";
@@ -36,14 +36,14 @@ component Lines inherits Rectangle {
         }
         return pattern == Pattern.solid ? 100000px : 10px;
     }
-    private property <color> ink: Teia.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
+    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
 
     PatternLine {
         pattern: root.crowded ? Pattern.solid : root.line.pattern;
         trace: {
             commands: root.line.line,
-            across: Teia.map-width / 1px,
-            down: Teia.map-height / 1px,
+            across: Cipo.map-width / 1px,
+            down: Cipo.map-height / 1px,
             ink: root.ink,
             thickness: max(1px, root.thickness * root.zoom),
         };
@@ -51,8 +51,8 @@ component Lines inherits Rectangle {
 
     Path {
         commands: root.line.arrows;
-        viewbox-width: Teia.map-width / 1px;
-        viewbox-height: Teia.map-height / 1px;
+        viewbox-width: Cipo.map-width / 1px;
+        viewbox-height: Cipo.map-height / 1px;
         fill: root.ink;
     }
 }
@@ -62,7 +62,7 @@ component HotLine inherits Rectangle {
     in property <EdgeRow> edge;
     in property <float> zoom;
 
-    if Teia.hovered-edge == root.edge.key || Teia.keyboard-in-edge(root.edge.key): Lines {
+    if Cipo.hovered-edge == root.edge.key || Cipo.keyboard-in-edge(root.edge.key): Lines {
         zoom: root.zoom;
         thickness: 6px;
         line: {
@@ -126,7 +126,7 @@ export component Map inherits Rectangle {
     // Moves the map only if the card isn't fully in view.
     public function reveal(card: Card) {
         if (!root.sees-across(card) || !root.sees-down(card)) {
-            root.centre(card.x + Teia.card-width / 2, card.y + Teia.card-height / 2);
+            root.centre(card.x + Cipo.card-width / 2, card.y + Cipo.card-height / 2);
         }
     }
 
@@ -183,14 +183,14 @@ export component Map inherits Rectangle {
     }
 
     pure function sees-across(card: Card) -> bool {
-        return root.to-x + card.x * root.zoom >= 0 && root.to-x + (card.x + Teia.card-width) * root.zoom <= root.width;
+        return root.to-x + card.x * root.zoom >= 0 && root.to-x + (card.x + Cipo.card-width) * root.zoom <= root.width;
     }
 
     pure function sees-down(card: Card) -> bool {
         return root.has-down(card, root.height);
     }
     pure function has-down(card: Card, height: length) -> bool {
-        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Teia.card-height) * root.zoom <= height;
+        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Cipo.card-height) * root.zoom <= height;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -199,14 +199,14 @@ export component Map inherits Rectangle {
         root.refit();
     }
     changed height => {
-        let saw-selected = Teia.has-selected-card && root.sees-across(Teia.selected-card) && root.has-down(Teia.selected-card, root.height-before);
-        let only-rows = Teia.table && root.had-table && root.room == root.room-before;
+        let saw-selected = Cipo.has-selected-card && root.sees-across(Cipo.selected-card) && root.has-down(Cipo.selected-card, root.height-before);
+        let only-rows = Cipo.table && root.had-table && root.room == root.room-before;
         root.note-size();
         if (!only-rows) {
             root.refit();
         }
         // Not when the user has moved the map away from it, nor under their hand.
-        if (Teia.table && saw-selected && !ground.pressed) {
+        if (Cipo.table && saw-selected && !ground.pressed) {
             root.keep-selected-in-view();
         }
     }
@@ -218,42 +218,42 @@ export component Map inherits Rectangle {
     function note-size() {
         root.height-before = root.height;
         root.room-before = root.room;
-        root.had-table = Teia.table;
+        root.had-table = Cipo.table;
     }
     init => {
         root.note-size();
     }
     function keep-selected-in-view() {
-        if (!(root.sees-across(Teia.selected-card) && root.sees-down(Teia.selected-card))) {
-            root.glide-to(Teia.selected-card.x + Teia.card-width / 2, Teia.selected-card.y + Teia.card-height / 2);
+        if (!(root.sees-across(Cipo.selected-card) && root.sees-down(Cipo.selected-card))) {
+            root.glide-to(Cipo.selected-card.x + Cipo.card-width / 2, Cipo.selected-card.y + Cipo.card-height / 2);
         }
     }
-    private property <bool> table: Teia.table;
+    private property <bool> table: Cipo.table;
     changed table => {
-        if (root.table && root.touched && Teia.has-selected-card) {
-            root.reveal(Teia.selected-card);
+        if (root.table && root.touched && Cipo.has-selected-card) {
+            root.reveal(Cipo.selected-card);
         }
     }
     // Another kind of edge makes another map.
-    private property <string> followed: Teia.followed.name;
+    private property <string> followed: Cipo.followed.name;
     changed followed => {
         root.touched = false;
         root.has-before = false;
         root.refit();
     }
     function refit() {
-        if (!root.touched && root.width > 0 && Teia.map-width > 0) {
+        if (!root.touched && root.width > 0 && Cipo.map-width > 0) {
             root.fit();
         }
     }
 
     function fit() {
         root.gliding = false;
-        let across = root.width / max(1px, Teia.map-width);
-        let down = root.height / max(1px, Teia.map-height);
+        let across = root.width / max(1px, Cipo.map-width);
+        let down = root.height / max(1px, Cipo.map-height);
         root.zoom = clamp(min(across, down), 0.25, 1);
-        root.to-x = (root.width - Teia.map-width * root.zoom) / 2;
-        root.to-y = (root.height - Teia.map-height * root.zoom) / 2;
+        root.to-x = (root.width - Cipo.map-width * root.zoom) / 2;
+        root.to-y = (root.height - Cipo.map-height * root.zoom) / 2;
     }
 
     // Zooms and keeps the place under (x, y) where it is.
@@ -286,7 +286,7 @@ export component Map inherits Rectangle {
 
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
-                Teia.end-typing();
+                Cipo.end-typing();
                 root.stop();
                 self.dragged = false;
             }
@@ -310,7 +310,7 @@ export component Map inherits Rectangle {
         }
         clicked => {
             if (!self.dragged) {
-                Teia.deselect();
+                Cipo.deselect();
             }
         }
         scroll-event(event) => {
@@ -327,20 +327,20 @@ export component Map inherits Rectangle {
         world := Rectangle {
             x: root.pan-x;
             y: root.pan-y;
-            width: Teia.map-width * root.zoom;
-            height: Teia.map-height * root.zoom;
+            width: Cipo.map-width * root.zoom;
+            height: Cipo.map-height * root.zoom;
 
-            for line in Teia.lines: Lines {
+            for line in Cipo.lines: Lines {
                 line: line;
                 zoom: root.zoom;
             }
 
-            for edge in Teia.edges: HotLine {
+            for edge in Cipo.edges: HotLine {
                 edge: edge;
                 zoom: root.zoom;
             }
 
-            for card in Teia.cards: CardView {
+            for card in Cipo.cards: CardView {
                 card: card;
                 zoom: root.zoom;
             }

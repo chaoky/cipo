@@ -7,7 +7,7 @@ use crate::{
     typing::{NameProblem, Named, Naming},
     update::{Effect, leave_kind},
 };
-use teia_core::{
+use cipo_core::{
     Command, Done, Edge, Graph, Link, Look, NewEdge, Node, Other, Pattern, Project, Way,
     is_same_kind, label, offers, renamed,
 };
@@ -642,7 +642,7 @@ pub fn keep_name(model: &mut Model) -> Option<String> {
 mod tests {
     use super::*;
     use crate::update::{Failed, Message, tests::sample, update};
-    use teia_core::{Loaded, Local, Verb};
+    use cipo_core::{Loaded, Local, Verb};
 
     fn open_at(id: &str) -> Model {
         let mut model = sample();

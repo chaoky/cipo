@@ -1,10 +1,10 @@
 //! Terminals that a deleted node left behind, on a real Rex server.
 
 use app::{App, Config, start_agent};
+use cipo_core::{Actor, Command, Local, Program, Terminal, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Local, Program, Terminal, store};
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -19,7 +19,7 @@ fn terminal(folder: &Path, id: &str) -> Terminal {
     local.nodes[id].terminal.clone().unwrap()
 }
 
-/// As `teia mcp` does it, but stopped before it can close the terminal.
+/// As `cipo mcp` does it, but stopped before it can close the terminal.
 fn delete(folder: &Path, id: &str) -> Terminal {
     let terminal = terminal(folder, id);
     let command = Command::Delete {
@@ -49,7 +49,7 @@ fn only_the_terminals_of_deleted_nodes_are_closed() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = server.socket();
@@ -94,7 +94,7 @@ fn only_the_terminals_of_deleted_nodes_are_closed() {
     assert_eq!(terminal(folder.path(), "restored"), restored);
     let left = runtime.block_on(async {
         let (client, _events) = Client::connect(&server.socket()).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
     let left: Vec<_> = left.into_iter().map(|block| block.id).collect();

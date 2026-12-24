@@ -9,11 +9,11 @@ use crate::{
     text,
     typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
 };
-use std::{collections::BTreeSet, fmt, mem};
-use teia_core::{
+use cipo_core::{
     Collapsed, Command, Done, Edit, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode,
     Node, Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
+use std::{collections::BTreeSet, fmt, mem};
 
 pub enum Message {
     Select(String),
@@ -813,7 +813,7 @@ fn use_done(model: &mut Model, done: Done) -> Vec<Effect> {
 
 /// The key that a row has once its kind has another name.
 fn new_row(KindName { link, name, .. }: KindName) -> String {
-    table::key_of(&teia_core::Link { kind: name, ..link })
+    table::key_of(&cipo_core::Link { kind: name, ..link })
 }
 
 /// Whether the node isn't as it was for this edit.
@@ -1041,8 +1041,8 @@ pub mod tests {
     use super::*;
     use crate::notice::Loss;
     use crate::programs::{Doing, Seen};
+    use cipo_core::{Actor, Program, Running};
     use std::{iter, path::Path};
-    use teia_core::{Actor, Program, Running};
 
     pub fn sample() -> Model {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");

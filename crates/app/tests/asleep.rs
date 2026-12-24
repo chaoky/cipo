@@ -3,7 +3,8 @@
 
 mod fake_claude;
 
-use app::{App, Config, Message, stop, ui::Teia};
+use app::{App, Config, Message, stop, ui::Cipo};
+use cipo_core::{Actor, Command, Edit, Local, Programs, Project, Verb, store};
 use claude::{RECAP, message_line};
 use fake_claude::{FakeClaude, terminal, write_agent};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
@@ -19,7 +20,6 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-use teia_core::{Actor, Command, Edit, Local, Programs, Project, Verb, store};
 
 struct Shop {
     path: PathBuf,
@@ -37,20 +37,20 @@ async fn sleep(milliseconds: u64) {
 }
 
 impl Shop {
-    async fn until(&self, what: &str, is_true: impl Fn(&Teia) -> bool) {
-        let teia = self.app.window().global::<Teia>();
+    async fn until(&self, what: &str, is_true: impl Fn(&Cipo) -> bool) {
+        let cipo = self.app.window().global::<Cipo>();
         for _ in 0..200 {
             // Nothing is drawn here, and that's what would otherwise build newly shown parts.
             let _ = ElementHandle::find_by_accessible_label(self.app.window(), "").count();
-            if is_true(&teia) {
+            if is_true(&cipo) {
                 return;
             }
             sleep(50).await;
         }
         panic!(
             "waited too long until {what}. It says \"{}\" and \"{}\"",
-            teia.get_selected().tip,
-            teia.get_problem()
+            cipo.get_selected().tip,
+            cipo.get_problem()
         );
     }
 
@@ -66,7 +66,7 @@ impl Shop {
     }
 
     fn menu(&self) -> Vec<String> {
-        let actions = self.app.window().global::<Teia>().get_actions();
+        let actions = self.app.window().global::<Cipo>().get_actions();
         actions.iter().map(|action| action.label.into()).collect()
     }
 
@@ -88,7 +88,7 @@ impl Shop {
 
     /// Whether a shortcut still arrives, wherever the keyboard is: the one for the table of edges.
     fn hears_shortcuts(&self) -> bool {
-        let teia = self.app.window().global::<Teia>();
+        let cipo = self.app.window().global::<Cipo>();
         let press = || {
             let keys: [SharedString; 3] = [Key::Control.into(), Key::Shift.into(), "e".into()];
             for text in keys.clone() {
@@ -100,9 +100,9 @@ impl Shop {
                 self.app.window().window().dispatch_event(event);
             }
         };
-        let before = teia.get_table();
+        let before = cipo.get_table();
         press();
-        let is_heard = teia.get_table() != before;
+        let is_heard = cipo.get_table() != before;
         if is_heard {
             press();
         }
@@ -115,8 +115,8 @@ const LATE: &str = "+++\nkind = \"agent\"\ntitle = \"late\"\noutdated = true\n++
 /// Its last summary failed, as older versions noted it. They would have asked for another one now.
 fn write_late(project: &Path, claude: &FakeClaude) {
     write_agent(project, claude, "late", "Old");
-    fs::write(project.join(".teia/nodes/late.md"), LATE).unwrap();
-    let local = project.join(".teia/.local/running.toml");
+    fs::write(project.join(".cipo/nodes/late.md"), LATE).unwrap();
+    let local = project.join(".cipo/.local/running.toml");
     let text = fs::read_to_string(&local).unwrap();
     let old = "[nodes.late]\nprompted = 5\ntried = 4\nsummary = { failed = \"No network\" }";
     assert!(text.contains("[nodes.late]"), "{text}");
@@ -131,29 +131,29 @@ async fn nothing_happens_at_opening(shop: &Shop) {
     .await;
     sleep(500).await;
     assert_eq!(shop.claude.starts(), [""; 0]);
-    let teia = shop.app.window().global::<Teia>();
+    let cipo = shop.app.window().global::<Cipo>();
     assert_eq!(
-        (teia.get_problem(), teia.get_about_text()),
+        (cipo.get_problem(), cipo.get_about_text()),
         Default::default()
     );
-    assert_eq!(teia.get_text().row_count(), 1, "only the recap shows");
+    assert_eq!(cipo.get_text().row_count(), 1, "only the recap shows");
 }
 
 async fn sleep_and_resume_in_focus(shop: &Shop) {
-    let is_idle = |teia: &Teia| teia.get_terminal() && teia.get_selected().tip.starts_with("Idle");
+    let is_idle = |cipo: &Cipo| cipo.get_terminal() && cipo.get_selected().tip.starts_with("Idle");
     shop.send(Message::Open("a".into()));
     shop.until("it's on", is_idle).await;
     assert_eq!(shop.menu(), ["Sleep", "Recap", "Archive", "Delete"]);
     assert!(shop.hears_shortcuts());
 
     shop.act(Verb::Sleep, "a");
-    shop.until("the terminal gives way", |teia| {
-        teia.get_focus() && !teia.get_terminal()
+    shop.until("the terminal gives way", |cipo| {
+        cipo.get_focus() && !cipo.get_terminal()
     })
     .await;
-    let teia = shop.app.window().global::<Teia>();
-    assert_eq!(teia.get_about_text(), "Asleep.");
-    assert_eq!(teia.get_selected().tip, "Asleep");
+    let cipo = shop.app.window().global::<Cipo>();
+    assert_eq!(cipo.get_about_text(), "Asleep.");
+    assert_eq!(cipo.get_selected().tip, "Asleep");
     assert!(!shop.is_on("a"));
     assert!(
         shop.hears_shortcuts(),
@@ -172,7 +172,7 @@ async fn sleep_and_resume_in_focus(shop: &Shop) {
     assert_eq!(shop.claude.messages("a"), [""; 0], "nobody asked for one");
 }
 
-/// As its `teia mcp` does it.
+/// As its `cipo mcp` does it.
 fn save_recap(shop: &Shop) {
     let project = Project::load(&shop.path).unwrap();
     let edit = Edit {
@@ -192,17 +192,17 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
     shop.until("it's asked", |_| !shop.claude.messages("a").is_empty())
         .await;
     assert_eq!(shop.claude.messages("a"), [message_line(RECAP)]);
-    let teia = shop.app.window().global::<Teia>();
+    let cipo = shop.app.window().global::<Cipo>();
     assert_eq!(
-        (teia.get_problem(), teia.get_toast().text),
+        (cipo.get_problem(), cipo.get_toast().text),
         Default::default()
     );
 
     save_recap(shop);
-    shop.until("the toast", |teia| !teia.get_toast().text.is_empty())
+    shop.until("the toast", |cipo| !cipo.get_toast().text.is_empty())
         .await;
-    assert_eq!(teia.get_toast().text, "\"a\" changed itself");
-    assert!(teia.get_selected().tip.ends_with("\nSell bikes"));
+    assert_eq!(cipo.get_toast().text, "\"a\" changed itself");
+    assert!(cipo.get_selected().tip.ends_with("\nSell bikes"));
     shop.send(Message::Undo);
     let project = Project::load(&shop.path).unwrap();
     assert_eq!(project.get("a").unwrap().body, "");
@@ -212,8 +212,8 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
 async fn starts_before_it_listens(shop: &Shop) {
     let late = shop.claude.hold_hook("b");
     shop.send(Message::Open("b".into()));
-    shop.until("b is on", |teia| {
-        teia.get_selected().tip.starts_with("Idle")
+    shop.until("b is on", |cipo| {
+        cipo.get_selected().tip.starts_with("Idle")
     })
     .await;
     sleep(300).await;
@@ -249,8 +249,8 @@ async fn nobody_else_is_asked(shop: &Shop) {
         shop.send(Message::Select("a".into()));
         let since = Instant::now();
         shop.act(Verb::Recap, "a");
-        shop.until("the bar says so", |teia| {
-            teia.get_problem().starts_with("\"a\" can't take messages.")
+        shop.until("the bar says so", |cipo| {
+            cipo.get_problem().starts_with("\"a\" can't take messages.")
         })
         .await;
         assert!(since.elapsed() < Duration::from_secs(2), "{socket:?}");
@@ -300,15 +300,15 @@ async fn the_right_one(shop: &Shop) {
 /// Somebody else stops the agent that the user looks at.
 async fn stopped_by_claude(shop: &Shop, runtime: &tokio::runtime::Handle) {
     shop.send(Message::Open("b".into()));
-    shop.until("b shows", |teia| {
-        teia.get_selected().tip.starts_with("Idle")
+    shop.until("b shows", |cipo| {
+        cipo.get_selected().tip.starts_with("Idle")
     })
     .await;
     let config = shop.config.clone();
     let by = Actor::Agent("a".into());
     let stopped = runtime.spawn(async move { stop(&config, "b", &by).await });
     stopped.await.unwrap().unwrap();
-    shop.until("its terminal is gone", |teia| !teia.get_terminal())
+    shop.until("its terminal is gone", |cipo| !cipo.get_terminal())
         .await;
     sleep(500).await;
     assert!(!shop.is_on("b"), "it doesn't start again by itself");
@@ -320,8 +320,8 @@ async fn stopped_by_claude(shop: &Shop, runtime: &tokio::runtime::Handle) {
 
 async fn after_rex_restarts(shop: &Shop, mut server: Server) -> Server {
     // The keyboard is in its terminal.
-    shop.until("b shows", |teia| {
-        teia.get_selected().tip.starts_with("Idle")
+    shop.until("b shows", |cipo| {
+        cipo.get_selected().tip.starts_with("Idle")
     })
     .await;
     let (done, restarted) = tokio::sync::oneshot::channel();
@@ -333,8 +333,8 @@ async fn after_rex_restarts(shop: &Shop, mut server: Server) -> Server {
     let (server, runtime) = restarted.await.unwrap();
     // Its process belongs to that one.
     std::mem::forget(runtime);
-    shop.until("all agents sleep", |teia| {
-        !teia.get_terminal() && !shop.is_on("a") && !shop.is_on("b")
+    shop.until("all agents sleep", |cipo| {
+        !cipo.get_terminal() && !shop.is_on("a") && !shop.is_on("b")
     })
     .await;
     sleep(500).await;
@@ -359,7 +359,7 @@ async fn use_the_window(shop: &Shop, server: Server, runtime: &tokio::runtime::H
     server
 }
 
-/// Notes what teia would have a shell do. Agents don't need it here, because they have a stand-in.
+/// Notes what Cipó would have a shell do. Agents don't need it here, because they have a stand-in.
 fn write_shell(folder: &Path) -> (PathBuf, PathBuf) {
     let (shell, used) = (folder.join("shell"), folder.join("shell-was-used"));
     fs::write(
@@ -405,7 +405,7 @@ fn agents_sleep_and_wake_up_and_only_recap_talks_to_them() {
     assert!(!shell_was_used.exists());
     let left = runtime.block_on(async {
         let (client, _events) = Client::connect(&server.socket()).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
     assert_eq!(left, [], "every program is closed or known");

@@ -56,8 +56,8 @@ impl Shop {
     }
 
     fn keyboard(&self) -> (Keyboard, String) {
-        let teia = self.teia();
-        (teia.get_keyboard(), teia.get_keyboard_key().into())
+        let cipo = self.cipo();
+        (cipo.get_keyboard(), cipo.get_keyboard_key().into())
     }
 
     /// Enough loose notes to fill the tree several times.
@@ -102,8 +102,8 @@ fn a_click_on_a_row_or_a_card_moves_the_keyboard_there() {
     shop.click(middle(&shop.row("Tasks")));
     assert_eq!(shop.keyboard(), (Keyboard::Row, "t".into()));
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_focus());
-    assert_eq!(shop.teia().get_selected().title, "Tasks");
+    assert!(shop.cipo().get_focus());
+    assert_eq!(shop.cipo().get_selected().title, "Tasks");
 
     // In Focus too, with a text that's only read.
     shop.click(middle(&shop.row("Alpha")));
@@ -112,8 +112,8 @@ fn a_click_on_a_row_or_a_card_moves_the_keyboard_there() {
     shop.click(middle(&shop.card("Beta")));
     assert_eq!(shop.keyboard(), (Keyboard::Card, "b".into()));
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_focus());
-    assert_eq!(shop.teia().get_selected().title, "Beta");
+    assert!(shop.cipo().get_focus());
+    assert_eq!(shop.cipo().get_selected().title, "Beta");
 }
 
 #[test]
@@ -123,12 +123,12 @@ fn a_click_on_a_row_saves_a_name_and_the_next_letters_go_nowhere() {
     shop.write("Gamma");
     shop.click(middle(&shop.row("Tasks")));
     assert_eq!(shop.title("b"), "Gamma");
-    assert!(!shop.teia().get_naming());
+    assert!(!shop.cipo().get_naming());
     let before = shop.texts();
     shop.write("lost");
     mock_elapsed_time(SAVED);
     assert_eq!(shop.texts(), before);
-    assert_eq!(shop.teia().get_search(), "");
+    assert_eq!(shop.cipo().get_search(), "");
     assert_eq!(shop.keyboard(), (Keyboard::Row, "t".into()));
 }
 
@@ -139,7 +139,7 @@ fn a_click_on_a_row_saves_a_text_and_the_next_letters_go_nowhere() {
     shop.write(" more");
     shop.click(middle(&shop.row("Tasks")));
     assert_eq!(shop.body("b"), "First\n\nSecond more");
-    assert_eq!(shop.teia().get_selected().title, "Tasks");
+    assert_eq!(shop.cipo().get_selected().title, "Tasks");
     let before = shop.texts();
     shop.write("lost");
     mock_elapsed_time(SAVED);
@@ -151,7 +151,7 @@ fn a_click_on_a_row_saves_a_text_and_the_next_letters_go_nowhere() {
     shop.write("!");
     shop.click(middle(&shop.row("Beta")));
     assert_eq!(shop.body("b"), "First\n\nSecond more!");
-    assert!(!shop.teia().get_writing());
+    assert!(!shop.cipo().get_writing());
 
     // An empty note opens for writing, so that's where the letters go.
     shop.click(middle(&shop.row("Empty")));
@@ -170,7 +170,7 @@ fn in_focus_a_click_on_a_terminals_row_types_into_that_terminal() {
     }
     shop.reload();
     let typed = Rc::new(RefCell::new(String::new()));
-    shop.teia().on_screen_key({
+    shop.cipo().on_screen_key({
         let typed = typed.clone();
         move |event, down| {
             if down {
@@ -211,7 +211,7 @@ fn what_is_selected_elsewhere_comes_into_view_in_the_tree() {
     shop.claude_deletes("n38");
     shop.reload();
     shop.undo_keys();
-    assert_eq!(shop.teia().get_selected().title, "Many 38");
+    assert_eq!(shop.cipo().get_selected().title, "Many 38");
     mock_elapsed_time(FRAME);
     assert!(is_whole("Many 38"));
 }
@@ -229,7 +229,7 @@ fn the_selected_row_is_in_view_when_the_tree_comes_back_or_moves() {
         shop.size(width, 760.);
         assert!(is_whole(bottom), "{width}");
         for has_tree in [false, true] {
-            shop.teia().set_sidebar(has_tree);
+            shop.cipo().set_sidebar(has_tree);
             mock_elapsed_time(FRAME);
         }
         assert!(is_whole(bottom), "{width}, shown again");
@@ -272,8 +272,8 @@ fn a_double_click_on_a_row_at_the_edge_stays_on_it() {
     shop.click(position);
     // As one double click, whatever the time between them.
     shop.click(position);
-    assert!(shop.teia().get_naming());
-    assert_eq!(shop.teia().get_name(), title);
+    assert!(shop.cipo().get_naming());
+    assert_eq!(shop.cipo().get_name(), title);
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn only_the_clicked_row_of_a_node_is_selected() {
     shop.replace("t", "title = \"Tasks\"", edge);
     shop.reload();
     let marks = || {
-        let rows = shop.teia().get_rows();
+        let rows = shop.cipo().get_rows();
         let rows = rows.iter().filter(|row| row.node.title == "Beta");
         rows.map(|row| (row.selected, row.also)).collect::<Vec<_>>()
     };
@@ -344,17 +344,17 @@ fn the_map_keeps_its_zoom_while_the_table_grows() {
     };
     let whole = width();
     shop.app.send(Message::Select("a".into()));
-    shop.teia().invoke_enter_table();
+    shop.cipo().invoke_enter_table();
     mock_elapsed_time(GLIDE);
     let with_table = width();
     for n in 0..3 {
         shop.write(&format!("Many {n:02}"));
         shop.keys(&[Key::Return]);
         mock_elapsed_time(GLIDE);
-        assert_eq!(shop.teia().get_edges().row_count(), n + 2);
+        assert_eq!(shop.cipo().get_edges().row_count(), n + 2);
         assert_eq!(width(), with_table);
     }
-    shop.teia().invoke_close_table();
+    shop.cipo().invoke_close_table();
     mock_elapsed_time(GLIDE);
     assert!(width() >= with_table && whole >= with_table);
 }
@@ -364,7 +364,7 @@ fn open_with_table() -> Shop {
     let shop = open();
     shop.add_many();
     shop.app.send(Message::Select("a".into()));
-    shop.teia().invoke_toggle_table();
+    shop.cipo().invoke_toggle_table();
     mock_elapsed_time(GLIDE);
     shop
 }
@@ -372,14 +372,14 @@ fn open_with_table() -> Shop {
 impl Shop {
     /// Claude gives Alpha so many more edges, of a kind that the map doesn't follow.
     fn grow_table(&self, count: usize) {
-        let before = self.teia().get_edges().row_count();
+        let before = self.cipo().get_edges().row_count();
         let edges = (0..count).map(|n| format!("{{ to = \"n{n:02}\", kind = \"needs\" }}"));
         let edges = edges.collect::<Vec<_>>().join(", ");
         let first = "{ to = \"b\", kind = \"branches\" }";
         self.replace("a", first, &format!("{first}, {edges}"));
         self.reload();
         mock_elapsed_time(GLIDE);
-        assert_eq!(self.teia().get_edges().row_count(), before + count);
+        assert_eq!(self.cipo().get_edges().row_count(), before + count);
     }
 
     fn scroll_map(&self, down: f32) {
@@ -499,12 +499,12 @@ fn a_narrow_window_has_room_for_everything() {
         for has_tree in [true, false] {
             for is_focus in [true, false] {
                 shop.size(width, 760.);
-                shop.teia().set_sidebar(has_tree);
-                if shop.teia().get_focus() != is_focus {
+                shop.cipo().set_sidebar(has_tree);
+                if shop.cipo().get_focus() != is_focus {
                     shop.switch_view();
                 }
-                if !shop.teia().get_table() {
-                    shop.teia().invoke_toggle_table();
+                if !shop.cipo().get_table() {
+                    shop.cipo().invoke_toggle_table();
                 }
                 mock_elapsed_time(GLIDE);
                 let case = format!("{width}, tree {has_tree}, Focus {is_focus}");

@@ -1,6 +1,7 @@
 //! What becomes of the programs of archived nodes in the window, on a real Rex server.
 
-use app::{App, Config, Message, start_agent, ui::Teia};
+use app::{App, Config, Message, start_agent, ui::Cipo};
+use cipo_core::{Local, Project, Terminal, Verb};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
@@ -10,7 +11,6 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use teia_core::{Local, Project, Terminal, Verb};
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -27,15 +27,15 @@ struct Shop {
 }
 
 impl Shop {
-    async fn until(&self, what: &str, is_true: impl Fn(&Teia) -> bool) {
-        let teia = self.app.window().global::<Teia>();
+    async fn until(&self, what: &str, is_true: impl Fn(&Cipo) -> bool) {
+        let cipo = self.app.window().global::<Cipo>();
         for _ in 0..200 {
-            if is_true(&teia) {
+            if is_true(&cipo) {
                 return;
             }
             sleep(50).await;
         }
-        panic!("waited too long until {what}: {:?}", teia.get_problem());
+        panic!("waited too long until {what}: {:?}", cipo.get_problem());
     }
 
     fn act(&self, verb: Verb, node: &str) {
@@ -56,8 +56,8 @@ impl Shop {
     /// Why the selected node can't be archived, or nothing.
     async fn until_refused(&self, id: &str, why: &str) {
         self.app.send(Message::Select(id.into()));
-        let is_told = |teia: &Teia| {
-            let actions = teia.get_actions();
+        let is_told = |cipo: &Cipo| {
+            let actions = cipo.get_actions();
             let archive = actions
                 .iter()
                 .find(|action| action.label.starts_with("Archive"));
@@ -77,7 +77,7 @@ impl Shop {
         // That's only looked up now.
         self.until_refused("top-typed", "").await;
         self.act(Verb::Archive, "top-typed");
-        self.until("it says why", |teia| teia.get_problem().contains("typed"))
+        self.until("it says why", |cipo| cipo.get_problem().contains("typed"))
             .await;
         for id in ["top-busy", "busy", "top-typed", "typed"] {
             assert!(!self.is_archived(id), "{id}");
@@ -86,8 +86,8 @@ impl Shop {
     }
 
     async fn everything_inside_closes(&self) {
-        let toast = |teia: &Teia| teia.get_toast().text == "Archived \"top\" with 2 inside";
-        let is_closed = |_: &Teia| Local::load(&self.path).unwrap().closing.is_empty();
+        let toast = |cipo: &Cipo| cipo.get_toast().text == "Archived \"top\" with 2 inside";
+        let is_closed = |_: &Cipo| Local::load(&self.path).unwrap().closing.is_empty();
         self.until_refused("top", "").await;
         self.act(Verb::Archive, "top");
         self.until("it's archived", toast).await;
@@ -98,8 +98,8 @@ impl Shop {
         self.app.send(Message::Open("one".into()));
         sleep(500).await;
         assert!(self.terminal("one").is_none(), "it doesn't start");
-        let teia = self.app.window().global::<Teia>();
-        assert!(teia.get_read_only() && !teia.get_terminal());
+        let cipo = self.app.window().global::<Cipo>();
+        assert!(cipo.get_read_only() && !cipo.get_terminal());
 
         self.act(Verb::Restore, "top");
         sleep(500).await;
@@ -113,13 +113,13 @@ impl Shop {
     async fn git_adds_the_archive(&self, pulled: &str) {
         self.app.send(Message::ToggleArchive);
         let watching = self.app.watch().unwrap();
-        let folder = self.path.join(".teia/archive");
+        let folder = self.path.join(".cipo/archive");
         fs::remove_dir_all(&folder).unwrap();
         sleep(300).await;
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("pulled.md"), pulled).unwrap();
-        self.until("it shows", |teia| {
-            let rows = teia.get_loose();
+        self.until("it shows", |cipo| {
+            let rows = cipo.get_loose();
             rows.iter().any(|row| row.node.title == "pulled")
         })
         .await;
@@ -144,7 +144,7 @@ fn node(kind: &str, title: &str, inside: &[&str]) -> String {
 }
 
 fn write(folder: &Path, id: &str, text: &str) {
-    fs::write(folder.join(format!(".teia/nodes/{id}.md")), text).unwrap();
+    fs::write(folder.join(format!(".cipo/nodes/{id}.md")), text).unwrap();
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn archiving_closes_all_the_programs_inside_or_none() {
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().to_owned();
-    fs::create_dir_all(path.join(".teia/nodes")).unwrap();
+    fs::create_dir_all(path.join(".cipo/nodes")).unwrap();
     let mut config = Config::new(path.clone()).unwrap();
     config.socket = server.socket();
     for (top, inside) in [
@@ -190,7 +190,7 @@ fn archiving_closes_all_the_programs_inside_or_none() {
 
     let left = runtime.block_on(async {
         let (client, _events) = Client::connect(&config.socket).await.unwrap();
-        let session = client.open_session("teia").await.unwrap();
+        let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
     assert_eq!(left.len(), 2, "only what works and what was typed in");

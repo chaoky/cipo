@@ -1,11 +1,11 @@
 //! Terminals that somebody else closes or replaces while a window is open, on a real Rex server.
 
-use app::{App, Config, Message, start_agent, ui::Teia};
+use app::{App, Config, Message, start_agent, ui::Cipo};
+use cipo_core::{Actor, Command, Local, Program, Terminal, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex::{Block, Client, testing::Server};
 use slint::ComponentHandle;
 use std::{fs, path::Path, time::Duration};
-use teia_core::{Actor, Command, Local, Program, Terminal, store};
 
 async fn sleep(milliseconds: u64) {
     let (done, wait) = tokio::sync::oneshot::channel();
@@ -30,7 +30,7 @@ fn terminal(folder: &Path, id: &str) -> Option<Terminal> {
 }
 
 fn tip(app: &App) -> String {
-    app.window().global::<Teia>().get_selected().tip.into()
+    app.window().global::<Cipo>().get_selected().tip.into()
 }
 
 /// Another window deletes a node and closes its terminal, and the node comes back. Rex's news of the
@@ -55,7 +55,7 @@ fn a_terminal_that_closes_is_forgotten_and_a_newer_one_is_not() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = server.socket();
@@ -76,7 +76,7 @@ fn a_terminal_that_closes_is_forgotten_and_a_newer_one_is_not() {
         let socket = socket.clone();
         handle.spawn(async move {
             let (client, _events) = Client::connect(&socket).await.unwrap();
-            client.open_session("teia").await.unwrap();
+            client.open_session("cipo").await.unwrap();
             let (session, id) = (terminal.session, terminal.block);
             client.close(&Block { session, id }).await.unwrap();
         })

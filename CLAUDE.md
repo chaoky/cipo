@@ -1,7 +1,7 @@
-# teia agent notes
+# Cipó agent notes
 
 `idea.md` is the design; `ux-overview.html` is the mock-up. Read `idea.md` before changing behaviour.
-A project's data is in its `.teia/` folder: `nodes/`, `archive/` for archived nodes, and `.local/` for this computer only.
+A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived nodes, and `.local/` for this computer only.
 
 ## Commands
 
@@ -33,7 +33,7 @@ Write for the reader: the flow of data should be clear at a glance.
 - `app.rs` runs that loop, and `window.rs` puts the result into Slint.
 - `typing.rs` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
   preceded by `StopTyping`, which saves. Never drop a draft before its file has it.
-- `Teia.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
+- `Cipo.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.
 - `search.rs` is the search in the sidebar. `Query` in `core` says what matches, for Claude's `search_nodes` too.
@@ -43,7 +43,7 @@ Write for the reader: the flow of data should be clear at a glance.
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
   what to run for a node, `doing.rs` works out its status.
-- `teia mcp`, `teia session`, `teia turn` and `teia message` are started by Claude Code, not by the window:
+- `cipo mcp`, `cipo session`, `cipo turn` and `cipo message` are started by Claude Code, not by the window:
   its tools, and the hooks in the plugin that `claude::plugin` writes. They use the same files in
   `programs/`: `agent.rs`, `start.rs`, `sleep.rs`, `close.rs` and `limit.rs`. They run beside the window, so
   change `running.toml` only with `Local::update`.
@@ -58,7 +58,7 @@ Write for the reader: the flow of data should be clear at a glance.
   that the node's own agent listens, and sends it. The line it writes (`message_line` in `crates/claude`) isn't
   documented by Claude Code, so after an update of that, run
   `cargo test -p app --test real_claude -- --ignored`. It's free: the API is made up, in a sandbox.
-  If the `claude` on the PATH is a wrapper that needs the user's home, name the real one in `TEIA_TEST_CLAUDE`.
+  If the `claude` on the PATH is a wrapper that needs the user's home, name the real one in `CIPO_TEST_CLAUDE`.
   Other tests use `tests/fake_claude`, which counts starts and messages.
 - After starting a program, save its terminal with `programs::close::note_started`: the node may have been
   deleted meanwhile, and nobody else would close it.
@@ -66,9 +66,9 @@ Write for the reader: the flow of data should be clear at a glance.
 ## Resource limits
 
 Builds of the Slint stack, and rust-analyzer on generated UI code, have frozen this machine.
-Entering the shell moves it, and everything started from it, into the systemd slice `teia.slice`
+Entering the shell moves it, and everything started from it, into the systemd slice `cipo.slice`
 (50% of RAM, idle CPU priority). `scripts/capped.sh <tool>` does the same outside the shell, and
-`TEIA_NO_CAP=1` skips it.
+`CIPO_NO_CAP=1` skips it.
 
 - Exit 137 means the memory limit was hit. Lower `-j` or `--test-threads`; don't raise the limit.
 - Separate slices don't share a limit, so avoid heavy builds here and in gymini-slint at once.
@@ -78,8 +78,8 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 ## Trying the app out
 
-- It uses the normal Rex server, in a session named `teia`. To stay away from that, run
-  `rex server run` with its own `--state-dir` and `--listen`, and set `TEIA_REX_SOCKET`. Its
+- It uses the normal Rex server, in a session named `cipo`. To stay away from that, run
+  `rex server run` with its own `--state-dir` and `--listen`, and set `CIPO_REX_SOCKET`. Its
   `XDG_RUNTIME_DIR` must have mode 0700, or Rex falls back to the default path. Use a new state
   folder each time: a restarted server reopens its old terminals as plain shells, and those can join
   the user's tmux.
@@ -96,7 +96,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 - `slint`, `slint-build` and `i-slint-backend-testing` must be the same version; bump them together.
 - UI files live in `crates/ui/ui`. `slint-project.json` there sets the main file and the edition.
-- `teia-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
+- `cipo-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
   those types. `cargo check` does.
 - Tests find elements by `accessible-label` and activate them with `accessible-action-default`. Give
   every interactive element both; screen readers need them too.

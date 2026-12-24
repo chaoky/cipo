@@ -1,5 +1,5 @@
 [package]
-name = "teia-core"
+name = "cipo-core"
 version.workspace = true
 edition.workspace = true
 description = "Nodes, the files they live in, and their layout in the tree and on the map"

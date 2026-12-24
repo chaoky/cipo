@@ -3,11 +3,11 @@
 use super::{Doing, SESSION, from_saved, settle};
 use crate::Config;
 use anyhow::{Result, anyhow, bail};
-use rex::{Client, Session};
-use teia_core::{
+use cipo_core::{
     Kind, Local, Program, Programs, Project, Terminal,
     store::{self, Started},
 };
+use rex::{Client, Session};
 
 /// What the programs of these nodes are doing. Rex needn't be there if none of them has one.
 pub async fn ask_programs(config: &Config, ids: &[String]) -> Result<Programs> {
@@ -76,7 +76,7 @@ async fn look(
     Ok(Some((terminal.clone(), doing)))
 }
 
-/// For `teia mcp`, after it has deleted or archived a node.
+/// For `cipo mcp`, after it has deleted or archived a node.
 pub async fn close_terminal(config: &Config, terminal: &Terminal) -> Result<()> {
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;

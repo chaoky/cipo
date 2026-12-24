@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, Kind, Teia } from "types.slint";
+import { Keyboard, Kind, Cipo } from "types.slint";
 
 export component Icon inherits Image {
     in property <color> color: Theme.text;
@@ -79,12 +79,12 @@ export component Press inherits Rectangle {
     }
 
     function take-back() {
-        if (root.part != Keyboard.other && Teia.keyboard == root.part && (root.part-key == "" || Teia.keyboard-key == root.part-key)) {
+        if (root.part != Keyboard.other && Cipo.keyboard == root.part && (root.part-key == "" || Cipo.keyboard-key == root.part-key)) {
             root.take-keyboard();
         }
     }
 
-    property <int> turn: Teia.keyboard-turn;
+    property <int> turn: Cipo.keyboard-turn;
     changed turn => {
         root.take-back();
     }
@@ -94,7 +94,7 @@ export component Press inherits Rectangle {
     changed part-key => {
         // The same element is about something else now, and still has the keyboard.
         if (scope.has-focus) {
-            Teia.keyboard-key = root.part-key;
+            Cipo.keyboard-key = root.part-key;
         } else {
             root.take-back();
         }
@@ -117,7 +117,7 @@ export component Press inherits Rectangle {
 
     function end-typing() {
         if (!root.keeps-typing) {
-            Teia.end-typing();
+            Cipo.end-typing();
         }
     }
 
@@ -125,10 +125,10 @@ export component Press inherits Rectangle {
         focus-on-click: false;
         focus-gained(reason) => {
             if (!root.keeps-typing) {
-                Teia.entering(root.part);
-                Teia.took-keyboard();
-                Teia.keyboard-key = root.part-key;
-                Teia.keyboard = root.part;
+                Cipo.entering(root.part);
+                Cipo.took-keyboard();
+                Cipo.keyboard-key = root.part-key;
+                Cipo.keyboard = root.part;
             }
             root.got-keyboard();
         }
@@ -183,7 +183,7 @@ export component NameField inherits TextInput {
     callback left();
 
     vertical-alignment: center;
-    text <=> Teia.name;
+    text <=> Cipo.name;
     selection-background-color: Theme.accent;
     selection-foreground-color: Theme.ink;
     accessible-role: text-input;
@@ -191,24 +191,24 @@ export component NameField inherits TextInput {
     accessible-value <=> self.text;
 
     function take-keyboard() {
-        if (Teia.keyboard == Keyboard.name) {
+        if (Cipo.keyboard == Keyboard.name) {
             self.focus();
         }
     }
 
-    property <int> turn: Teia.keyboard-turn;
+    property <int> turn: Cipo.keyboard-turn;
     changed turn => {
         self.take-keyboard();
     }
     changed has-focus => {
         if (self.has-focus) {
-            Teia.keyboard = Keyboard.name;
+            Cipo.keyboard = Keyboard.name;
         }
     }
 
     init => {
         self.take-keyboard();
-        if (Teia.naming-touched) {
+        if (Cipo.naming-touched) {
             // The field was made anew while the user typed, because its row has moved.
             self.set-selection-offsets(self.text.character-count * 4, self.text.character-count * 4);
         } else {
@@ -217,7 +217,7 @@ export component NameField inherits TextInput {
     }
 
     edited => {
-        Teia.name-typed(self.text);
+        Cipo.name-typed(self.text);
     }
 
     key-pressed(event) => {
@@ -226,13 +226,13 @@ export component NameField inherits TextInput {
         if (event.text == Key.Return) {
             // Held down, it's still about the menu that made the node.
             if (!event.repeat) {
-                Teia.name-done();
+                Cipo.name-done();
                 root.leave(row);
             }
             return accept;
         }
         if (event.text == Key.Escape) {
-            Teia.name-cancelled();
+            Cipo.name-cancelled();
             root.leave(row);
             return accept;
         }
@@ -241,14 +241,14 @@ export component NameField inherits TextInput {
 
     function leave(row: string) {
         // What comes after it can have the keyboard already.
-        if (Teia.naming || Teia.keyboard != Keyboard.name) {
+        if (Cipo.naming || Cipo.keyboard != Keyboard.name) {
             return;
         }
-        if (Teia.naming-new && Teia.focus) {
-            Teia.give-keyboard(Keyboard.content);
+        if (Cipo.naming-new && Cipo.focus) {
+            Cipo.give-keyboard(Keyboard.content);
         } else if (row != "") {
-            Teia.keyboard-key = row;
-            Teia.give-keyboard(Keyboard.row);
+            Cipo.keyboard-key = row;
+            Cipo.give-keyboard(Keyboard.row);
         } else {
             root.left();
         }

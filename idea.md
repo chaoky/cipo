@@ -1,4 +1,4 @@
-# teia
+# Cipó
 
 A native desktop mind map of agents, notes and terminals. Agents are Claude Code sessions, and Rex keeps them and the terminals running.
 
@@ -34,7 +34,7 @@ A native desktop mind map of agents, notes and terminals. Agents are Claude Code
 
 Any kind can have edges to any other. The file's name is the node's ID.
 
-`.teia/nodes/7f3a.md`:
+`.cipo/nodes/7f3a.md`:
 
 ```md
 +++
@@ -60,14 +60,14 @@ The template is ready. **Nothing sends yet.**
 - `dir` is copied from the node it's created from and can be changed, so many nodes can share a repo.
 - `version` goes up with each change. An edit names the version it was based on, so Claude and the user can't silently overwrite each other. The number alone would miss an edit by hand or a git checkout, so a version is written as `12-3fa9c1d2`: the number, for people, and a hash of the title, `dir` and text, which is what's compared. Edges don't count, so Claude adding a node doesn't get in the way of the user's typing. An edit replaces the whole text. The user can edit a note's, and Claude an agent's too. Terminals have none.
 - Edges are stored in the node they go out from, one per line, so git diffs stay small. Their order there is the order in the tree and on the map.
-- **The header is TOML**, between `+++` lines as in Hugo and Zola. Comments in it are kept when teia saves. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is a mistake in that file, never a guess. Edge kinds stay open, because users can add their own.
-- **A mistake in one file never stops the others.** teia never writes to a node's file that it can't read, whether that's a typo, a git conflict, no permission or a file that isn't UTF-8. It doesn't move or delete it either, gives its ID to no new node, and doesn't close its program. Every command that needs the node is refused with the mistake as the reason. In an open window the node stays as it last was, also in Focus, and text typed there is saved once the file is fixed. When teia opens with the mistake, the node isn't shown until then.
-- **An edge that leads nowhere** stays in its file and isn't drawn: to a missing node, as after a git merge, to its own node, or there twice. The bar tells, as in `pay.md: there is no node "7f3a"`, and the edges table has it as `Missing: 7f3a`, to remove it. If the node comes back, so does the edge. teia never makes one itself. If a node was deleted while a broken file led to it, that shows once the file is fixed.
+- **The header is TOML**, between `+++` lines as in Hugo and Zola. Comments in it are kept when Cipó saves. Text is always quoted, so an ID such as `1234` can't turn into a number. It's read into Rust types: an unknown field or kind is a mistake in that file, never a guess. Edge kinds stay open, because users can add their own.
+- **A mistake in one file never stops the others.** Cipó never writes to a node's file that it can't read, whether that's a typo, a git conflict, no permission or a file that isn't UTF-8. It doesn't move or delete it either, gives its ID to no new node, and doesn't close its program. Every command that needs the node is refused with the mistake as the reason. In an open window the node stays as it last was, also in Focus, and text typed there is saved once the file is fixed. When Cipó opens with the mistake, the node isn't shown until then.
+- **An edge that leads nowhere** stays in its file and isn't drawn: to a missing node, as after a git merge, to its own node, or there twice. The bar tells, as in `pay.md: there is no node "7f3a"`, and the edges table has it as `Missing: 7f3a`, to remove it. If the node comes back, so does the edge. Cipó never makes one itself. If a node was deleted while a broken file led to it, that shows once the file is fixed.
 - **A mistake is told once the files have been the same for a second**, because an editor may still be saving. It goes as soon as it's fixed.
-- **A mistake in `teia.toml`** stops nothing either. teia uses the default settings, or in an open window the last good ones, and the bar says what's wrong. For every file, that's its name, the line and the reason, such as `teia.toml, line 18: "wavy" isn't a line pattern` or `teia.toml, line 1: max_working_agents must be a whole number, without quotes`.
+- **A mistake in `cipo.toml`** stops nothing either. Cipó uses the default settings, or in an open window the last good ones, and the bar says what's wrong. For every file, that's its name, the line and the reason, such as `cipo.toml, line 18: "wavy" isn't a line pattern` or `cipo.toml, line 1: max_working_agents must be a whole number, without quotes`.
 - **Why not a graph format:** JSON Canvas needs a position and size for every node, and keeps a note's text in one JSON string, which diffs badly. PG Format fits nodes and edges, but not long markdown text. Both put the whole graph in one file, so parallel edits would collide.
 
-**Why terminals don't sleep.** Measured on rex 1.0.1, an idle shell costs about 3 MB with the current fish setup, including Rex's share, and almost no CPU. A Claude Code session costs about 180 MB. Rex keeps the shell running when nobody is viewing it, so teia only has to disconnect its view.
+**Why terminals don't sleep.** Measured on rex 1.0.1, an idle shell costs about 3 MB with the current fish setup, including Rex's share, and almost no CPU. A Claude Code session costs about 180 MB. Rex keeps the shell running when nobody is viewing it, so Cipó only has to disconnect its view.
 
 ## Edges
 
@@ -82,8 +82,8 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **All kinds work alike.** A kind is only a name and a line style, and no code may check for a particular one. The only one with a name in the code is `branches`, for when nobody has chosen: a project without edges, or a new node from Claude. A node can have several sources, and edges can form loops. Claude sees the name and direction through MCP and can use them as context.
 - An edge has a direction and a kind, and nothing else. Two nodes can have several edges, but only one of each kind in each direction.
 - **Direction:** an edge goes from the upper row in the tree to the lower one. A node points to what was started from it, a group to its members, and a node points to what it depends on.
-- **New kinds:** typing a new name in the edges table creates one. It's deleted with its last edge, counting archived ones. You choose the line pattern and teia picks the colour: for a new kind, whichever of each is used least.
-- **Looks** are stored in `teia.toml`, one section for each kind in use, as soon as the kinds change. Names and not colour codes, so every colour can be read, and a theme can change them. Comments in the file are kept.
+- **New kinds:** typing a new name in the edges table creates one. It's deleted with its last edge, counting archived ones. You choose the line pattern and Cipó picks the colour: for a new kind, whichever of each is used least.
+- **Looks** are stored in `cipo.toml`, one section for each kind in use, as soon as the kinds change. Names and not colour codes, so every colour can be read, and a theme can change them. Comments in the file are kept.
 
   ```toml
   [edges."depends on"]
@@ -122,11 +122,11 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **An agent starts only when somebody asks**: by opening it, with Resume, or with `start_node`. One that goes to sleep while it's open in Focus, or is lost when Rex restarts, stays asleep.
 - **A terminal** is `off` until first opened, and again after its shell exits or Rex restarts. Opening it gives a new shell in the same directory.
 - **Working and Running block Sleep, Archive and Delete.** Interrupt the agent or command first. This also means an agent can't stop, archive or delete itself, because it's working when it asks. Archive looks at everything inside the node too.
-- **Limit:** `max_working_agents` in `teia.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: teia helps to stay within it, but there can be more.
+- **Limit:** `max_working_agents` in `cipo.toml`, 9 by default. Only agents that are working count, not idle ones or those waiting for the user. It's a soft limit: Cipó helps to stay within it, but there can be more.
   - An agent can't send a message to one that isn't working yet, and is told why.
   - The pill in the bar shows how much of it is used.
   - The user can always type, and nothing that runs is ever stopped.
-- **Closing teia** stops nothing. Rex keeps agents and terminals running, and teia reconnects when it opens again.
+- **Closing Cipó** stops nothing. Rex keeps agents and terminals running, and Cipó reconnects when it opens again.
 
 ### Ways to start an agent
 
@@ -135,15 +135,15 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
 ### Recap
 
-- **Recap** is in the `…` menu of an agent that's on, as soon as its Claude Code can take messages. teia sends the agent a message that asks it to write one into its node, so it costs one turn, and shows in the conversation. Sleep never asks for one.
-- **Nothing else is ever sent to an agent**, and nothing that teia does by itself costs a request: not opening a project, Sleep, Resume, or closing the window.
-- The message goes to the socket where Claude Code takes messages from other sessions, not into the terminal. An agent that's working reads it at its next step. The `SessionStart` hook tells teia where the socket is, and `/clear` tells it again.
-- **teia checks the socket each time.** It has to be the user's own, and the program that listens there has to be the one that teia started for this node. The name of a socket is only a process number, so another session could have it by now.
-- If the message can't be handed over, the bar says so. Claude Code never answers on that socket, so teia can't tell whether the agent does it. The terminal shows that.
+- **Recap** is in the `…` menu of an agent that's on, as soon as its Claude Code can take messages. Cipó sends the agent a message that asks it to write one into its node, so it costs one turn, and shows in the conversation. Sleep never asks for one.
+- **Nothing else is ever sent to an agent**, and nothing that Cipó does by itself costs a request: not opening a project, Sleep, Resume, or closing the window.
+- The message goes to the socket where Claude Code takes messages from other sessions, not into the terminal. An agent that's working reads it at its next step. The `SessionStart` hook tells Cipó where the socket is, and `/clear` tells it again.
+- **Cipó checks the socket each time.** It has to be the user's own, and the program that listens there has to be the one that Cipó started for this node. The name of a socket is only a process number, so another session could have it by now.
+- If the message can't be handed over, the bar says so. Claude Code never answers on that socket, so Cipó can't tell whether the agent does it. The terminal shows that.
 - A recap is markdown with fixed headings: About, Where it stopped, What's next, Decisions, Files. Decisions records what was chosen and why, which is the hardest part to recover later from the code. The first open item in What's next is shown in the hover tip.
 - The agent saves it with `edit_node`, like any other edit: there's a toast with Undo.
 - **Transcript expired.** Claude Code deletes old transcripts, after 30 days by default (`cleanupPeriodDays`). The agent then keeps only its recap. Resume and Fork are greyed out with `transcript expired`, and it can't receive messages. A new agent can still be started from its recap.
-- teia checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. A missing one only counts as a new conversation if teia has noted that nothing was said in it yet. On another computer, the reason shown is `transcript not on this computer`.
+- Cipó checks for the transcript file each time it lists an agent's commands, so there is no expired state to store. A missing one only counts as a new conversation if Cipó has noted that nothing was said in it yet. On another computer, the reason shown is `transcript not on this computer`.
 
 ### Commands
 
@@ -162,10 +162,10 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 
 ### Scrollback
 
-teia saves none. It shows what Rex keeps: about 64 MiB per terminal, in memory, also while teia is closed.
+Cipó saves none. It shows what Rex keeps: about 64 MiB per terminal, in memory, also while Cipó is closed.
 
 - Terminals are created with `exit.on_completion: false`, so when a shell exits, its output stays until a new shell is started there.
-- **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. teia notices the new server `instance_id`, closes those blanks and marks the nodes `off`. The output is gone.
+- **After a Rex restart**, Rex reopens each terminal as a blank default shell in the same directory. Cipó notices the new server `instance_id`, closes those blanks and marks the nodes `off`. The output is gone.
 - Claude Code redraws an agent's conversation when it resumes. After a Rex restart they go to `asleep`, unless Rex has already resumed Claude itself.
 
 ### Archive
@@ -184,13 +184,13 @@ An archived node is kept forever, uses no RAM and is read-only. Agents keep thei
 
 An agent's title and its Claude session name are the same thing, whichever side changes it.
 
-- **teia to Claude:** teia's `SessionStart` and `UserPromptSubmit` hooks return the title as `sessionTitle`, which Claude Code documents as having the same effect as `/rename`. So a running agent gets the new name with its next prompt, and a sleeping one when it resumes. teia never types `/rename` into the terminal, because that could mix with unsent text.
-- **Claude to teia:** hooks receive `session_title`. If you use `/rename`, the node's title follows at the next hook.
-- teia stores the last name both sides agreed on, so it can tell which side changed. If both did, teia's title wins.
+- **Cipó to Claude:** Cipó's `SessionStart` and `UserPromptSubmit` hooks return the title as `sessionTitle`, which Claude Code documents as having the same effect as `/rename`. So a running agent gets the new name with its next prompt, and a sleeping one when it resumes. Cipó never types `/rename` into the terminal, because that could mix with unsent text.
+- **Claude to Cipó:** hooks receive `session_title`. If you use `/rename`, the node's title follows at the next hook.
+- Cipó stores the last name both sides agreed on, so it can tell which side changed. If both did, Cipó's title wins.
 
 ## Claude's tools
 
-`teia mcp` is a subcommand of the same binary. teia passes the node's ID when it starts an agent, so the server knows who is calling.
+`cipo mcp` is a subcommand of the same binary. Cipó passes the node's ID when it starts an agent, so the server knows who is calling.
 
 | Group | Tools |
 |---|---|
@@ -205,12 +205,12 @@ An agent's title and its Claude session name are the same thing, whichever side 
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
 - **`archive_node` and `restore_node`** take everything inside the node along, and `undo` takes an archiving back. `search_nodes` tells how many matches the archive has, and looks there when asked. The other tools that change or start something refuse an archived node.
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. `undo` brings it back.
-- **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. teia's instructions to every agent say so, and to change the map with these tools instead of its files.
-- **teia's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
-- **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through teia. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
+- **Only failures are reported back.** A tool that answers without an error has worked, so agents don't check it. An agent that passes on work assumes it gets done, and the other one writes back only if it can't do it, or was asked for an answer. Cipó's instructions to every agent say so, and to change the map with these tools instead of its files.
+- **Cipó's tools are loaded up front** (`alwaysLoad`), so an agent doesn't have to search for them first.
+- **The limit is checked by a `PreToolUse` hook** on Claude Code's `SendMessage`, because those messages don't pass through Cipó. A receiver counts as working for the first 10 seconds, so that many messages sent at once can't all slip through.
 - **Deleting keeps Claude Code's permission check**, which takes a few seconds in auto mode. It's rare, and archiving is the usual way.
 - `start_node` does what opening a node does, also for an agent with a recap, and answers like `create_node`. `stop_node` answers once the program is closed.
-- **teia never types into an agent**, and the only message of its own is the one that the user sends with Recap. Agents use Claude Code's `SendMessage`.
+- **Cipó never types into an agent**, and the only message of its own is the one that the user sends with Recap. Agents use Claude Code's `SendMessage`.
 
 ## Interface
 
@@ -284,14 +284,14 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 
 ## Storage
 
-Everything teia keeps is in `.teia/`, inside the project's folder:
+Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 
-- `nodes/<id>.md`, one per node, and `teia.toml` for settings and the looks of edge kinds.
+- `nodes/<id>.md`, one per node, and `cipo.toml` for settings and the looks of edge kinds.
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, pins and the change log. These only mean something on one machine.
-- There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
-- `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know, and when the file changes: Rex can report on a terminal before that's noted there.
-- **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. That goes for a file that has broken since too. teia only accepts `teia.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
+- There is no daemon. The app and each `cipo mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
+- `running.toml` is changed by the app and by each `cipo mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know, and when the file changes: Rex can report on a terminal before that's noted there.
+- **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. That goes for a file that has broken since too. Cipó only accepts `cipo.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
 - **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts. If a change can't be added, the user is told, and `.local/log.behind` is there until the next one is: meanwhile nothing can be undone, because the last one in the log isn't the latest.
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
@@ -302,24 +302,24 @@ Everything teia keeps is in `.teia/`, inside the project's folder:
 
 **Rex and libghostty come first.** We only write what neither of them does.
 
-Crates are split so that an edit rebuilds as little as possible. Only `ui` and `app` depend on Slint. In Cargo, `core` and `ui` are named `teia-core` and `teia-ui`, because a crate called `core` would shadow Rust's own.
+Crates are split so that an edit rebuilds as little as possible. Only `ui` and `app` depend on Slint. In Cargo, `core` and `ui` are named `cipo-core` and `cipo-ui`, because a crate called `core` would shadow Rust's own.
 
 | Crate | Role | Depends on |
 |---|---|---|
 | `core` | Nodes, rules, storage | |
 | `rex` | Rex client | |
 | `claude` | Starting Claude Code, hooks, the message for a recap | `core` |
-| `mcp-client` | Claude's tools: the MCP server behind `teia mcp` | `core`, `rex`, `claude` |
+| `mcp-client` | Claude's tools: the MCP server behind `cipo mcp` | `core`, `rex`, `claude` |
 | `term` | Terminal state from `ghostty-vt`, drawn to images | |
 | `ui` | Generated Slint code | |
-| `app` | The window, and the `teia` binary with its subcommands | All of them |
+| `app` | The window, and the `cipo` binary with its subcommands | All of them |
 
 | Need | Library |
 |---|---|
 | Window | Slint with winit and FemtoVG |
 | Rex connection | `tokio` on one worker thread, `tokio-tungstenite` over Rex's Unix socket |
 | MCP | `rmcp`, stdio server only |
-| Node headers, `teia.toml` | `serde` and `toml`; `toml_edit` to keep comments when saving |
+| Node headers, `cipo.toml` | `serde` and `toml`; `toml_edit` to keep comments when saving |
 | Files | `notify` to watch, `tempfile` for atomic writes, the standard library's `File::lock` |
 | Search | In memory, no database |
 
@@ -349,7 +349,7 @@ Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws
 
 **Later:** automatic sleep, git worktrees for parallel edits, a settings screen, free placement of nodes.
 
-Automatic sleep could lose unsent text or background tasks. Both can be detected now: Rex reports the tasks, and teia reads the prompt from the screen, which another version of Claude Code could change. When it comes: after 30 idle minutes, unless the node is open.
+Automatic sleep could lose unsent text or background tasks. Both can be detected now: Rex reports the tasks, and Cipó reads the prompt from the screen, which another version of Claude Code could change. When it comes: after 30 idle minutes, unless the node is open.
 
 ### Left out of the minimal version
 
@@ -371,11 +371,11 @@ Tested against rex 1.0.1.
 - A terminal stream is a binary snapshot (`GHOSTSNP`), then live output, with `rex1` markers for resizes, theme and exit. Decode it in steps: the visible screen is ready in under 1 ms, and an 8.9 MB history took 53 ms more. In 8 recordings the result matched Rex's own text exactly.
 - Rex already answers the program's queries to the terminal, so drop the replies `ghostty-vt` produces.
 - The server refuses more than 64 sessions by default, but allows 1024 blocks. So a map is one Rex session, with a window per running node, created with `session.new_window`. Blocks from `session.new_block` are in no window and can't be reopened after closing. A session holds 64 windows by default.
-- A shell's startup files can attach it to tmux. Every terminal then shows the user's own session. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so teia starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
-- `/clear` gives a conversation a new ID. teia starts Claude Code with a small plugin (`--plugin-dir`, written to `.local/claude-plugin/`) whose `SessionStart` hook runs `teia session` to save it. A plugin, because a user's `claude` may already pass `--settings`.
+- A shell's startup files can attach it to tmux. Every terminal then shows the user's own session. Startup files usually skip this when `TMUX` is set, but Rex removes that variable, so Cipó starts shells through `/usr/bin/env TMUX=`. Agents start through a shell that isn't interactive, where this doesn't happen.
+- `/clear` gives a conversation a new ID. Cipó starts Claude Code with a small plugin (`--plugin-dir`, written to `.local/claude-plugin/`) whose `SessionStart` hook runs `cipo session` to save it. A plugin, because a user's `claude` may already pass `--settings`.
 - Claude Code reports `working` for a whole turn, tools included, and `done` after it. While only a background shell is left, it's `working` with `1 shell still running`. It reports `idle` once it can take a prompt, and `blocked` while it asks whether to trust the folder.
 - Block methods need `session_id` as well as `block_id`. `data.connect` needs that session attached first.
 - A resize waits while another client owns the terminal. `session.own_block` with `mode: "take"` takes it over.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
-- If the folder to start a program in is missing, Rex uses the home folder without a word. teia checks it first.
+- If the folder to start a program in is missing, Rex uses the home folder without a word. Cipó checks it first.
 - With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.

@@ -5,7 +5,7 @@ use anyhow::{Error, anyhow};
 use serde::de::DeserializeOwned;
 use std::{fmt, io, path::Path};
 
-/// Something in a file that teia can't use.
+/// Something in a file that Cipó can't use.
 #[derive(Debug)]
 struct Mistake {
     /// Counted from 1. A field that's missing is on none.
@@ -77,7 +77,7 @@ fn reason(message: &str, key: &str) -> String {
         .unwrap_or_else(|| message.into())
 }
 
-/// Something has a name that teia doesn't know, or a field isn't there.
+/// Something has a name that Cipó doesn't know, or a field isn't there.
 fn unknown_name(message: &str, key: &str) -> Option<String> {
     let (problem, rest) = message.split_once(" `")?;
     // The name can hold anything, also what the parser puts around it.
@@ -159,7 +159,7 @@ mod tests {
 
     fn settings(text: &str) -> String {
         let error = Settings::parse(text).unwrap_err();
-        in_file(Path::new("/a/long/way/teia.toml"), &error).to_string()
+        in_file(Path::new("/a/long/way/cipo.toml"), &error).to_string()
     }
 
     fn node(text: &str) -> String {
@@ -176,18 +176,18 @@ mod tests {
         let wavy = settings("# mine\n[edges.needs]\nline = \"wavy\"\n");
         assert_eq!(
             wavy,
-            "teia.toml, line 3: \"wavy\" isn't a line pattern\nPossible: solid, dashes, dash-dot, \
+            "cipo.toml, line 3: \"wavy\" isn't a line pattern\nPossible: solid, dashes, dash-dot, \
              short-dashes, long-dashes, dense-dots, dash-two-dots, dots"
         );
         for (text, says) in [
             (
                 "[edges.x]\ncolor = \"#fff\"",
-                "teia.toml, line 2: \"#fff\" isn't the name of a colour",
+                "cipo.toml, line 2: \"#fff\" isn't the name of a colour",
             ),
-            ("max = 3", "teia.toml, line 1: there is no field \"max\""),
+            ("max = 3", "cipo.toml, line 1: there is no field \"max\""),
             (
                 "max_working_agents = 0",
-                "teia.toml: max_working_agents is at least 1",
+                "cipo.toml: max_working_agents is at least 1",
             ),
         ] {
             assert_eq!(first_line(&settings(text)), says);
@@ -223,7 +223,7 @@ mod tests {
                 "this must be a whole number, without quotes",
             ),
         ] {
-            assert_eq!(settings(text), format!("teia.toml, line 1: {says}"));
+            assert_eq!(settings(text), format!("cipo.toml, line 1: {says}"));
         }
         for (field, says) in [
             ("dir = 3", "dir must be text in quotes"),
@@ -255,14 +255,14 @@ mod tests {
             let (first, possible) = error.split_once('\n').unwrap();
             assert_eq!(
                 first,
-                format!("teia.toml, line 1: \"{shown}\" isn't a line pattern")
+                format!("cipo.toml, line 1: \"{shown}\" isn't a line pattern")
             );
             assert!(possible.starts_with("Possible: solid, dashes, "), "{error}");
             let error = settings(&format!("\"{name}\" = 1"));
             assert_eq!(
                 error,
                 format!(
-                    "teia.toml, line 1: there is no field \"{shown}\"\n\
+                    "cipo.toml, line 1: there is no field \"{shown}\"\n\
                      Possible: max_working_agents, edges"
                 )
             );
@@ -289,7 +289,7 @@ mod tests {
         ] {
             assert_eq!(
                 first_line(&settings(text)),
-                format!("teia.toml, line 1: {says}")
+                format!("cipo.toml, line 1: {says}")
             );
         }
     }

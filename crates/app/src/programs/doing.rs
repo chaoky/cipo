@@ -1,5 +1,5 @@
+use cipo_core::{Program, Terminal};
 use rex::{Activity, Status};
-use teia_core::{Program, Terminal};
 
 /// What a node's program is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]

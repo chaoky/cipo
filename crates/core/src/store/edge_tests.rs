@@ -15,10 +15,10 @@ line = "dots"
 fn shop(settings: Option<&str>) -> tempfile::TempDir {
     let folder = sample(&[("a", "b needs, b groups"), ("b", ""), ("c", "b needs")]);
     if let Some(settings) = settings {
-        fs::write(folder.path().join(".teia/teia.toml"), settings).unwrap();
+        fs::write(folder.path().join(".cipo/cipo.toml"), settings).unwrap();
     }
     for id in ["a", "c"] {
-        let file = folder.path().join(format!(".teia/nodes/{id}.md"));
+        let file = folder.path().join(format!(".cipo/nodes/{id}.md"));
         let text = fs::read_to_string(&file).unwrap();
         fs::write(file, text.replace("title", "# mine\ntitle")).unwrap();
     }
@@ -73,12 +73,12 @@ fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
 }
 
 fn settings(folder: &Path) -> Option<String> {
-    fs::read_to_string(folder.join(".teia/teia.toml")).ok()
+    fs::read_to_string(folder.join(".cipo/cipo.toml")).ok()
 }
 
 /// The files that git would see, without the versions of nodes.
 fn files(folder: &Path) -> BTreeMap<PathBuf, String> {
-    let folders = [folder.join(".teia"), folder.join(".teia/nodes")];
+    let folders = [folder.join(".cipo"), folder.join(".cipo/nodes")];
     let files = folders
         .iter()
         .flat_map(|folder| fs::read_dir(folder).unwrap());
@@ -161,7 +161,7 @@ fn comments_and_other_settings_survive() {
     );
     assert_eq!(kinds(folder), ["blocks", "groups", "waits for"]);
     for id in ["a", "c"] {
-        let text = fs::read_to_string(folder.join(format!(".teia/nodes/{id}.md"))).unwrap();
+        let text = fs::read_to_string(folder.join(format!(".cipo/nodes/{id}.md"))).unwrap();
         assert!(text.contains("# mine\ntitle"), "{text}");
     }
 }
@@ -178,7 +178,7 @@ fn a_change_to_a_kind_that_changes_nothing_leaves_no_trace() {
     };
     by_user(folder, same).unwrap();
     assert_eq!(settings(folder), None);
-    assert!(!folder.join(".teia/.local/log.jsonl").exists());
+    assert!(!folder.join(".cipo/.local/log.jsonl").exists());
 }
 
 /// One of each command that can be undone, on the edges of the shop.
@@ -223,8 +223,8 @@ fn undo_leaves_everything_alone_if_what_it_is_about_has_changed_since() {
     for (edited, old, new, title) in [
         ("nodes/c.md", waits, "kind = \"blocks\"", "c"),
         ("nodes/c.md", "title = \"c\"", "title = \"c\" # mine", ""),
-        ("teia.toml", "# not more", "# mine", ""),
-        ("teia.toml", "dots", "dashes", "teia.toml"),
+        ("cipo.toml", "# not more", "# mine", ""),
+        ("cipo.toml", "dots", "dashes", "cipo.toml"),
         (
             "nodes/b.md",
             "edges = []",
@@ -235,7 +235,7 @@ fn undo_leaves_everything_alone_if_what_it_is_about_has_changed_since() {
         let folder = shop(Some(LOOKS));
         let folder = folder.path();
         let renamed = by_user(folder, rename("needs", "waits for")).unwrap();
-        let file = folder.join(".teia").join(edited);
+        let file = folder.join(".cipo").join(edited);
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains(old), "{text}");
         fs::write(&file, text.replace(old, new)).unwrap();
@@ -325,7 +325,7 @@ fn a_rename_that_was_interrupted_is_finished() {
 /// Whatever is edited, and whenever, a kind never falls in two.
 #[test]
 fn a_rename_that_was_interrupted_gives_way_to_an_edit_as_a_whole() {
-    for edited in ["nodes/a.md", "nodes/c.md", "teia.toml"] {
+    for edited in ["nodes/a.md", "nodes/c.md", "cipo.toml"] {
         for stop in 0..=3 {
             let folder = shop(Some(LOOKS));
             let folder = folder.path();
@@ -335,7 +335,7 @@ fn a_rename_that_was_interrupted_gives_way_to_an_edit_as_a_whole() {
             for step in steps(&plan.entry).take(stop) {
                 step.take(folder).unwrap();
             }
-            let file = folder.join(".teia").join(edited);
+            let file = folder.join(".cipo").join(edited);
             let text = fs::read_to_string(&file).unwrap() + "# By hand\n";
             fs::write(&file, &text).unwrap();
             let kinds = kinds(folder);
@@ -349,11 +349,11 @@ fn a_rename_that_was_interrupted_gives_way_to_an_edit_as_a_whole() {
 /// Without any crash, an editor can save just after the project was read.
 #[test]
 fn a_rename_does_not_overwrite_an_edit_made_while_deciding() {
-    for (edited, title) in [("nodes/c.md", "c"), ("teia.toml", "teia.toml")] {
+    for (edited, title) in [("nodes/c.md", "c"), ("cipo.toml", "cipo.toml")] {
         let folder = shop(Some(LOOKS));
         let folder = folder.path();
         let plan = plan(folder, rename("needs", "waits for"));
-        let file = folder.join(".teia").join(edited);
+        let file = folder.join(".cipo").join(edited);
         let text = fs::read_to_string(&file).unwrap();
         fs::write(&file, text + "# By hand\n").unwrap();
         let before = files(folder);
@@ -374,22 +374,22 @@ fn edges_can_change_while_the_settings_cannot_be_used() {
     let refused = by_user(folder, rename("needs", "x"))
         .unwrap_err()
         .to_string();
-    let reason = "Kinds can't be changed: teia.toml, line 2: \"wavy\" isn't a line pattern";
+    let reason = "Kinds can't be changed: cipo.toml, line 2: \"wavy\" isn't a line pattern";
     assert!(refused.starts_with(reason), "{refused}");
     assert_eq!((settings(folder), kinds(folder).len()), (text, 2));
 
     // Behind a link they can be read, but a project from somebody else could lead anywhere.
     let folder = shop(None);
-    let outside = folder.path().join("teia.toml");
+    let outside = folder.path().join("cipo.toml");
     fs::write(&outside, LOOKS).unwrap();
-    symlink(&outside, folder.path().join(".teia/teia.toml")).unwrap();
+    symlink(&outside, folder.path().join(".cipo/cipo.toml")).unwrap();
     by_user(folder.path(), add("blocks", to("a"))).unwrap();
     let nothing = Programs::new();
     let error = change(folder.path(), restyle("needs"), &Actor::User, &nothing).map(drop);
     assert!(error.is_ok(), "it has dots already");
     let error = change(folder.path(), restyle("groups"), &Actor::User, &nothing).unwrap_err();
     assert!(
-        format!("{error:#}").contains("teia.toml is a link"),
+        format!("{error:#}").contains("cipo.toml is a link"),
         "{error:#}"
     );
     assert_eq!(fs::read_to_string(outside).unwrap(), LOOKS);

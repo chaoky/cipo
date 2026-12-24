@@ -3,6 +3,7 @@
 mod shop;
 
 use app::{App, Config, Message, ui::Keyboard};
+use cipo_core::{Edge, Local, Terminal};
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{
@@ -10,7 +11,6 @@ use slint::{
     platform::{Key, WindowEvent},
 };
 use std::{fs, fs::Permissions, os::unix::fs::PermissionsExt, time::Duration};
-use teia_core::{Edge, Local, Terminal};
 
 /// Until a toast is gone.
 const TOAST: Duration = Duration::from_millis(8100);
@@ -26,22 +26,22 @@ impl Shop {
     }
 
     fn toast(&self) -> String {
-        self.teia().get_toast().text.into()
+        self.cipo().get_toast().text.into()
     }
 
     fn problem(&self) -> String {
-        self.teia().get_problem().into()
+        self.cipo().get_problem().into()
     }
 
     fn selected(&self) -> String {
-        self.teia().get_selected().title.into()
+        self.cipo().get_selected().title.into()
     }
 
     /// Goes on with Tab until this has the keyboard.
     fn tab_to(&self, part: Keyboard, key: &str) {
         for _ in 0..60 {
-            let teia = self.teia();
-            if teia.get_keyboard() == part && (key.is_empty() || teia.get_keyboard_key() == key) {
+            let cipo = self.cipo();
+            if cipo.get_keyboard() == part && (key.is_empty() || cipo.get_keyboard_key() == key) {
                 return;
             }
             self.keys(&[Key::Tab]);
@@ -51,12 +51,12 @@ impl Shop {
 
     /// A shortcut works wherever the keyboard is, unless nobody has it.
     fn assert_keys_arrive(&self) {
-        if !self.teia().get_has_selection() {
+        if !self.cipo().get_has_selection() {
             self.app.send(Message::Select("a".into()));
         }
-        let focus = self.teia().get_focus();
+        let focus = self.cipo().get_focus();
         self.switch_view();
-        assert_ne!(self.teia().get_focus(), focus, "nobody has the keyboard");
+        assert_ne!(self.cipo().get_focus(), focus, "nobody has the keyboard");
         self.switch_view();
     }
 }
@@ -78,7 +78,7 @@ fn a_node_is_deleted_with_the_mouse_and_comes_back() {
     assert_eq!(shop.project().get("a").unwrap().edges, before);
     assert_eq!(shop.body("b"), "First\n\nSecond");
     assert_eq!((shop.selected(), shop.toast()), ("Beta".into(), "".into()));
-    assert!(shop.find("Undo").is_none() && !shop.teia().get_focus());
+    assert!(shop.find("Undo").is_none() && !shop.cipo().get_focus());
 
     // There's nothing more to undo, and that's no problem.
     shop.undo_keys();
@@ -98,12 +98,12 @@ fn a_node_is_deleted_and_comes_back_with_the_keyboard_alone() {
     assert!(shop.find("Delete").is_some());
     shop.keys(&[Key::Escape]);
     assert!(shop.find("Delete").is_none());
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Actions);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Actions);
     shop.keys(&[Key::Return]);
     shop.keys(&[Key::Return]);
     assert!(!shop.has("b"));
     assert_eq!(
-        shop.teia().get_keyboard(),
+        shop.cipo().get_keyboard(),
         Keyboard::Actions,
         "for what's selected now"
     );
@@ -123,7 +123,7 @@ fn a_node_is_deleted_and_comes_back_with_the_keyboard_alone() {
     shop.tab_to(Keyboard::Actions, "");
     shop.keys(&[Key::Return]);
     shop.keys(&[Key::Return]);
-    assert!(!shop.has("e") && !shop.teia().get_has_selection());
+    assert!(!shop.has("e") && !shop.cipo().get_has_selection());
     shop.undo_keys();
     assert!(shop.has("e"));
     shop.assert_keys_arrive();
@@ -145,7 +145,7 @@ enum How {
 fn assert_enter_opens_beta(shop: &Shop) {
     assert_eq!(shop.selected(), "Beta");
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_focus());
+    assert!(shop.cipo().get_focus());
     assert_eq!(shop.selected(), "Beta");
 }
 
@@ -171,8 +171,8 @@ fn a_node_that_is_back_gets_the_keyboard_from_a_row_a_card_or_the_toast() {
                 }
             }
             assert!(shop.has("b"));
-            let teia = shop.teia();
-            let now = (teia.get_keyboard(), teia.get_keyboard_key());
+            let cipo = shop.cipo();
+            let now = (cipo.get_keyboard(), cipo.get_keyboard_key());
             assert_eq!((now.0, &now.1[..]), goes_to, "from {part:?} by {how:?}");
             assert_enter_opens_beta(&shop);
         });
@@ -183,29 +183,29 @@ fn a_node_that_is_back_gets_the_keyboard_from_a_row_a_card_or_the_toast() {
 fn undo_leaves_the_keyboard_in_the_search() {
     let shop = open();
     shop.delete("b");
-    shop.teia().invoke_enter_search();
+    shop.cipo().invoke_enter_search();
     mock_elapsed_time(FRAME);
     shop.write("al");
     shop.click_on("Undo");
     assert!(shop.has("b"));
     shop.write("p");
-    assert_eq!(shop.teia().get_search(), "alp");
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Search);
+    assert_eq!(shop.cipo().get_search(), "alp");
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Search);
 }
 
 #[test]
 fn undo_leaves_the_keyboard_in_the_table() {
     let shop = open();
     shop.delete("b");
-    shop.teia().invoke_enter_table();
+    shop.cipo().invoke_enter_table();
     mock_elapsed_time(FRAME);
     shop.write("Em");
     shop.click_on("Undo");
     assert!(shop.has("b"));
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Link);
-    assert_eq!(shop.teia().get_keyboard_key(), "node");
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Link);
+    assert_eq!(shop.cipo().get_keyboard_key(), "node");
     shop.write("p");
-    assert!(shop.teia().get_link_node().ends_with('p'));
+    assert!(shop.cipo().get_link_node().ends_with('p'));
 }
 
 #[test]
@@ -227,13 +227,13 @@ fn undo_saves_a_name_or_a_text_and_gives_its_keyboard_to_no_node() {
                 saved.iter().filter(|text| text.ends_with("Mine")).count(),
                 1
             );
-            assert_eq!(shop.teia().get_keyboard(), Keyboard::Other);
+            assert_eq!(shop.cipo().get_keyboard(), Keyboard::Other);
 
             // It has closed, so what comes next neither ends up elsewhere nor opens anything.
             shop.write("lost");
             shop.keys(&[Key::Return]);
             assert_eq!([shop.body("t"), shop.title("t")], saved);
-            assert!(!shop.teia().get_focus() && shop.teia().get_search().is_empty());
+            assert!(!shop.cipo().get_focus() && shop.cipo().get_search().is_empty());
             shop.assert_keys_arrive();
         });
     }
@@ -243,15 +243,15 @@ fn undo_saves_a_name_or_a_text_and_gives_its_keyboard_to_no_node() {
 fn undo_gives_the_keyboard_of_a_terminal_to_no_node() {
     let shop = with_an_agent_that_is_on();
     shop.switch_view();
-    assert!(shop.teia().get_terminal());
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Content);
+    assert!(shop.cipo().get_terminal());
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Content);
     shop.claude_deletes("b");
     shop.reload();
     shop.click_on("Undo");
     assert_eq!(shop.selected(), "Beta");
-    assert!(![Keyboard::Row, Keyboard::Card].contains(&shop.teia().get_keyboard()));
+    assert!(![Keyboard::Row, Keyboard::Card].contains(&shop.cipo().get_keyboard()));
     shop.keys(&[Key::Return]);
-    assert!(!shop.teia().get_focus(), "Enter was for the terminal");
+    assert!(!shop.cipo().get_focus(), "Enter was for the terminal");
     shop.assert_keys_arrive();
 }
 
@@ -261,10 +261,10 @@ fn undoing_in_a_field_is_about_what_was_typed_there() {
     shop.delete("e");
     shop.edit("b");
     shop.undo_keys();
-    assert!(!shop.has("e") && shop.teia().get_writing());
+    assert!(!shop.has("e") && shop.cipo().get_writing());
     shop.write("12");
     shop.undo_keys();
-    assert!(!shop.teia().get_draft().contains("12"));
+    assert!(!shop.cipo().get_draft().contains("12"));
     assert!(!shop.has("e"));
     shop.keys(&[Key::Escape]);
 
@@ -274,7 +274,7 @@ fn undoing_in_a_field_is_about_what_was_typed_there() {
     });
     mock_elapsed_time(FRAME);
     shop.undo_keys();
-    assert!(!shop.has("e") && shop.teia().get_naming());
+    assert!(!shop.has("e") && shop.cipo().get_naming());
     shop.keys(&[Key::Escape]);
 
     // The text and the name are as they were, so this is still about the deletion.
@@ -289,7 +289,7 @@ fn what_was_typed_in_a_deleted_note_comes_back_with_it() {
     shop.write(", and more");
     shop.click_on("Actions");
     shop.click_on("Delete");
-    assert!(!shop.has("b") && !shop.teia().get_focus());
+    assert!(!shop.has("b") && !shop.cipo().get_focus());
     assert_eq!((shop.conflict(), shop.problem()), ("".into(), "".into()));
     shop.undo_keys();
     assert!(shop.body("b").ends_with("Second, and more"));
@@ -347,7 +347,7 @@ fn several_deletions_are_undone_from_one_toast() {
     }
     shop.click_on("Undo");
     assert_eq!(shop.toast(), "");
-    let edges = |project: &teia_core::Project| project.get("a").unwrap().edges.clone();
+    let edges = |project: &cipo_core::Project| project.get("a").unwrap().edges.clone();
     assert_eq!(shop.project().nodes.len(), 4);
     assert_eq!(edges(&shop.project()), edges(&before));
     assert_enter_opens_beta_from_its_card(&shop);
@@ -415,9 +415,9 @@ fn what_somebody_else_has_undone_is_not_undone_twice() {
     mock_elapsed_time(TOAST);
     shop.claude_deletes("b");
     shop.reload();
-    let offer = teia_core::store::own_latest(shop.folder.path(), "a").unwrap();
-    let claude = teia_core::Actor::Agent("a".into());
-    let undone = teia_core::store::undo(shop.folder.path(), &offer, &claude);
+    let offer = cipo_core::store::own_latest(shop.folder.path(), "a").unwrap();
+    let claude = cipo_core::Actor::Agent("a".into());
+    let undone = cipo_core::store::undo(shop.folder.path(), &offer, &claude);
     undone.unwrap().unwrap();
     shop.click_on("Undo");
     assert_eq!(shop.problem(), "This can't be undone any more.");
@@ -517,8 +517,8 @@ fn the_latest_deletion_can_be_undone_after_a_restart() {
 fn an_impossible_action_is_greyed_out_and_says_why() {
     let shop = open();
     let local = "[nodes.b]\nterminal = [\"s\", \"b\"]\n";
-    fs::create_dir_all(shop.folder.path().join(".teia/.local")).unwrap();
-    fs::write(shop.folder.path().join(".teia/.local/running.toml"), local).unwrap();
+    fs::create_dir_all(shop.folder.path().join(".cipo/.local")).unwrap();
+    fs::write(shop.folder.path().join(".cipo/.local/running.toml"), local).unwrap();
     shop.reload();
     shop.app.send(Message::Select("b".into()));
     mock_elapsed_time(FRAME);
@@ -548,8 +548,8 @@ fn the_keyboard_goes_on_when_what_had_it_disappears() {
         shop.tab_to(part, key);
         shop.claude_deletes("b");
         shop.reload();
-        let teia = shop.teia();
-        let now = (teia.get_keyboard(), teia.get_keyboard_key().to_string());
+        let cipo = shop.cipo();
+        let now = (cipo.get_keyboard(), cipo.get_keyboard_key().to_string());
         shop.assert_keys_arrive();
         shop.undo_keys();
         assert!(shop.has("b"));
@@ -562,16 +562,16 @@ fn the_keyboard_goes_on_when_what_had_it_disappears() {
 
     // The tree itself, the map, and parts of the bar.
     shop.tab_to(Keyboard::Row, "a/b");
-    shop.teia().set_sidebar(false);
+    shop.cipo().set_sidebar(false);
     mock_elapsed_time(FRAME);
     shop.assert_keys_arrive();
-    shop.teia().set_sidebar(true);
+    shop.cipo().set_sidebar(true);
     mock_elapsed_time(FRAME);
     shop.tab_to(Keyboard::Card, "a");
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_focus());
+    assert!(shop.cipo().get_focus());
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_writing(), "the text has it now");
+    assert!(shop.cipo().get_writing(), "the text has it now");
     shop.keys(&[Key::Escape]);
     shop.switch_view();
     for part in [Keyboard::Title, Keyboard::Actions] {
@@ -582,7 +582,7 @@ fn the_keyboard_goes_on_when_what_had_it_disappears() {
         mock_elapsed_time(FRAME);
         shop.assert_keys_arrive();
     }
-    let settings = shop.folder.path().join(".teia/teia.toml");
+    let settings = shop.folder.path().join(".cipo/cipo.toml");
     fs::write(&settings, "?").unwrap();
     shop.reload();
     mock_elapsed_time(Duration::from_secs(1));
@@ -603,7 +603,7 @@ fn a_new_element_does_not_take_the_keyboard_from_a_text() {
     shop.claude_edits("e", Some("Aaa"), None);
     shop.reload();
     shop.write("2");
-    assert!(shop.teia().get_writing() && shop.teia().get_draft().ends_with("12"));
+    assert!(shop.cipo().get_writing() && shop.cipo().get_draft().ends_with("12"));
     let cards = ElementHandle::find_by_accessible_label(shop.app.window(), "Aaa");
     assert!(cards.count() > 0);
 }
@@ -629,9 +629,9 @@ fn the_keyboard_goes_on_when_the_box_that_had_it_disappears() {
     open_at_the_first_box(&shop);
     shop.claude_edits("t", None, Some("Plain"));
     shop.reload();
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Content);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Content);
     shop.keys(&[Key::Return]);
-    assert!(shop.teia().get_writing(), "the text itself has it");
+    assert!(shop.cipo().get_writing(), "the text itself has it");
 }
 
 fn open_at_the_first_box(shop: &Shop) {
@@ -651,7 +651,7 @@ fn a_box_that_moves_keeps_the_keyboard_or_hands_it_on() {
     ] {
         shop.claude_edits("t", None, Some(text));
         shop.reload();
-        let now = shop.teia().get_keyboard();
+        let now = shop.cipo().get_keyboard();
         assert!([Keyboard::Task, Keyboard::Content].contains(&now), "{text}");
         shop.assert_keys_arrive();
         on_the_text(&shop);
@@ -664,7 +664,7 @@ fn on_the_text(shop: &Shop) {
     mock_elapsed_time(FRAME);
     if shop.body("t").contains("- [") {
         for _ in 0..60 {
-            if shop.teia().get_keyboard() == Keyboard::Task {
+            if shop.cipo().get_keyboard() == Keyboard::Task {
                 return;
             }
             shop.keys(&[Key::Tab]);
@@ -679,13 +679,13 @@ fn the_keyboard_goes_on_when_buttons_beside_the_tree_or_on_the_map_are_hidden() 
     shop.app.send(Message::Select("a".into()));
     mock_elapsed_time(FRAME);
     shop.tab_to(Keyboard::Sidebar, "new");
-    shop.teia().set_sidebar(false);
+    shop.cipo().set_sidebar(false);
     mock_elapsed_time(FRAME);
     shop.assert_keys_arrive();
     shop.tab_to(Keyboard::Map, "Fit all");
     shop.app.send(Message::Open("a".into()));
     mock_elapsed_time(FRAME);
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Content);
+    assert_eq!(shop.cipo().get_keyboard(), Keyboard::Content);
     shop.assert_keys_arrive();
 }
 
@@ -734,7 +734,7 @@ fn an_item_that_has_just_become_another_one_is_not_chosen() {
     assert!(shop.find("Alternatives").is_some(), "the menu stays open");
     mock_elapsed_time(PAUSE);
     shop.keys(&[Key::DownArrow, Key::Return]);
-    assert_eq!(shop.teia().get_followed().label, "Groups");
+    assert_eq!(shop.cipo().get_followed().label, "Groups");
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn a_toast_that_has_just_changed_does_nothing_yet() {
     shop.claude_deletes("t");
     shop.reload();
     shop.click_on("Drop");
-    assert!(shop.teia().get_draft().ends_with("Mine") && !shop.conflict().is_empty());
+    assert!(shop.cipo().get_draft().ends_with("Mine") && !shop.conflict().is_empty());
     mock_elapsed_time(PAUSE);
     shop.click_on("Drop");
     assert_eq!(shop.conflict(), "");
@@ -768,7 +768,7 @@ fn a_toast_that_has_just_changed_does_nothing_yet() {
 fn a_deletion_that_is_not_in_the_log_does_not_bring_back_the_one_before() {
     let shop = open();
     shop.delete("t");
-    let log = shop.folder.path().join(".teia/.local/log.jsonl");
+    let log = shop.folder.path().join(".cipo/.local/log.jsonl");
     fs::set_permissions(&log, Permissions::from_mode(0o444)).unwrap();
     shop.delete("e");
     assert!(shop.problem().contains("can't be undone"));
@@ -779,7 +779,7 @@ fn a_deletion_that_is_not_in_the_log_does_not_bring_back_the_one_before() {
 }
 
 fn labels(shop: &Shop) -> Vec<String> {
-    let kinds = shop.teia().get_kinds();
+    let kinds = shop.cipo().get_kinds();
     kinds.iter().map(|kind| kind.label.to_string()).collect()
 }
 

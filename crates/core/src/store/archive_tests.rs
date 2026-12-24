@@ -62,7 +62,7 @@ fn resting(folder: &Path) -> Programs {
 /// The files of both folders, by name.
 fn files(folder: &Path) -> BTreeMap<String, String> {
     let names = |shelf: &'static str| {
-        let files = fs::read_dir(folder.join(".teia").join(shelf)).into_iter();
+        let files = fs::read_dir(folder.join(".cipo").join(shelf)).into_iter();
         let files = files
             .flatten()
             .map(|entry| entry.unwrap().file_name().into_string());
@@ -71,14 +71,14 @@ fn files(folder: &Path) -> BTreeMap<String, String> {
     let names = names("nodes").chain(names("archive"));
     names
         .map(|name| {
-            let text = fs::read_to_string(folder.join(".teia").join(&name)).unwrap();
+            let text = fs::read_to_string(folder.join(".cipo").join(&name)).unwrap();
             (name, text)
         })
         .collect()
 }
 
 fn write(folder: &Path, name: &str, text: &str) {
-    let path = folder.join(".teia").join(name);
+    let path = folder.join(".cipo").join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }

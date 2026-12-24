@@ -1,6 +1,6 @@
 //! The changes made to a project on this computer, one JSON object per line and the oldest first.
 
-use crate::files::{inside, local_folder, remove, teia_folder, without_link};
+use crate::files::{cipo_folder, inside, local_folder, remove, without_link};
 use anyhow::Result;
 use std::{
     fs::{self, File, OpenOptions},
@@ -51,14 +51,14 @@ pub fn fall_behind(project: &Path) -> Result<()> {
 }
 
 fn is_behind(project: &Path) -> bool {
-    let note = teia_folder(project).join(BEHIND);
+    let note = cipo_folder(project).join(BEHIND);
     note.symlink_metadata().is_ok()
 }
 
 /// The lines from the newest to the oldest. None if the last one isn't whole, or missing. They end early where the
 /// log can't be read.
 pub fn backwards(project: &Path) -> impl Iterator<Item = String> {
-    let folder = teia_folder(project).join(".local");
+    let folder = cipo_folder(project).join(".local");
     let names = (!is_behind(project)).then_some([NAME, OLD]);
     // Without the newer file, nobody knows what came after the older one.
     let files = names.into_iter().flatten();
@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     fn read(folder: &Path, name: &str) -> String {
-        fs::read_to_string(folder.join(".teia/.local").join(name)).unwrap_or_default()
+        fs::read_to_string(folder.join(".cipo/.local").join(name)).unwrap_or_default()
     }
 
     #[test]
@@ -165,7 +165,7 @@ mod tests {
         append("one");
         append("two");
         assert_eq!(read(folder, NAME), "one\ntwo\n");
-        let path = folder.join(".teia/.local").join(NAME);
+        let path = folder.join(".cipo/.local").join(NAME);
         for (torn, whole) in [("one\ntw", "one\nthree\n"), ("on", "three\n")] {
             fs::write(&path, torn).unwrap();
             append("three");
@@ -184,7 +184,7 @@ mod tests {
             append(folder, &line, FULL).unwrap();
             assert_eq!(last(), Some(line));
         }
-        let path = folder.join(".teia/.local").join(NAME);
+        let path = folder.join(".cipo/.local").join(NAME);
         for (text, line) in [("", None), ("one\ntw", None), ("one\n", Some("one"))] {
             fs::write(&path, text).unwrap();
             assert_eq!(last().as_deref(), line);

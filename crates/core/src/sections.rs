@@ -1,4 +1,4 @@
-//! Changes the `[edges.…]` sections of `teia.toml` without rewriting it, because it's the user's file too.
+//! Changes the `[edges.…]` sections of `cipo.toml` without rewriting it, because it's the user's file too.
 
 use crate::{
     comments::{give_to_next, split_off_loose},

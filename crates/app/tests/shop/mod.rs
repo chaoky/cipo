@@ -1,14 +1,14 @@
 //! A small project in the real window, on Slint's testing backend and without Rex. Used by several tests.
 #![allow(dead_code, reason = "each file of tests uses a part of it")]
 
-use app::{App, Config, Message, ui::Teia};
+use app::{App, Config, Message, ui::Cipo};
+use cipo_core::{Actor, Command, Edit, Programs, Project, store};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
 use slint::{
     ComponentHandle, LogicalPosition, SharedString,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{fs, path::PathBuf, rc::Rc, time::Duration};
-use teia_core::{Actor, Command, Edit, Programs, Project, store};
 
 pub const FRAME: Duration = Duration::from_millis(16);
 /// Long enough for two clicks not to be a double click.
@@ -27,7 +27,7 @@ pub struct Shop {
 pub fn open() -> Shop {
     init_no_event_loop();
     let folder = tempfile::tempdir().unwrap();
-    let nodes = folder.path().join(".teia/nodes");
+    let nodes = folder.path().join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let edge = "edges = [{ to = \"b\", kind = \"branches\" }]\n";
     for (id, title, edges, body) in [
@@ -48,12 +48,12 @@ pub fn open() -> Shop {
 }
 
 impl Shop {
-    pub fn teia(&self) -> Teia<'_> {
+    pub fn cipo(&self) -> Cipo<'_> {
         self.app.window().global()
     }
 
     pub fn file(&self, id: &str) -> PathBuf {
-        self.folder.path().join(format!(".teia/nodes/{id}.md"))
+        self.folder.path().join(format!(".cipo/nodes/{id}.md"))
     }
 
     pub fn body(&self, id: &str) -> String {
@@ -84,7 +84,7 @@ impl Shop {
         self.project().get(id).is_some()
     }
 
-    /// As `teia mcp` does it for the agent with the title "Alpha".
+    /// As `cipo mcp` does it for the agent with the title "Alpha".
     pub fn claude_deletes(&self, id: &str) {
         let (node, seen) = (id.into(), None);
         let command = Command::Delete { node, seen };
@@ -93,7 +93,7 @@ impl Shop {
         done.unwrap().unwrap();
     }
 
-    /// As `teia mcp` does it, in a process of its own.
+    /// As `cipo mcp` does it, in a process of its own.
     pub fn claude_edits(&self, id: &str, title: Option<&str>, text: Option<&str>) {
         let edit = Edit {
             node: id.into(),
@@ -159,7 +159,7 @@ impl Shop {
         self.app.send(Message::Open(id.into()));
         self.app.send(Message::EditText(None));
         mock_elapsed_time(FRAME);
-        assert!(self.teia().get_writing());
+        assert!(self.cipo().get_writing());
     }
 
     pub fn undo_keys(&self) {
@@ -197,7 +197,7 @@ impl Shop {
     }
 
     pub fn conflict(&self) -> String {
-        self.teia().get_conflict().text.into()
+        self.cipo().get_conflict().text.into()
     }
 }
 
