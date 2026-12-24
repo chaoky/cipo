@@ -2,6 +2,7 @@
 name = "term"
 version.workspace = true
 edition.workspace = true
+description = "A terminal's screen: state from ghostty-vt, drawn to one image per row"
 
 [dependencies]
 anyhow = { workspace = true }

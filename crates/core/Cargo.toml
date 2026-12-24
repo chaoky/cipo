@@ -2,6 +2,7 @@
 name = "teia-core"
 version.workspace = true
 edition.workspace = true
+description = "Nodes, the files they live in, and their layout in the tree and on the map"
 
 [dependencies]
 anyhow = { workspace = true }

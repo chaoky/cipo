@@ -2,6 +2,7 @@
 name = "rex"
 version.workspace = true
 edition.workspace = true
+description = "A client for Rex, which keeps shells and agents running while teia is closed"
 
 [dependencies]
 anyhow = { workspace = true }

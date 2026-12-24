@@ -2,6 +2,7 @@
 name = "app"
 version.workspace = true
 edition.workspace = true
+description = "The teia window: a mind map of Claude Code agents, notes and terminals"
 
 [[bin]]
 name = "teia"
