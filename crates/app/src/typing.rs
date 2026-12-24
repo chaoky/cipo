@@ -427,15 +427,12 @@ impl Naming {
         let (what, was) = (&self.what, &self.was);
         let now = self.name_now(project)?;
         Some(match (self.problem.as_ref()?, what) {
-            (NameProblem::Renamed, Named::Node { .. }) => {
-                format!("\"{was}\" is now called \"{now}\". Press Enter to rename it anyway.")
+            (NameProblem::Renamed, _) => {
+                format!("\"{was}\" is now called \"{now}\". Enter renames it anyway.")
             }
-            (NameProblem::Renamed, Named::Kind(_)) => format!(
-                "The kind \"{was}\" is now called \"{now}\". Press Enter to rename it anyway."
-            ),
             (NameProblem::Unsaved(reason), Named::Kind(_)) => reason.clone(),
             (NameProblem::Unsaved(reason), Named::Node { .. }) => {
-                format!("The new name of \"{was}\" isn't saved: {reason}")
+                format!("\"{was}\" isn't renamed: {reason}")
             }
         })
     }

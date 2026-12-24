@@ -198,33 +198,25 @@ fn name(model: &Model, rows: &[Row], loose: &[Row]) -> Option<Name> {
 
 fn conflict(model: &Model) -> Option<Conflict> {
     let (id, draft) = model.typing.conflict(model.selected.as_deref())?;
-    let as_new = ("Keep as a new note", "Drop it");
+    let as_new = ("Keep as new", "Drop");
     let (what, (keep, drop)) = match draft.state {
         DraftState::Deleted => ("was deleted", as_new),
-        DraftState::NotANote => ("stopped being a note", as_new),
+        DraftState::NotANote => ("is no longer a note", as_new),
         _ => ("was changed", ("Keep mine", "Use theirs")),
     };
     Some(Conflict {
         node: id.into(),
-        text: format!("\"{}\" {what} while you typed", draft.title).into(),
+        text: format!("\"{}\" {what}", draft.title).into(),
         keep: keep.into(),
         drop: drop.into(),
     })
 }
 
 fn toast(model: &Model, notice: &Notice) -> Toast {
-    let (text, more, can_undo) = match notice {
-        Notice::Lost(losses) => {
-            let latest = losses.first().map(|loss| what_happened(model, loss));
-            let more = losses.len().saturating_sub(1);
-            (latest.unwrap_or_default(), more, true)
-        }
-        Notice::Undone(change) => (what_was_undone(change), 0, false),
-    };
+    let latest = notice.first().map(|loss| what_happened(model, loss));
     Toast {
-        text: text.into(),
-        more: more as i32,
-        can_undo,
+        text: latest.unwrap_or_default().into(),
+        more: notice.len().saturating_sub(1) as i32,
     }
 }
 
@@ -235,12 +227,20 @@ fn what_happened(model: &Model, loss: &Loss) -> String {
     };
     let what = what_changed(change);
     match &change.by {
+        Actor::Agent(id) if is_own_edit(change, id) => {
+            format!("\"{}\" changed itself", change.title)
+        }
         Actor::User => label(&what),
         Actor::Agent(id) => match model.project.get(id) {
             Some(agent) => format!("\"{}\" {what}", agent.title),
             None => format!("An agent {what}"),
         },
     }
+}
+
+/// As when an agent saves its recap.
+fn is_own_edit(change: &Undoable, agent: &str) -> bool {
+    change.did == Verb::Edit && change.detail.is_none() && change.node == agent
 }
 
 fn what_changed(change: &Undoable) -> String {
@@ -252,7 +252,7 @@ fn what_changed(change: &Undoable) -> String {
             } else {
                 "removed"
             };
-            format!("{what} the edge \"{from}\" to \"{to}\"")
+            format!("{what} \"{from}\" → \"{to}\"")
         }
         (Some(Detail::NewNote { title }), _) => format!("added \"{title}\""),
         (Some(Detail::Renamed { from, to }), did) => {
@@ -271,27 +271,6 @@ fn name_of(did: Verb, name: &str) -> String {
         label(name)
     } else {
         name.into()
-    }
-}
-
-fn what_was_undone(change: &Undoable) -> String {
-    let title = &change.title;
-    match (&change.detail, change.did) {
-        (Some(Detail::NewNote { title }), _) => format!("Took back \"{title}\""),
-        (Some(Detail::Renamed { from, .. }), did) => {
-            format!("The name is \"{}\" again", name_of(did, from))
-        }
-        (Some(Detail::Edge { from, to }), did) => {
-            let what = if did == Verb::AddEdge {
-                "Took"
-            } else {
-                "Brought"
-            };
-            format!("{what} back the edge \"{from}\" to \"{to}\"")
-        }
-        (_, Verb::EditKind) => format!("\"{title}\" has its old line again"),
-        (_, Verb::Edit) => format!("\"{title}\" is as it was"),
-        _ => format!("Brought back \"{title}\""),
     }
 }
 
@@ -695,7 +674,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
 fn about(model: &Model, node: &Node) -> String {
     match node.kind {
         Kind::Agent => about_agent(model, node),
-        Kind::Note | Kind::Terminal if node.body.is_empty() => "Nothing here yet".into(),
+        Kind::Note | Kind::Terminal if node.body.is_empty() => "Empty".into(),
         Kind::Note | Kind::Terminal => String::new(),
     }
 }
@@ -704,8 +683,8 @@ fn about(model: &Model, node: &Node) -> String {
 fn about_agent(model: &Model, node: &Node) -> String {
     let resume = model.action(Verb::Resume, &node.id);
     match resume.and_then(|action| action.refused) {
-        Some(why) => format!("Asleep. It can't resume: {why}."),
-        None if node.body.is_empty() => "Asleep. Resume is in the … menu.".into(),
+        Some(why) => format!("Can't resume: {why}."),
+        None if node.body.is_empty() => "Asleep.".into(),
         None => String::new(),
     }
 }
@@ -990,14 +969,14 @@ mod tests {
 
         change_running(&mut model, "mail", |mail| {
             mail.terminal = Some(terminal_of("mail"));
+            mail.socket = Some("/tmp/1.sock".into());
         });
         update(&mut model, says([("mail", Doing::Idle)]));
         let recap = || pair("Recap", "");
         assert_eq!(menu(&model), [pair("Sleep", ""), recap(), delete()]);
         let on = "1 shell still running".to_owned();
         update(&mut model, says([("mail", Doing::Working(on))]));
-        let why =
-            "\"Email receipts\" is working: 1 shell still running. Wait for it, or interrupt it.";
+        let why = "\"Email receipts\" is working: 1 shell still running.";
         assert_eq!(menu(&model)[..2], [pair("Sleep", why), recap()]);
         update(
             &mut model,
@@ -1072,17 +1051,14 @@ mod tests {
         });
         update(&mut model, Message::Transcripts(["talk".into()].into()));
         update(&mut model, says([]));
-        assert_eq!(about(&model), "Asleep. Resume is in the … menu.");
+        assert_eq!(about(&model), "Asleep.");
         assert_eq!(told(&model, "mail").1, "Asleep");
 
         update(&mut model, Message::Select("card".into()));
         update(&mut model, Message::Select("mail".into()));
         assert_eq!(about(&model), "a new start");
         update(&mut model, Message::Transcripts([].into()));
-        assert_eq!(
-            about(&model),
-            "Asleep. It can't resume: transcript expired."
-        );
+        assert_eq!(about(&model), "Can't resume: transcript expired.");
         assert_eq!(menu(&model)[0].1, "transcript expired");
     }
 
@@ -1096,7 +1072,7 @@ mod tests {
         update(&mut model, Message::Open("mail".into()));
         assert_eq!(
             about(&model),
-            "Asleep. It can't resume: transcript not on this computer."
+            "Can't resume: transcript not on this computer."
         );
         change_running(&mut model, "mail", |mail| {
             mail.claude_session = Some("talk".into());
@@ -1165,25 +1141,40 @@ mod tests {
                 "An agent deleted \"Email receipts\"",
             ),
         ] {
-            model.notice = Some(Notice::Lost(vec![Loss::Change(Undoable {
+            model.notice = Some(vec![Loss::Change(Undoable {
                 id: 1,
                 by,
                 did: Verb::Delete,
                 node: "mail".into(),
                 title: "Email receipts".into(),
                 detail: None,
-            })]));
+            })]);
             let toast = view(&model).toast.unwrap();
-            assert_eq!((&toast.text[..], toast.can_undo), (text, true));
+            assert_eq!(toast.text, text);
         }
     }
 
     #[test]
+    fn an_agent_that_saves_its_recap_is_named_once() {
+        let mut model = sample();
+        let mut told = |by: &str| {
+            model.notice = Some(vec![Loss::Change(Undoable {
+                id: 1,
+                by: Actor::Agent(by.into()),
+                did: Verb::Edit,
+                node: "pay".into(),
+                title: "Checkout".into(),
+                detail: None,
+            })]);
+            view(&model).toast.unwrap().text
+        };
+        assert_eq!(told("pay"), "\"Checkout\" changed itself");
+        assert_eq!(told("mail"), "\"Email receipts\" changed \"Checkout\"");
+    }
+
+    #[test]
     fn an_edge_is_named_whether_it_is_new_or_gone() {
-        for (did, what, back) in [
-            (Verb::AddEdge, "added", "Took"),
-            (Verb::RemoveEdge, "removed", "Brought"),
-        ] {
+        for (did, what) in [(Verb::AddEdge, "added"), (Verb::RemoveEdge, "removed")] {
             let change = Undoable {
                 id: 1,
                 by: Actor::User,
@@ -1195,9 +1186,8 @@ mod tests {
                     to: "Email".into(),
                 }),
             };
-            let edge = "the edge \"Checkout\" to \"Email\"";
+            let edge = "\"Checkout\" → \"Email\"";
             assert_eq!(what_changed(&change), format!("{what} {edge}"));
-            assert_eq!(what_was_undone(&change), format!("{back} back {edge}"));
         }
     }
 

@@ -28,6 +28,7 @@ export component ToastButton inherits Press {
         }
     }
     keeps-typing: true;
+    tip: "";
     got-keyboard => {
         if (Teia.keyboard != root.holds) {
             Teia.before-toast = Teia.keyboard;
@@ -53,7 +54,6 @@ export component ToastView inherits Rectangle {
     in property <string> text;
     // How many others there are behind it.
     in property <int> more;
-    in property <bool> has-buttons;
     height: 52px;
     background: Theme.paper;
     border-radius: 12px;
@@ -68,7 +68,7 @@ export component ToastView inherits Rectangle {
         padding: 4px;
         padding-left: 16px;
         // Buttons bring their own room.
-        padding-right: root.has-buttons ? 6px : 16px;
+        padding-right: 6px;
         spacing: 10px;
 
         Text {

@@ -125,7 +125,7 @@ fn a_mistake_in_the_settings_does_not_keep_the_window_closed() {
     );
     assert!(!teia.get_problem().contains('\n'));
     let problems = teia.get_problems();
-    assert!(problems.ends_with("teia uses the default settings."));
+    assert!(problems.ends_with("Using the default settings."));
     fs::write(&settings, "max_working_agents = 3").unwrap();
     app.reload();
     assert_eq!((teia.get_problem(), teia.get_max_working()), ("".into(), 3));

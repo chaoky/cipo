@@ -132,7 +132,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
 ### Recap
 
-- **Recap** is in the `…` menu of an agent that's on. teia sends the agent a message that asks it to write one into its node, so it costs one turn, and shows in the conversation. Sleep never asks for one.
+- **Recap** is in the `…` menu of an agent that's on, as soon as its Claude Code can take messages. teia sends the agent a message that asks it to write one into its node, so it costs one turn, and shows in the conversation. Sleep never asks for one.
 - **Nothing else is ever sent to an agent**, and nothing that teia does by itself costs a request: not opening a project, Sleep, Resume, or closing the window.
 - The message goes to the socket where Claude Code takes messages from other sessions, not into the terminal. An agent that's working reads it at its next step. The `SessionStart` hook tells teia where the socket is, and `/clear` tells it again.
 - **teia checks the socket each time.** It has to be the user's own, and the program that listens there has to be the one that teia started for this node. The name of a socket is only a process number, so another session could have it by now.
@@ -153,7 +153,7 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 - **Undo** covers all of those, and new edges too. A note that was made together with an edge goes with it. A new node isn't undone but deleted. The latest 100 can be undone one by one, also after a restart, and nothing else ends that. The user can undo anyone's change. Claude can only undo its own, and not after a later one of these to the same node, because that may have been the user's choice. There's no redo.
   - **Only what the change touched is put back**: a title, a folder, a text, or single edges. So what was changed later stays, by whomever and also in the same file. If somebody has changed that very part since, it's refused, and no longer offered. The same goes if a node would lead to one that's gone, or a kind of edge would fall in two.
   - They're found in the change log, where each has the time it was made as its ID, and undoing one names it. A missing or damaged log offers nothing.
-  - Text that the user gave up with `Use theirs` or `Drop it` can be undone too. It was never in a file, so only while its toast is there.
+  - Text that the user gave up with `Use theirs` or `Drop` can be undone too. It was never in a file, so only while its toast is there.
   - If a node comes back before its terminal is closed, it keeps the terminal. Once closing has begun, it comes back without. If a node is deleted while its program starts, the program is closed as soon as it has started.
 - **Deleting** removes the node and its edges, and closes its process. Nodes that were only inside it become roots or loose. Undo brings an agent back asleep.
 
@@ -196,7 +196,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Talk | Claude Code's own `SendMessage` |
 
 - Claude can do anything the UI can. Approval is left to Claude Code's permissions, which is why these are separate tools.
-- **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, in notes and agents. That's how an agent saves its recap.
+- **`edit_node`** needs the `version` that was read, and is refused if the node has changed since. Text is replaced as a whole, in notes and agents. An agent without a conversation can't get one yet: a text alone means that its conversation is on another computer. That's how an agent saves its recap.
 - **`undo`** takes back the agent's own latest change, also if others have changed something since, and answers with what it was. If that can't be undone, such as a new node, it doesn't go further back. A program isn't started again.
 - **`create_node` with an agent starts it**, without the window. It answers with the session ID, the session's name, and whether it's ready or waits for the user. The agent that asked then gives it work with Claude Code's own `SendMessage`, which takes the name as the address and needs the session to be running.
 - **`delete_node`** also removes the edges that lead to the node, and closes its idle program. It can name the `version` it read, and is refused if the node has changed since. The file moves to `.local/trash/` first, and the program is closed after that. The answer says what the node was, and `still_open` if closing failed. `undo` brings it back.
@@ -232,11 +232,11 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 - **Map:** it's laid out by the followed kind. Each root is in the middle column with what's inside it on both sides, one tree below the other, and loose nodes are in rows at the bottom. A node has one card, at the first place that leads to it, and lines from all its sources. With nothing selected, it draws the followed kind. With a node selected, it highlights all of that node's edges, of every kind, and keeps the followed kind faint behind them.
 - Clicking a card selects it, and clicking it again opens Focus. Clicking empty map deselects; panning doesn't. With nothing selected, the edges table and Focus are greyed out.
-- **Focus holds only content.** No banners, buttons or separate input box. A sleeping agent shows its recap alone. Only without one, or if it can't resume, a few words say that it's asleep, and where Resume is or why it can't. The user types straight into the terminal, including answers to Claude's prompts.
+- **Focus holds only content.** No banners, buttons or separate input box. A sleeping agent shows its recap alone. Only without one, `Asleep.` stands there, or if it can't resume, why. The user types straight into the terminal, including answers to Claude's prompts.
 - **One bar** for both views: the title, the `…` menu, a pill that fills up as agents work (`4/9`, and yellow past the limit, as in `11/9`), a counter that steps through nodes needing attention, and toggles for the sidebar, edges table and map. A toggle has a subtle background while its part is showing.
 - **Problems** show in the bar as one line, worst first, such as Rex not running or a node that didn't start. Clicking it, or Enter on it, opens all of them in full. A problem with a node stays until that node opens or is deleted.
 - **The `…` menu** is right after the title. Delete doesn't ask first, because it can be undone: it goes to the map and selects the node that led there. The menu is about the node it was opened for, and closes when another one gets selected.
-- **A toast** at the bottom left tells about each destructive change, also one by Claude, with an Undo button: `"Checkout" removed the edge "Mail" to "Pay"`. If there are more within 8 seconds, it's about the latest and counts the others, as in `+4`. Undo takes back the one it names, and the toast goes on to the next. It goes after 8 seconds. Ctrl+Z does what the visible toast names. Without one, it first shows the toast for the latest change, because that can be old and out of sight, and the next press undoes it. In a text field or a terminal, Ctrl+Z is theirs. Undo selects the node on the map, and doesn't open it. The keyboard goes there too from a row, a card or the toast, but not from where the user is typing. When a toast's text changes, its buttons do nothing for half a second, so that a click meant for the old one doesn't land on the new. The same goes for a menu whose items change.
+- **A toast** at the bottom left tells about each destructive change, also one by Claude, with an Undo button: `"Checkout" removed "Mail" → "Pay"`. If there are more within 8 seconds, it's about the latest and counts the others, as in `+4`. Undo takes back the one it names, and the toast goes on to the next. Nothing says that it worked. It goes after 8 seconds. Ctrl+Z does what the visible toast names. Without one, it first shows the toast for the latest change, because that can be old and out of sight, and the next press undoes it. In a text field or a terminal, Ctrl+Z is theirs. Undo selects the node on the map, and doesn't open it. The keyboard goes there too from a row, a card or the toast, but not from where the user is typing. When a toast's text changes, its buttons do nothing for half a second, so that a click meant for the old one doesn't land on the new. The same goes for a menu whose items change.
 - **In a narrow window**, up to 700 px, the tree is above the map or Focus instead of beside it, unless the window is lower than 600 px. The bar has two rows, with the title and problems in the second, and the counter shows only its number.
 
 ### Edges table
@@ -271,6 +271,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 ### Rules everywhere
 
 - **Actions that aren't possible** are greyed out, with the reason in the hover tip.
+- **As little text as possible.** Nothing says that something worked. A failure says what and why, in a few words. A tip doesn't repeat what can be seen, but screen readers always get the whole name.
 - **Hover tips instead of subtitles.** Cards, rows and the bar show the icon and name, and the icon's colour shows the status. The tip adds the status and the next step or latest output. Tips also open on keyboard focus. In a menu there's one only for an item that's greyed out. Only `Needs you` and the count on a collapsed node stay visible as text; in a row, they give way to its buttons on hover or when selected.
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.

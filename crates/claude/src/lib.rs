@@ -142,7 +142,7 @@ fn quoted(text: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
     pub session: String,
-    /// `/clear` has just made it, so nothing was said there yet.
+    /// It was just made, also by `/clear`, so nothing was said there yet.
     pub is_new: bool,
 }
 
@@ -150,7 +150,7 @@ pub fn opened(hook_input: &str) -> Option<Opened> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(Opened {
         session: session_of(hook_input)?,
-        is_new: input["source"] == "clear",
+        is_new: input["source"] == "startup" || input["source"] == "clear",
     })
 }
 
@@ -255,6 +255,11 @@ mod tests {
             is_new: true,
         };
         assert_eq!(opened(input), Some(cleared));
+        let is_new = |source| {
+            let input = json!({ "session_id": "0-1", "source": source });
+            opened(&input.to_string()).unwrap().is_new
+        };
+        assert!(is_new("startup") && !is_new("resume") && !is_new("compact"));
         assert!(
             !opened(r#"{"session_id":"0-1","source":"resume"}"#)
                 .unwrap()

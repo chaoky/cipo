@@ -274,15 +274,6 @@ component Editor inherits ScrollView {
             default-color: Theme.terminal-text;
         }
 
-        if input.text == "" && !input.composing: Text {
-            x: 0;
-            y: 0;
-            text: "Write here, in markdown";
-            font-family: Theme.mono;
-            font-size: 15px;
-            color: Theme.edge;
-        }
-
         input := TextInput {
             // Letters that are being composed, as with an input method, are only in the field.
             property <bool> composing: self.preedit-text != "";

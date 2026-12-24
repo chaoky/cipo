@@ -159,7 +159,7 @@ fn the_user_chooses_when_claude_changes_the_text_they_are_typing() {
             shop.reload();
         }
         mock_elapsed_time(SAVED);
-        assert_eq!(shop.conflict(), "\"Beta\" was changed while you typed");
+        assert_eq!(shop.conflict(), "\"Beta\" was changed");
         shop.write(" and more");
         mock_elapsed_time(SAVED);
         assert_eq!(shop.body("b"), "Theirs");
@@ -198,12 +198,12 @@ fn text_for_a_deleted_note_can_become_a_new_one() {
     shop.replace("a", "edges = [{ to = \"b\", kind = \"branches\" }]\n", "");
     fs::remove_file(shop.file("b")).unwrap();
     shop.reload();
-    assert_eq!(shop.conflict(), "\"Beta\" was deleted while you typed");
+    assert_eq!(shop.conflict(), "\"Beta\" was deleted");
     shop.write("2");
     assert_eq!(shop.teia().get_draft(), "First\n\nSecond12");
     mock_elapsed_time(SAVED);
     assert!(shop.project().get("b").is_none());
-    shop.click_on("Keep as a new note");
+    shop.click_on("Keep as new");
     let project = shop.project();
     let kept = project
         .nodes
@@ -224,7 +224,7 @@ fn a_note_deleted_elsewhere_can_be_dropped_and_the_shortcuts_still_work() {
     shop.write("1");
     fs::remove_file(shop.file("e")).unwrap();
     shop.reload();
-    shop.click_on("Drop it");
+    shop.click_on("Drop");
     assert!(!shop.teia().get_focus() && shop.conflict().is_empty());
     assert!(!shop.stays_open());
     shop.app.window().show().unwrap();
@@ -256,7 +256,7 @@ fn text_that_cannot_be_saved_stays_until_it_can() {
     // The window doesn't close without a word.
     assert!(shop.stays_open());
     let problem = shop.teia().get_problems();
-    assert!(problem.contains("Close the window again"), "{problem}");
+    assert!(problem.contains("Close again"), "{problem}");
     shop.edit("b");
     shop.write("2");
     assert!(shop.stays_open(), "there's something new to lose");
@@ -323,7 +323,7 @@ fn a_name_that_cannot_be_saved_keeps_its_field() {
     allow(0o500);
     shop.click_on("Tasks");
     let problem = teia.get_problem();
-    assert!(problem.starts_with("The new name of \"Beta\" isn't saved: "));
+    assert!(problem.starts_with("\"Beta\" isn't renamed: permission denied"));
     mock_elapsed_time(PAUSE);
     shop.double_click_on("Empty");
     assert_eq!(
@@ -478,7 +478,7 @@ fn a_half_typed_name_survives_what_others_do() {
     let problem = teia.get_problem();
     assert_eq!(
         problem,
-        "\"Tasks\" is now called \"A task\". Press Enter to rename it anyway."
+        "\"Tasks\" is now called \"A task\". Enter renames it anyway."
     );
     shop.click_on("Beta");
     assert_eq!(shop.title("t"), "A task");
@@ -802,7 +802,7 @@ fn a_text_kept_as_a_new_note_leaves_the_open_one_alone() {
     shop.click_on("Beta");
     shop.edit("b");
     shop.write("1");
-    shop.click_on("Keep as a new note");
+    shop.click_on("Keep as new");
     assert_eq!(body_of(&shop, "Empty"), "kept");
     assert_eq!(
         (teia.get_selected().id, teia.get_writing_node()),
@@ -830,10 +830,7 @@ fn text_for_a_note_of_another_kind_can_become_a_new_one() {
     shop.write("1");
     shop.replace("b", "\"note\"", "\"agent\"");
     shop.reload();
-    assert_eq!(
-        shop.conflict(),
-        "\"Beta\" stopped being a note while you typed"
-    );
+    assert_eq!(shop.conflict(), "\"Beta\" is no longer a note");
     mock_elapsed_time(SAVED);
     assert_eq!(shop.body("b"), "First\n\nSecond");
     // Mended by hand, so there's nothing left to choose.

@@ -161,7 +161,7 @@ async fn use_the_window(
     assert_eq!(api.requests(), 0, "nobody has asked for anything");
 
     act(Verb::Recap);
-    until(app, "the toast", |teia| teia.get_toast().can_undo).await;
+    until(app, "the toast", |teia| !teia.get_toast().text.is_empty()).await;
     let body = || {
         Project::load(Path::new(SHOP))
             .unwrap()

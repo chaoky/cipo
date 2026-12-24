@@ -1,6 +1,6 @@
 //! Changing the project's files safely while other programs use them.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Error, Result, anyhow, ensure};
 use std::{
     fs::{self, File, OpenOptions, Permissions},
     io::{ErrorKind, Write},
@@ -57,14 +57,20 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     let folder = path.parent().context("no folder")?;
     let mut file = tempfile::Builder::new()
         .prefix(".new-")
-        .tempfile_in(folder)?;
+        .tempfile_in(folder)
+        .map_err(plain)?;
     file.write_all(text.as_bytes())?;
     file.as_file().sync_all()?;
     // Temporary files are private. These are ordinary ones.
     file.as_file()
         .set_permissions(Permissions::from_mode(0o644))?;
-    file.persist(path)?;
+    file.persist(path).map_err(|error| plain(error.error))?;
     Ok(())
+}
+
+/// Without the name of the temporary file, which means nothing to the user.
+fn plain(error: std::io::Error) -> Error {
+    anyhow!(error.kind())
 }
 
 /// What a file holds. `None` when there is no file.

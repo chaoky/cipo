@@ -229,10 +229,7 @@ fn a_new_kind_and_a_new_note_are_made_with_one_edge_and_undone_together() {
     assert!(!shop.has(&id));
     assert_eq!(shop.edges("a"), [edge("branches", "b")]);
     assert_eq!(shop.settings(), "");
-    assert_eq!(
-        (shop.toast(), shop.at()),
-        ("Took back \"Payments\"".into(), node_field())
-    );
+    assert_eq!((shop.toast(), shop.at()), ("".into(), node_field()));
     assert_eq!(shop.teia().get_selected().title, "Alpha");
 }
 
@@ -283,17 +280,17 @@ fn an_edge_is_removed_with_the_keyboard_and_the_next_row_follows() {
     shop.keys(&[Key::UpArrow]);
     shop.keys(&[Key::Return]);
     assert_eq!(shop.rows(), ["Branches Beta", "Groups Tasks"]);
-    assert_eq!(shop.toast(), "Removed the edge \"Alpha\" to \"Empty\"");
+    assert_eq!(shop.toast(), "Removed \"Alpha\" → \"Empty\"");
     assert_eq!(shop.at(), cell(&key("t", "groups"), "remove"));
     shop.keys(&[Key::Return]);
     assert_eq!(shop.rows(), ["Branches Beta"]);
     assert_eq!(shop.at(), node_field(), "it was the last row");
     shop.undo_keys();
     assert_eq!(shop.rows(), ["Branches Beta", "Groups Tasks"]);
-    assert_eq!(shop.toast(), "Removed the edge \"Alpha\" to \"Empty\"");
+    assert_eq!(shop.toast(), "Removed \"Alpha\" → \"Empty\"");
     shop.undo_keys();
     assert_eq!(shop.rows().len(), 3);
-    assert_eq!(shop.toast(), "Brought back the edge \"Alpha\" to \"Empty\"");
+    assert_eq!(shop.toast(), "");
 }
 
 #[test]
@@ -687,7 +684,7 @@ fn a_typed_name_asks_before_it_replaces_somebody_elses() {
     assert_eq!(shop.edges("a")[2], edge("sets", "e"));
     assert_eq!(
         shop.teia().get_problem(),
-        "The kind \"Groups\" is now called \"Sets\". Press Enter to rename it anyway."
+        "\"Groups\" is now called \"Sets\". Enter renames it anyway."
     );
     shop.keys(&[Key::Return]);
     assert_eq!(shop.edges("a")[2], edge("Bundles", "e"));
@@ -705,7 +702,7 @@ fn a_typed_name_that_must_wait_says_so_when_its_row_goes_out_of_sight() {
     assert!(!shop.teia().get_naming());
     assert_eq!(
         shop.teia().get_problem(),
-        "The new name of \"Groups\" isn't saved: it's now called \"Sets\"."
+        "\"Groups\" isn't renamed: it's now called \"Sets\"."
     );
 }
 

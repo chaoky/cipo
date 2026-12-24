@@ -11,6 +11,8 @@ use std::{
     os::unix::net::UnixListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    thread,
+    time::Duration,
 };
 use teia_core::{Local, Running, Terminal};
 
@@ -61,6 +63,13 @@ impl FakeClaude {
         self.folder.path().join(format!("{node}.sock"))
     }
 
+    /// The node's agent is idle before its hook has run, which waits until this file is gone.
+    pub fn hold_hook(&self, node: &str) -> PathBuf {
+        let file = self.folder.path().join(format!("{node}.late"));
+        fs::write(&file, "").unwrap();
+        file
+    }
+
     /// The nodes whose agent was started, one for each time.
     pub fn starts(&self) -> Vec<String> {
         self.lines("starts")
@@ -91,17 +100,28 @@ fn plays_an_agent() {
     let _ = fs::remove_file(&socket);
     let inbox = UnixListener::bind(&socket).unwrap();
     add_line(&folder.join("starts"), &node);
+    let late = folder.join(format!("{node}.late"));
+    if late.exists() {
+        say_idle();
+    }
+    while late.exists() {
+        thread::sleep(Duration::from_millis(20));
+    }
     let start = json!({ "session_id": format!("talk-of-{node}"), "source": "resume" });
     let mut hook = teia("session");
     run_hook(hook.env(claude::INBOX, &socket), &start.to_string());
-    print!("\x1b]7501;state=idle\x07");
-    std::io::stdout().flush().unwrap();
+    say_idle();
     for sender in inbox.incoming() {
         let mut message = String::new();
         sender.unwrap().read_to_string(&mut message).unwrap();
         let line = json!(message).to_string();
         add_line(&folder.join(format!("{node}.messages")), &line);
     }
+}
+
+fn say_idle() {
+    print!("\x1b]7501;state=idle\x07");
+    std::io::stdout().flush().unwrap();
 }
 
 fn add_line(file: &Path, line: &str) {

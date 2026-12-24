@@ -75,6 +75,7 @@ component Row inherits Rectangle {
                 enabled: root.item.inside > 0;
                 label: (root.item.repeated ? "Go to what's inside " : root.item.collapsed ? "Expand " : "Collapse ") + root.item.node.title;
                 more: root.item.inside-tip;
+                tip: "";
                 border-radius: 8px;
                 got-keyboard => {
                     root.hold-keyboard();
@@ -152,6 +153,7 @@ component Row inherits Rectangle {
 
         add-child := Press {
             label: "New child of " + root.item.node.title;
+            tip: "New child";
             border-radius: 8px;
             got-keyboard => {
                 root.hold-keyboard();
@@ -279,8 +281,7 @@ component SearchBox inherits Rectangle {
 
             Tooltip {
                 Tip {
-                    name: "Search titles, notes and recaps";
-                    more: "Ctrl+K";
+                    name: "Ctrl+K";
                 }
             }
         }
@@ -294,6 +295,8 @@ component SearchBox inherits Rectangle {
         background: self.hovered ? Theme.hover : transparent;
         label: "Clear search";
         more: "Escape";
+        tip: "";
+        tip-more: "";
         part: Keyboard.search;
         part-key: "clear";
         clicked => {
@@ -342,6 +345,8 @@ export component Sidebar inherits Rectangle {
             part-key: "kind";
             label: "Edges: " + Teia.followed.label;
             more: "The kind that the tree and the map follow";
+            tip: "Kind of edge";
+            tip-more: "";
             border-radius: 20px;
             border-width: 1.5px;
             border-color: Theme.outline;
@@ -376,6 +381,7 @@ export component Sidebar inherits Rectangle {
             part: Keyboard.sidebar;
             part-key: "new";
             label: "New node";
+            tip: "";
             border-radius: 8px;
             background: self.hovered ? Theme.hover : transparent;
             clicked => {

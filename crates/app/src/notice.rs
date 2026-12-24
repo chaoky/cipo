@@ -3,14 +3,8 @@
 use crate::{model::Model, typing::Draft, update::Effect};
 use teia_core::{Refusal, Undoable};
 
-/// What a toast is about.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Notice {
-    /// These can be undone, the latest first. The toast is about that one, and counts the others.
-    Lost(Vec<Loss>),
-    /// This was taken back.
-    Undone(Undoable),
-}
+/// What can be undone, the latest first. The toast is about that one, and counts the others.
+pub type Notice = Vec<Loss>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Loss {
@@ -46,14 +40,6 @@ pub fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
     Some(tell(model, vec![Loss::Text(text)]))
 }
 
-/// This was undone. The toast goes on to the next one that it was about.
-pub fn undone(model: &mut Model, change: Undoable) -> Effect {
-    if !matches!(model.notice, Some(Notice::Lost(_))) {
-        model.notice = Some(Notice::Undone(change));
-    }
-    Effect::HideNoticeSoon
-}
-
 /// Undoes what the toast is about. Without one, it only shows what would be undone, because that can be old and
 /// out of sight.
 pub fn undo(model: &mut Model) -> Vec<Effect> {
@@ -61,11 +47,8 @@ pub fn undo(model: &mut Model) -> Vec<Effect> {
         // Its question is there in place of the toast.
         return vec![];
     }
-    let shown = match &model.notice {
-        Some(Notice::Lost(losses)) => losses.first().cloned(),
-        Some(Notice::Undone(_)) | None => None,
-    };
-    match shown {
+    let shown = model.notice.as_ref().and_then(|losses| losses.first());
+    match shown.cloned() {
         Some(Loss::Change(change)) => vec![Effect::Undo(change)],
         Some(Loss::Text(text)) => bring_back(model, text),
         None => {
@@ -83,7 +66,7 @@ fn bring_back(model: &mut Model, Dropped { node, draft }: Dropped) -> Vec<Effect
         model.problems.refused = Some(Refusal::Moved { title }.to_string());
         return vec![];
     }
-    if let Some(Notice::Lost(losses)) = &mut model.notice {
+    if let Some(losses) = &mut model.notice {
         losses.remove(0);
     }
     tidy(model);
@@ -93,17 +76,15 @@ fn bring_back(model: &mut Model, Dropped { node, draft }: Dropped) -> Vec<Effect
 
 /// News comes on top of what the toast tells already.
 fn tell(model: &mut Model, mut news: Vec<Loss>) -> Effect {
-    if let Some(Notice::Lost(older)) = model.notice.take() {
-        news.extend(older);
-    }
-    model.notice = Some(Notice::Lost(news));
+    news.extend(model.notice.take().into_iter().flatten());
+    model.notice = Some(news);
     Effect::HideNoticeSoon
 }
 
 /// Drops what's no longer possible.
 fn tidy(model: &mut Model) {
     let undo = &model.undo;
-    if let Some(Notice::Lost(losses)) = &mut model.notice {
+    if let Some(losses) = &mut model.notice {
         losses.retain(|loss| match loss {
             Loss::Change(change) => undo.contains(change),
             Loss::Text(_) => true,

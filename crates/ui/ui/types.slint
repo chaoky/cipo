@@ -166,7 +166,6 @@ export struct Toast {
     text: string,
     // How many earlier ones can be undone after this one.
     more: int,
-    can-undo: bool,
 }
 
 // What the window shows, and what it asks for. The `app` crate fills this in.
@@ -421,7 +420,7 @@ export global Teia {
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo)) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
     }
 
     function leave-table() {

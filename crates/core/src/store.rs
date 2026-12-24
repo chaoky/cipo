@@ -474,14 +474,14 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
             (_, Ok(_)) => {}
             // The change itself is made, and these mustn't keep the project from being used.
             (Step::Log(_), Err(error)) => {
-                let text = format!("This worked, but it isn't in the change log: {error:#}");
+                let text = format!("Done, but it can't be undone: {error:#}");
                 warning = Some(text);
                 // Where even this can't be written, the older change is only offered while its files are
                 // as it left them.
                 let _ = log::fall_behind(folder);
             }
             (Step::Close(_), Err(error)) => {
-                let text = format!("Deleted, but closing its terminal can't be noted: {error:#}");
+                let text = format!("Deleted, but its terminal can stay open: {error:#}");
                 keep_terminals(folder, entry)?;
                 return Ok(Ending::Made {
                     warning: Some(text),
@@ -1072,7 +1072,7 @@ mod tests {
         fs::create_dir_all(folder.join(".teia/.local/log.jsonl")).unwrap();
         for title in ["b", "c"] {
             let warning = by_user(folder, new(title, None)).unwrap().warning.unwrap();
-            assert!(warning.starts_with("This worked, but it isn't in the change log"));
+            assert!(warning.starts_with("Done, but it can't be undone"));
         }
         assert_eq!(load(folder).unwrap().project.nodes.len(), 3);
     }

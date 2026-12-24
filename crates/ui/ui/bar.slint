@@ -31,6 +31,7 @@ export component Bar inherits Rectangle {
         if Teia.has-selection || root.naming: title := Press {
             label: Teia.selected.title;
             more: "Double-click or press F2 to rename";
+            tip-more: "";
             part: Keyboard.title;
             horizontal-stretch: root.naming ? 1 : 0;
             min-width: 0;
@@ -94,6 +95,7 @@ export component Bar inherits Rectangle {
 
         if Teia.problem != "": Press {
             label: "Problem";
+            tip: "";
             part: Keyboard.problem;
             more: Teia.problems;
             min-width: min(96px, problem.preferred-width + 20px);
@@ -133,6 +135,8 @@ export component Bar inherits Rectangle {
             property <string> words: Teia.needing + (Teia.needing == 1 ? " needs you" : " need you");
             label: self.words;
             more: "Go to the next one";
+            tip: root.narrow ? self.words : "";
+            tip-more: "";
             part: Keyboard.needing;
             width: count.preferred-width + 28px;
             border-radius: 20px;
@@ -163,6 +167,7 @@ export component Bar inherits Rectangle {
         IconButton {
             label: !Teia.has-selection ? "Select a node first" : Teia.table ? "Hide edges" : "Show edges";
             more: "Ctrl+Shift+E";
+            tip-more: self.enabled ? self.more : "";
             icon: @image-url("icons/edges.svg");
             enabled: Teia.has-selection;
             on: Teia.table;
@@ -174,6 +179,8 @@ export component Bar inherits Rectangle {
         IconButton {
             label: !Teia.has-selection ? "Select a node first" : Teia.focus ? "Back to the map" : "Focus on this node";
             more: "Ctrl+Shift+Space";
+            tip: !self.enabled ? self.label : Teia.focus ? "Map" : "Focus";
+            tip-more: self.enabled ? self.more : "";
             icon: @image-url("icons/map.svg");
             enabled: Teia.has-selection;
             on: !Teia.focus;

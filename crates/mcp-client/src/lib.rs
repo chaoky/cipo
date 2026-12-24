@@ -545,8 +545,7 @@ fn explain_refusal(refusal: Refusal) -> String {
     match &refusal {
         Refusal::NoNode(_) => format!("{refusal} search_nodes lists them."),
         Refusal::Working { .. } => {
-            let refusal = refusal.to_string();
-            refusal.replace("or interrupt it", "or ask the user to interrupt it")
+            format!("{refusal} Wait for it, or ask the user to interrupt it.")
         }
         Refusal::Unsent { title } => {
             format!("The user has unsent text in \"{title}\". Leave it on.")
@@ -562,7 +561,7 @@ fn explain_refusal(refusal: Refusal) -> String {
         Refusal::Own(_)
         | Refusal::NothingToStart
         | Refusal::NoRex
-        | Refusal::Unknown { .. }
+        | Refusal::Unknown
         | Refusal::NotYours
         | Refusal::Moved { .. }
         | Refusal::LeadsNowhere { .. }
@@ -777,7 +776,7 @@ mod tests {
 
         give_terminal(&folder, "root");
         let unknown = delete(&tools, "root", None).await.unwrap_err();
-        assert!(unknown.contains("nobody knows if \"Shop\""), "{unknown}");
+        assert!(unknown.contains("Rex isn't answering"), "{unknown}");
         tools.ask = says(teia_core::Program::Working("a test".into()));
         let working = delete(&tools, "root", None).await.unwrap_err();
         assert!(

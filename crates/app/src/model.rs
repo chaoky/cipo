@@ -268,9 +268,9 @@ impl Model {
 pub fn unusable_settings(project: &Project) -> Option<String> {
     let problem = project.settings_problem.as_ref()?;
     let used = if project.settings == Settings::default() {
-        "Until it's corrected, teia uses the default settings."
+        "Using the default settings."
     } else {
-        "Until it's corrected, teia uses the last good settings."
+        "Using the last good settings."
     };
     Some(format!("{problem}\n{used}"))
 }

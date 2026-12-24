@@ -150,7 +150,7 @@ async fn sleep_and_resume_in_focus(shop: &Shop) {
     })
     .await;
     let teia = shop.app.window().global::<Teia>();
-    assert_eq!(teia.get_about_text(), "Asleep. Resume is in the … menu.");
+    assert_eq!(teia.get_about_text(), "Asleep.");
     assert_eq!(teia.get_selected().tip, "Asleep");
     assert!(!shop.is_on("a"));
     assert!(
@@ -195,24 +195,35 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
     );
 
     save_recap(shop);
-    shop.until("the toast", |teia| teia.get_toast().can_undo)
+    shop.until("the toast", |teia| !teia.get_toast().text.is_empty())
         .await;
-    assert_eq!(teia.get_toast().text, "\"a\" changed \"a\"");
+    assert_eq!(teia.get_toast().text, "\"a\" changed itself");
     assert!(teia.get_selected().tip.ends_with("\nSell bikes"));
     shop.send(Message::Undo);
     let project = Project::load(&shop.path).unwrap();
     assert_eq!(project.get("a").unwrap().body, "");
 }
 
-/// Whatever the noted socket is by now, only the node's own agent gets a message.
-async fn nobody_else_is_asked(shop: &Shop) {
-    write_agent(&shop.path, &shop.claude, "b", "");
-    shop.app.reload();
+/// Its hook tells where it takes messages, and that can come late.
+async fn starts_before_it_listens(shop: &Shop) {
+    let late = shop.claude.hold_hook("b");
     shop.send(Message::Open("b".into()));
     shop.until("b is on", |teia| {
         teia.get_selected().tip.starts_with("Idle")
     })
     .await;
+    sleep(300).await;
+    assert_eq!(shop.menu(), ["Sleep", "Delete"]);
+    fs::remove_file(late).unwrap();
+    shop.until("b listens", |_| shop.menu() == ["Sleep", "Recap", "Delete"])
+        .await;
+}
+
+/// Whatever the noted socket is by now, only the node's own agent gets a message.
+async fn nobody_else_is_asked(shop: &Shop) {
+    write_agent(&shop.path, &shop.claude, "b", "");
+    shop.app.reload();
+    starts_before_it_listens(shop).await;
     shop.send(Message::Open("a".into()));
 
     let folder = tempfile::tempdir().unwrap();
@@ -223,10 +234,7 @@ async fn nobody_else_is_asked(shop: &Shop) {
     fs::write(at("file"), "").unwrap();
     std::os::unix::fs::symlink(shop.claude.socket("a"), at("link")).unwrap();
     let wrong = ["another", "dead", "file", "link", "missing"].map(|name| Some(at(name)));
-    for socket in wrong
-        .into_iter()
-        .chain([None, Some(shop.claude.socket("b"))])
-    {
+    for socket in wrong.into_iter().chain([Some(shop.claude.socket("b"))]) {
         Local::update(&shop.path, |local| {
             local.nodes.get_mut("a").unwrap().socket = socket.clone();
         })
@@ -262,10 +270,8 @@ async fn nobody_else_is_asked(shop: &Shop) {
     shop.until("it can resume", |_| shop.menu() == ["Resume", "Delete"])
         .await;
     shop.act(Verb::Resume, "a");
-    shop.until("it's on", |teia| {
-        teia.get_selected().tip.starts_with("Idle")
-    })
-    .await;
+    shop.until("it listens", |_| shop.menu().contains(&"Recap".into()))
+        .await;
     shop.act(Verb::Recap, "a");
     shop.until("it's asked", |_| shop.claude.messages("a").len() == 2)
         .await;

@@ -290,7 +290,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return left.chain(again).chain(news).collect();
         }
         Message::Loaded(Err(reason)) => {
-            let shown = "Until it's corrected, teia shows the last good version.";
+            let shown = "Showing the last good version.";
             model.problems.files = Some(format!("{reason}\n{shown}"));
         }
         Message::Local(local) => model.local = local,
@@ -476,7 +476,8 @@ fn undone(model: &mut Model, change: Undoable, done: Done) -> Vec<Effect> {
     } else if model.selected.is_none() && model.project.get(&node).is_some() {
         effects.extend(select(model, &node));
     }
-    effects.push(notice::undone(model, change));
+    // The next one gets its whole time.
+    effects.extend(model.notice.is_some().then_some(Effect::HideNoticeSoon));
     effects
 }
 
@@ -652,9 +653,7 @@ fn close(model: &mut Model) -> Vec<Effect> {
         return vec![];
     }
     model.closing = Closing::Warned;
-    model.problems.refused = Some(format!(
-        "\"{title}\" isn't saved. Close the window again to lose what you typed."
-    ));
+    model.problems.refused = Some(format!("\"{title}\" isn't saved. Close again to lose it."));
     let there = text.filter(|(id, _)| model.project.get(id).is_some());
     let Some((id, _)) = there else {
         return vec![];
@@ -857,7 +856,7 @@ fn use_project(model: &mut Model, mut project: Project) {
     close_missing(model);
     search::reload(model);
     if let Some(kind) = table::keep_name(model) {
-        let reason = format!("The new name of \"{kind}\" isn't saved: its edge was removed.");
+        let reason = format!("\"{kind}\" isn't renamed: its edge was removed.");
         model.problems.refused = Some(reason);
     }
 }
@@ -877,9 +876,7 @@ fn take_in(model: &mut Model, news: News) {
         News::Refused(reason) => model.problems.refused = Some(reason),
         News::Unreached(node) => {
             let title = title_of(model, &node);
-            let why = format!(
-                "\"{title}\" can't take messages. Put it to sleep, resume it, and try again."
-            );
+            let why = format!("\"{title}\" can't take messages. Sleep and resume it.");
             model.problems.refused = Some(why);
         }
         News::Opened(node) => opened(model, &node),
@@ -922,7 +919,7 @@ fn opened(model: &mut Model, node: &str) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::notice::{Loss, Notice};
+    use crate::notice::Loss;
     use crate::programs::{Doing, Seen};
     use std::{iter, path::Path};
     use teia_core::{Actor, Program, Running};
@@ -977,6 +974,7 @@ pub mod tests {
         let mut model = sample();
         let mail = Running {
             claude_session: Some("talk".into()),
+            socket: Some("/tmp/1.sock".into()),
             ..Default::default()
         };
         model.local.nodes.insert("mail".into(), mail);
@@ -1019,8 +1017,7 @@ pub mod tests {
     fn an_agent_that_does_not_hear_is_named_until_the_next_step() {
         let mut model = asleep();
         update(&mut model, Message::News(News::Unreached("mail".into())));
-        let why =
-            "\"Email receipts\" can't take messages. Put it to sleep, resume it, and try again.";
+        let why = "\"Email receipts\" can't take messages. Sleep and resume it.";
         assert_eq!(model.problems.refused.as_deref(), Some(why));
         update(&mut model, Message::Select("card".into()));
         assert_eq!(model.problems.refused, None);
@@ -1268,7 +1265,7 @@ pub mod tests {
 
     /// The nodes that the toast is about.
     fn told(model: &Model) -> Vec<&str> {
-        let Some(Notice::Lost(losses)) = &model.notice else {
+        let Some(losses) = &model.notice else {
             return vec![];
         };
         let nodes = losses.iter().map(|loss| match loss {
@@ -1454,7 +1451,7 @@ pub mod tests {
         assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
         assert_eq!(model.selected.as_deref(), Some("card"));
         assert!(!model.focus && model.typing.editing.is_none());
-        assert_eq!(model.notice, Some(Notice::Undone(change)));
+        assert_eq!(model.notice, None, "it worked");
     }
 
     #[test]

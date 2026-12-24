@@ -311,9 +311,11 @@ fn a_menu_has_tips_only_for_a_reason() {
         shop.send(slint::platform::WindowEvent::PointerMoved { position });
         mock_elapsed_time(Duration::from_secs(2));
     };
-    hover("New node");
+    hover("Hide tree");
     let before = tips();
-    assert!(before > 0, "a button has one");
+    assert!(before > 0, "an icon has one");
+    hover("New node");
+    assert_eq!(tips(), 0, "it would only repeat the button");
     shop.click_on("New node");
     hover("Agent");
     assert_eq!(tips(), 0);

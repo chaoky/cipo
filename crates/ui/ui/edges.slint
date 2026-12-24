@@ -88,7 +88,6 @@ component EdgeRowView inherits Rectangle {
             Tooltip {
                 Tip {
                     name: root.item.tip;
-                    more: root.item.kind.label;
                 }
             }
 
@@ -102,6 +101,7 @@ component EdgeRowView inherits Rectangle {
         line := Cell {
             width: 46px;
             label: "Change pattern of " + root.item.kind.label;
+            tip: "Change pattern";
             part: Keyboard.edge;
             part-key: root.item.key + "\nline";
             unread: root.unread;
@@ -127,6 +127,7 @@ component EdgeRowView inherits Rectangle {
             preferred-width: 0;
             label: root.item.kind.label;
             more: "Double-click or press F2 to rename";
+            tip-more: "";
             part: Keyboard.edge;
             part-key: root.item.key + "\nkind";
             unread: root.unread;
@@ -210,6 +211,7 @@ component EdgeRowView inherits Rectangle {
         remove := Cell {
             width: 36px;
             label: "Remove edge " + (root.item.out ? "to " : "from ") + root.item.other.title;
+            tip: "Remove";
             part: Keyboard.edge;
             part-key: root.item.key + "\nremove";
             unread: root.unread;
@@ -389,6 +391,8 @@ component NewEdge inherits Rectangle {
         background: self.hovered ? Theme.active : transparent;
         label: Teia.link-out ? "To the other node" : "From the other node";
         more: "Turn it round";
+        tip: self.more;
+        tip-more: "";
         part: Keyboard.link;
         part-key: "way";
         clicked => {
@@ -411,6 +415,7 @@ component NewEdge inherits Rectangle {
         border-radius: 6px;
         background: self.hovered ? Theme.active : Theme.hover;
         label: "Change pattern of " + Teia.link-look.label;
+        tip: "Change pattern";
         part: Keyboard.link;
         part-key: "line";
         clicked => {
@@ -433,7 +438,7 @@ component NewEdge inherits Rectangle {
         y: 2px;
         width: root.narrow ? root.rest : (root.rest - 8px) * 0.4;
         label: "Kind of edge";
-        hint: "Kind of edge";
+        hint: "Kind";
         part-key: "kind";
         list: LinkList.kinds;
         text <=> Teia.link-kind;
@@ -453,7 +458,7 @@ component NewEdge inherits Rectangle {
         y: root.narrow ? 42px : 2px;
         width: root.width - self.x;
         label: "Other node";
-        hint: "Search nodes";
+        hint: "Node";
         part-key: "node";
         list: LinkList.nodes;
         text <=> Teia.link-node;

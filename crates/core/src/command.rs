@@ -231,9 +231,7 @@ pub enum Refusal {
     NothingToStart,
     NoRex,
     /// It has a program, but Rex doesn't say what that's doing.
-    Unknown {
-        title: String,
-    },
+    Unknown,
     /// It's no longer the version that the command was decided on.
     Changed {
         title: String,
@@ -286,35 +284,25 @@ impl fmt::Display for Refusal {
                 } else {
                     format!(": {}", doing.trim_end_matches('.'))
                 };
-                write!(
-                    f,
-                    "\"{title}\" {is_busy}{doing}. Wait for it, or interrupt it."
-                )
+                write!(f, "\"{title}\" {is_busy}{doing}.")
             }
             Self::Unsent { title } => {
-                write!(f, "\"{title}\" has unsent text. Send it or clear it first.")
+                write!(f, "\"{title}\" has unsent text.")
             }
             Self::Expired { .. } => f.write_str("transcript expired"),
             Self::Elsewhere { .. } => f.write_str("transcript not on this computer"),
             Self::NothingToStart => f.write_str("A note has nothing to start."),
             Self::NoRex => f.write_str("Rex isn't running"),
-            Self::Unknown { title } => write!(
-                f,
-                "Rex isn't answering, so nobody knows if \"{title}\" is working."
-            ),
-            Self::Changed { title } => write!(
-                f,
-                "\"{title}\" has changed since you opened it. Nothing was saved over it."
-            ),
+            Self::Unknown => f.write_str("Rex isn't answering."),
+            Self::Changed { title } => write!(f, "\"{title}\" has changed since you opened it."),
             Self::Late => f.write_str("This can't be undone any more."),
             Self::NotYours => f.write_str("The last change wasn't yours, so you can't undo it."),
             Self::Moved { title } => {
-                write!(f, "\"{title}\" has changed since, so this can't be undone.")
+                write!(f, "Can't undo: \"{title}\" has changed since.")
             }
-            Self::LeadsNowhere { title } => write!(
-                f,
-                "\"{title}\" leads to a node that's gone, so this can't be undone."
-            ),
+            Self::LeadsNowhere { title } => {
+                write!(f, "Can't undo: \"{title}\" leads to a deleted node.")
+            }
             Self::SameEdge(Link { from, to, kind }) => {
                 write!(f, "\"{kind}\" already leads from \"{from}\" to \"{to}\".")
             }
@@ -397,7 +385,8 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
         Verb::Sleep => is_agent && is_on,
         Verb::Recap => {
             let program = terminal(now, node).and_then(|terminal| now.programs.get(terminal));
-            is_agent && is_on && program != Some(&Program::Ended)
+            let is_listening = running(now, node).is_some_and(|running| running.socket.is_some());
+            is_agent && is_on && is_listening && program != Some(&Program::Ended)
         }
         // One that was never started only has to be opened.
         Verb::Resume => {
@@ -471,7 +460,7 @@ fn busy(now: &Now, node: &Node) -> Option<Refusal> {
             let (kind, doing) = (node.kind, doing.clone());
             Some(Refusal::Working { title, kind, doing })
         }
-        None => Some(Refusal::Unknown { title }),
+        None => Some(Refusal::Unknown),
     }
 }
 
@@ -543,7 +532,7 @@ fn sleep(now: &Now, id: &str, actor: &Actor) -> Result<Change, Refusal> {
 /// Without a difference, there's nothing to write.
 fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Edit, &new.node, actor)?;
-    let edited = with_edit(node, &new)?;
+    let edited = with_edit(now, node, &new)?;
     unchanged(node, Some(new.seen))?;
     let is_renamed =
         edited.title != node.title && edited.body == node.body && edited.dir == node.dir;
@@ -560,13 +549,18 @@ fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     })
 }
 
-fn with_edit(node: &Node, new: &Edit) -> Result<Node, Refusal> {
+fn with_edit(now: &Now, node: &Node, new: &Edit) -> Result<Node, Refusal> {
     let wrong = |reason: &str| Err(Refusal::Wrong(reason.into()));
     if new.title.is_none() && new.text.is_none() && new.dir.is_none() {
         return wrong("Give a title, a text or a folder to change.");
     }
     if new.text.is_some() && node.kind == Kind::Terminal {
         return wrong("A terminal has no text.");
+    }
+    // A recap without a conversation would mean that the conversation is on another computer.
+    let has_talked = running(now, node).is_some_and(|running| running.claude_session.is_some());
+    if new.text.is_some() && node.kind == Kind::Agent && node.body.is_empty() && !has_talked {
+        return wrong("An agent has no text before its first conversation.");
     }
     let line = |text: &Option<String>, what| {
         let line = text.as_ref().map(|text| one_line(text, what));
@@ -793,15 +787,9 @@ pub mod tests {
                         doing: "a test".into()
                     })
                 );
-                assert_eq!(
-                    refused(&runs, Programs::new()),
-                    Some(Refusal::Unknown { title: title() })
-                );
+                assert_eq!(refused(&runs, Programs::new()), Some(Refusal::Unknown));
                 let older = [(terminal_of("a before"), Program::Resting)];
-                assert_eq!(
-                    refused(&runs, older.into()),
-                    Some(Refusal::Unknown { title: title() })
-                );
+                assert_eq!(refused(&runs, older.into()), Some(Refusal::Unknown));
                 assert_eq!(refused(&runs, says(Program::Resting)), None);
                 assert_eq!(refused(&nothing, Programs::new()), None);
             }
@@ -963,6 +951,38 @@ pub mod tests {
     }
 
     #[test]
+    fn an_agent_gets_a_text_only_once_it_has_a_conversation() {
+        let mut project = project(&[("a", "")]);
+        project.nodes[0].kind = Kind::Agent;
+        let mut local = Local::default();
+        let edited = |project: &Project, local: &Local| {
+            let now = Now {
+                project,
+                local,
+                programs: &Programs::new(),
+                talks: &NO_TALKS,
+                has_rex: true,
+            };
+            let recap = Edit {
+                text: Some("Recap".into()),
+                ..nothing_new(&project.nodes[0])
+            };
+            apply(&now, Command::Edit(recap), &agent("b"))
+        };
+        // Otherwise it could never start: it would look like a recap from another computer.
+        let why = "An agent has no text before its first conversation.";
+        assert_eq!(
+            edited(&project, &local).unwrap_err(),
+            Refusal::Wrong(why.into())
+        );
+        local.nodes.entry("a".into()).or_default().claude_session = Some("talk".into());
+        edited(&project, &local).unwrap();
+        // One from another computer.
+        project.nodes[0].body = "Old".into();
+        edited(&project, &Local::default()).unwrap();
+    }
+
+    #[test]
     fn a_new_node_gets_its_edge_and_its_folder() {
         let mut project = project(&[("a", "b:needs"), ("b", "")]);
         project.nodes[0].dir = Some("shop".into());
@@ -1055,7 +1075,9 @@ pub mod tests {
     #[test]
     fn an_agent_can_sleep_and_recap_or_resume() {
         let title = || "a".to_owned();
-        let (on, off) = (local(&["a"]), Local::default());
+        let (starting, off) = (local(&["a"]), Local::default());
+        let mut on = starting.clone();
+        on.nodes.get_mut("a").unwrap().socket = Some("/tmp/1.sock".into());
         let offered = |kind, body, local: &Local, program: Option<Program>, talk, has_rex| {
             let project = kinds(kind, body);
             let programs = program.map(|program| (terminal_of("a"), program));
@@ -1108,17 +1130,14 @@ pub mod tests {
         };
         assert_eq!(
             working.to_string(),
-            "\"a\" is working: 1 shell still running. Wait for it, or interrupt it."
+            "\"a\" is working: 1 shell still running."
         );
         let command = Refusal::Working {
             title: title(),
             kind: Kind::Terminal,
             doing: String::new(),
         };
-        assert_eq!(
-            command.to_string(),
-            "\"a\" is running a command. Wait for it, or interrupt it."
-        );
+        assert_eq!(command.to_string(), "\"a\" is running a command.");
         for (program, refused) in [
             (Some(Program::Resting), None),
             (Some(Program::Working(doing())), Some(working)),
@@ -1126,11 +1145,13 @@ pub mod tests {
                 Some(Program::Unsent),
                 Some(Refusal::Unsent { title: title() }),
             ),
-            (None, Some(Refusal::Unknown { title: title() })),
+            (None, Some(Refusal::Unknown)),
         ] {
             let sleep = agent("Text", &on, program, Talk::Here);
             assert_eq!(sleep, [(Verb::Sleep, refused), (Verb::Recap, None)]);
         }
+        let early = agent("", &starting, Some(Program::Resting), Talk::New);
+        assert_eq!(early, [(Verb::Sleep, None)], "it can't take messages yet");
         let ended = agent("Text", &on, Some(Program::Ended), Talk::Here);
         assert_eq!(ended, [(Verb::Sleep, None)], "nobody is there to write one");
         let away = offered(Kind::Agent, "Text", &on, None, Talk::Here, false);

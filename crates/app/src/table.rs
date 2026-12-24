@@ -364,8 +364,8 @@ fn contains(name: &str, text: &str) -> bool {
 pub fn nothing(model: &Model) -> String {
     let text = model.table.link.node.trim();
     match titled(model, text) {
-        Some(node) if model.is_selected(node) => "An edge can't lead to its own node".into(),
-        Some(node) => format!("\"{}\" already has this edge", node.title),
+        Some(node) if model.is_selected(node) => "That's this node".into(),
+        Some(_) => "Already has this edge".into(),
         None => "No matches".into(),
     }
 }
@@ -591,7 +591,7 @@ pub fn drop_renamed(model: &mut Model) -> Option<String> {
     let lost = naming.take_if(|naming| matches!(naming.problem, Some(NameProblem::Renamed)))?;
     let now = label(&link.kind);
     Some(format!(
-        "The new name of \"{}\" isn't saved: it's now called \"{now}\".",
+        "\"{}\" isn't renamed: it's now called \"{now}\".",
         lost.was
     ))
 }
@@ -706,8 +706,8 @@ mod tests {
     fn a_list_without_matches_says_why() {
         let mut model = open_at("root");
         for (text, why) in [
-            ("Checkout", "\"Checkout\" already has this edge"),
-            ("Bike shop site", "An edge can't lead to its own node"),
+            ("Checkout", "Already has this edge"),
+            ("Bike shop site", "That's this node"),
         ] {
             send(&mut model, TableMessage::NodeTyped(text.into()));
             assert!(titles(&model).is_empty());
@@ -828,7 +828,7 @@ mod tests {
         assert!(model.typing.naming.is_none());
         let refused = model.problems.refused.as_deref().unwrap();
         assert!(
-            refused.starts_with("The new name of \"Groups\" isn't saved"),
+            refused.starts_with("\"Groups\" isn't renamed: "),
             "{refused}"
         );
     }

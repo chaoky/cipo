@@ -2,7 +2,7 @@
 
 mod fake_claude;
 
-use fake_claude::{run_hook, running, teia};
+use fake_claude::{run_hook, running, teia, write_node};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -10,6 +10,7 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
+use teia_core::store::{self, Started};
 
 /// Runs one for the node "root".
 fn hook(folder: &Path, name: &str, socket: Option<&str>, input: &str) {
@@ -33,6 +34,32 @@ fn a_cleared_conversation_is_followed_with_its_socket() {
         assert_eq!(root.socket.as_deref(), socket.map(Path::new));
         assert!(root.unused);
     }
+}
+
+/// The hook can be quicker than whoever started Claude Code.
+#[test]
+fn a_new_conversation_stays_unused_until_the_first_prompt() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    write_node(folder, "root", "agent", "");
+    let note = || {
+        let started = Started {
+            terminal: ("s".to_owned(), "b".to_owned()).into(),
+            claude_session: Some("talk".into()),
+            is_new: true,
+        };
+        assert!(store::note_started(folder, "root", started, |_| {}).unwrap());
+    };
+    let start = json!({ "session_id": "talk", "source": "startup" });
+    hook(folder, "session", Some("/tmp/1.sock"), &start.to_string());
+    note();
+    let root = running(folder, "root");
+    assert!(root.unused && root.socket.is_some() && root.terminal.is_some());
+
+    let prompt = json!({ "session_id": "talk" });
+    hook(folder, "turn", None, &prompt.to_string());
+    note();
+    assert!(!running(folder, "root").unused);
 }
 
 #[test]

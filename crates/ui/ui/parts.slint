@@ -26,7 +26,7 @@ export component Tip inherits Rectangle {
         padding-right: 12px;
         spacing: 2px;
 
-        Text {
+        if root.name != "": Text {
             text: root.name;
             color: Theme.ink;
             font-family: Theme.font;
@@ -49,8 +49,10 @@ export component Tip inherits Rectangle {
 export component Press inherits Rectangle {
     in property <string> label;
     in property <string> more;
-    // The bold line of the hover tip. Without one, there's no tip.
+    // The hover tip, a bold line and what's below it. Without both, there's none. A screen reader always gets
+    // the two above, and the tip leaves out what can be seen anyway.
     in property <string> tip: root.label;
+    in property <string> tip-more: root.more;
     in property <bool> enabled: true;
     // Leaves what's being typed open.
     in property <bool> keeps-typing;
@@ -156,10 +158,10 @@ export component Press inherits Rectangle {
             }
         }
 
-        if root.tip != "": Tooltip {
+        if root.tip != "" || root.tip-more != "": Tooltip {
             Tip {
                 name: root.tip;
-                more: root.more;
+                more: root.tip-more;
             }
         }
     }

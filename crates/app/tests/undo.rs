@@ -77,10 +77,7 @@ fn a_node_is_deleted_with_the_mouse_and_comes_back() {
     shop.click_on("Undo");
     assert_eq!(shop.project().get("a").unwrap().edges, before);
     assert_eq!(shop.body("b"), "First\n\nSecond");
-    assert_eq!(
-        (shop.selected(), shop.toast()),
-        ("Beta".into(), "Brought back \"Beta\"".into())
-    );
+    assert_eq!((shop.selected(), shop.toast()), ("Beta".into(), "".into()));
     assert!(shop.find("Undo").is_none() && !shop.teia().get_focus());
 
     // There's nothing more to undo, and that's no problem.
@@ -349,7 +346,7 @@ fn several_deletions_are_undone_from_one_toast() {
         mock_elapsed_time(PAUSE);
     }
     shop.click_on("Undo");
-    assert_eq!(shop.toast(), "Brought back \"Beta\"");
+    assert_eq!(shop.toast(), "");
     let edges = |project: &teia_core::Project| project.get("a").unwrap().edges.clone();
     assert_eq!(shop.project().nodes.len(), 4);
     assert_eq!(edges(&shop.project()), edges(&before));
@@ -435,19 +432,19 @@ fn a_question_about_typed_text_comes_before_news() {
     shop.write("Mine");
     shop.claude_deletes("b");
     shop.reload();
-    assert!(shop.find("Drop it").is_some() && shop.find("Undo").is_none());
-    shop.click_on("Drop it");
-    assert!(shop.find("Drop it").is_none());
+    assert!(shop.find("Drop").is_some() && shop.find("Undo").is_none());
+    shop.click_on("Drop");
+    assert!(shop.find("Drop").is_none());
 
     // The text can come back too, and then the note itself.
     assert_eq!(shop.toast(), "Dropped your text of \"Beta\"");
     shop.click_on("Undo");
-    shop.click_on("Drop it");
+    shop.click_on("Drop");
     shop.click_on("Undo");
     assert!(!shop.conflict().is_empty() && !shop.has("b"));
     shop.undo_keys();
     assert!(!shop.has("b"), "nobody sees what would be undone");
-    shop.click_on("Drop it");
+    shop.click_on("Drop");
     shop.app.send(Message::HideNotice);
     shop.undo_keys();
     assert_eq!(shop.toast(), "\"Alpha\" deleted \"Beta\"");
@@ -468,7 +465,7 @@ fn files_that_changed_since_are_not_overwritten() {
     shop.delete("b");
     fs::write(shop.file("b"), text.replace("First", "By hand")).unwrap();
     shop.click_on("Undo");
-    let why = "\"Beta\" has changed since, so this can't be undone.";
+    let why = "Can't undo: \"Beta\" has changed since.";
     assert_eq!((shop.problem(), shop.toast()), (why.into(), "".into()));
     assert!(shop.body("b").starts_with("By hand"));
 }
@@ -759,10 +756,10 @@ fn a_toast_that_has_just_changed_does_nothing_yet() {
     assert!(shop.find("Use theirs").is_some());
     shop.claude_deletes("t");
     shop.reload();
-    shop.click_on("Drop it");
+    shop.click_on("Drop");
     assert!(shop.teia().get_draft().ends_with("Mine") && !shop.conflict().is_empty());
     mock_elapsed_time(PAUSE);
-    shop.click_on("Drop it");
+    shop.click_on("Drop");
     assert_eq!(shop.conflict(), "");
 }
 
@@ -773,7 +770,7 @@ fn a_deletion_that_is_not_in_the_log_does_not_bring_back_the_one_before() {
     let log = shop.folder.path().join(".teia/.local/log.jsonl");
     fs::set_permissions(&log, Permissions::from_mode(0o444)).unwrap();
     shop.delete("e");
-    assert!(shop.problem().contains("isn't in the change log"));
+    assert!(shop.problem().contains("can't be undone"));
     assert_eq!(shop.toast(), "");
     shop.undo_keys();
     shop.undo_keys();
