@@ -1,30 +1,71 @@
 import { Theme } from "theme.slint";
-import { Card, Keyboard, Teia } from "types.slint";
+import { Card, EdgeRow, Keyboard, MapLine, Pattern, Teia } from "types.slint";
 import { Press } from "parts.slint";
 import { CardView } from "card.slint";
+import { PatternLine } from "lines.slint";
 
-// The lines between cards. The faint ones don't touch the selected node.
+// All lines of one kind between cards.
 component Lines inherits Rectangle {
+    in property <MapLine> line;
+    in property <float> zoom;
+    in property <length> thickness: 2.5px;
+    // Slint cuts all of them into dashes again for each frame. 5000 took about 10 ms, and 40000 90 ms, so with
+    // too many they're drawn solid. On a map that full, nobody could tell the pattern anyway.
+    private property <bool> crowded: root.line.length * root.zoom / root.mark(root.line.pattern) > 5000;
+    // How much of a line there is for each dash or dot, from `lines.slint`.
+    pure function mark(pattern: Pattern) -> length {
+        if (pattern == Pattern.dense-dots) {
+            return 5px;
+        }
+        if (pattern == Pattern.dots) {
+            return 7px;
+        }
+        if (pattern == Pattern.dashes) {
+            return 15px;
+        }
+        if (pattern == Pattern.long-dashes) {
+            return 24px;
+        }
+        return pattern == Pattern.solid ? 100000px : 10px;
+    }
+    private property <color> ink: Teia.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
+
+    PatternLine {
+        pattern: root.crowded ? Pattern.solid : root.line.pattern;
+        trace: {
+            commands: root.line.line,
+            across: Teia.map-width / 1px,
+            down: Teia.map-height / 1px,
+            ink: root.ink,
+            thickness: max(1px, root.thickness * root.zoom),
+        };
+    }
+
+    Path {
+        commands: root.line.arrows;
+        viewbox-width: Teia.map-width / 1px;
+        viewbox-height: Teia.map-height / 1px;
+        fill: root.ink;
+    }
+}
+
+// The edge that the user is at in the table.
+component HotLine inherits Rectangle {
+    in property <EdgeRow> edge;
     in property <float> zoom;
 
-    for line in [
-        { path: Teia.faint, arrows: Teia.faint-arrows, opacity: 0.3 },
-        { path: Teia.strong, arrows: Teia.strong-arrows, opacity: 1 },
-    ]: Rectangle {
-        Path {
-            commands: line.path;
-            viewbox-width: Teia.map-width / 1px;
-            viewbox-height: Teia.map-height / 1px;
-            stroke: Theme.edge.with-alpha(line.opacity);
-            stroke-width: max(1px, 2.5px * root.zoom);
-        }
-
-        Path {
-            commands: line.arrows;
-            viewbox-width: Teia.map-width / 1px;
-            viewbox-height: Teia.map-height / 1px;
-            fill: Theme.edge.with-alpha(line.opacity);
-        }
+    if Teia.hovered-edge == root.edge.key || Teia.keyboard-in-edge(root.edge.key): Lines {
+        zoom: root.zoom;
+        thickness: 6px;
+        line: {
+            kind: root.edge.kind.name,
+            pattern: root.edge.kind.pattern,
+            hue: root.edge.kind.hue,
+            strong: true,
+            line: root.edge.line,
+            arrows: root.edge.arrows,
+            length: 0,
+        };
     }
 }
 
@@ -89,6 +130,13 @@ export component Map inherits Rectangle {
     }
     changed height => {
         root.refit();
+    }
+    // The table takes room from the map.
+    private property <bool> table: Teia.table;
+    changed table => {
+        if (root.table && root.touched && Teia.has-selected-card) {
+            root.reveal(Teia.selected-card);
+        }
     }
     // Another kind of edge makes another map.
     private property <string> followed: Teia.followed.name;
@@ -183,7 +231,13 @@ export component Map inherits Rectangle {
             width: Teia.map-width * root.zoom;
             height: Teia.map-height * root.zoom;
 
-            Lines {
+            for line in Teia.lines: Lines {
+                line: line;
+                zoom: root.zoom;
+            }
+
+            for edge in Teia.edges: HotLine {
+                edge: edge;
                 zoom: root.zoom;
             }
 

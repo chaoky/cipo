@@ -80,8 +80,18 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 - **All kinds work alike.** A kind is only a name and a line style, and no code may check for a particular one. The only one with a name in the code is `branches`, for when nobody has chosen: a project without edges, or a new node from Claude. A node can have several sources, and edges can form loops. Claude sees the name and direction through MCP and can use them as context.
 - An edge has a direction and a kind, and nothing else. Two nodes can have several edges, but only one of each kind in each direction.
 - **Direction:** an edge goes from the upper row in the tree to the lower one. A node points to what was started from it, a group to its members, and a node points to what it depends on.
-- **New kinds:** typing a new name in the edges table creates one. It's deleted with its last edge, counting archived ones. You choose the line pattern and teia picks the colour. Both are stored in `teia.toml`.
-- No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason.
+- **New kinds:** typing a new name in the edges table creates one. It's deleted with its last edge, counting archived ones. You choose the line pattern and teia picks the colour: for a new kind, whichever of each is used least.
+- **Looks** are stored in `teia.toml`, one section for each kind in use, as soon as the kinds change. Names and not colour codes, so every colour can be read, and a theme can change them. Comments in the file are kept.
+
+  ```toml
+  [edges."depends on"]
+  line = "dashes"
+  color = "lavender"
+  ```
+
+  - `line`: `solid`, `dashes`, `dash-dot`, `short-dashes`, `long-dashes`, `dense-dots`, `dash-two-dots`, `dots`.
+  - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Only by hand, for now.
+- No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason. A renamed kind stays the one that the tree follows.
 - For background reading, a note or summary can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
 
 **Groups instead of tags.** A group is an ordinary node, usually a note, with `groups` edges to its members. "Holiday sale" groups Stock sync, Email receipts and Opening hours banner, and its text holds the dates and tasks. A node in two groups appears under both. There is no separate tag.
@@ -133,7 +143,7 @@ The rules live in one core crate, with no Rex, Claude or UI code in it:
 - `available(node)` lists the commands that are valid now. Menus and MCP replies are built from it.
 - `apply(command, actor)` checks again, then returns the new state and the effects to run, or a refusal with a reason. It records who did it.
 - What Rex reports comes in as events. They always win, because they have already happened.
-- **Undo** covers moving, archiving, deleting and removing an edge. It takes back the latest of these, and is offered until the next change to the project. Status changes don't count, and undo leaves them alone. Making or editing a node can't be undone, and ends the offer. The user can undo anyone's change, Claude only its own. There's no redo. So far, only deleting can be undone.
+- **Undo** covers moving, archiving, deleting, and every change to edges and their kinds. A note that was made together with an edge goes with it. It takes back the latest of these, and is offered until the next change to the project. Status changes don't count, and undo leaves them alone. Making or editing a node can't be undone, and ends the offer. The user can undo anyone's change, Claude only its own. There's no redo. Moving and archiving don't exist yet.
   - It's refused if one of the files was changed since by hand or with git, or if the node would lead to one that's gone.
   - It reads the last line of the change log, so it also works after a restart. A missing or damaged log offers nothing.
   - If a node comes back before its terminal is closed, it keeps the terminal. Once closing has begun, it comes back without. If a node is deleted while its program starts, the program is closed as soon as it has started.
@@ -197,7 +207,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 ### Sidebar
 
 - **Search** covers titles, notes and summaries. Other rows and cards dim, collapsed rows holding a match open, Enter goes to the next match, and Escape clears it. It covers the tree that's open; if the archive also has matches, a row at the bottom leads there.
-- **The tree** follows the kind chosen in the menu. A node with several sources appears under each, a loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked.
+- **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked.
 - **The archive toggle** swaps the tree for the archived nodes.
 - **Pinned nodes** lead the tree for every kind, newest first. The pin is at the right of the row and shows on hover, so any node can be pinned. A top-level node moves up with everything inside it. One inside another also keeps its place, so nothing looks incomplete. Pins only affect the order of rows.
 
@@ -222,12 +232,13 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 ### Edges table
 
-- It follows the selected node until closed. Each row shows direction, kind and node, with a button to remove it. Hovering over a row highlights that edge on the map. Clicking the pattern changes it for that kind.
+- It follows the selected node until closed. The toggle in the bar leaves the keyboard where it is, and Ctrl+Shift+E also puts the cursor in the search box for a node. Each row shows direction, kind and node, with a button to remove it. Hovering over a row highlights that edge on the map. Clicking the pattern changes it for that kind, and clicking the node selects it. When the rows change by themselves, clicks on them do nothing for half a second.
 - **The last row adds an edge**, with search boxes for the kind and the node. Choosing a node adds the edge at once and leaves the cursor there for the next one. A new kind offers `Create "Blocks"`, with a pattern button beside it. A node name nobody has offers `Create note "Payments"`, which adds the note together with the edge.
+- Text that was only typed is no kind yet: it has to be picked from the list, with Enter, Tab or a click. Otherwise a slip would make a new kind.
 - A new edge goes out from the selected node, and the arrow flips it.
 - The kind starts as the one the tree follows.
 - **Node order** follows the tree: siblings first, then the same level, then the rest. For an incoming edge, nodes that already have outgoing edges of that kind come first. Nodes that already have this edge are left out.
-- If the new edge is of the followed kind, its row is opened and briefly highlighted.
+- If the new edge is of the followed kind, its row in the tree is opened and briefly highlighted.
 - For archived nodes, the table is read-only.
 
 ### Dragging
@@ -254,18 +265,18 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 - **Hover tips instead of subtitles.** Cards, rows and the bar show the icon and name, and the icon's colour shows the status. The tip adds the status and the next step or latest output. Tips also open on keyboard focus. Only `Needs you` and the count on a collapsed node stay visible as text; in a row, they give way to its buttons on hover or when selected.
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
-- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
+- **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
 
 ## Storage
 
 Everything teia keeps is in `.teia/`, inside the project's folder:
 
-- `nodes/<id>.md`, one per node, and `teia.toml` for settings and your own edge kinds.
+- `nodes/<id>.md`, one per node, and `teia.toml` for settings and the looks of edge kinds.
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, inboxes, pins, the change log, and compressed terminal output. Output can hold secrets, so it never goes in git. These only mean something on one machine.
 - There is no daemon. The app and each `teia mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
 - `running.toml` is changed by the app and by each `teia mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know.
-- **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion is then taken back whole, so that no edge leads to a missing node and no program of a node that stays is closed. teia only accepts the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
+- **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. teia only accepts `teia.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.
 - **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts. If a change can't be added, the user is told, and `.local/log.behind` is there until the next one is: meanwhile nothing can be undone, because the last one in the log isn't the latest.
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
@@ -327,8 +338,8 @@ Automatic sleep waits because it could lose unsent text or background tasks, and
 
 ### Left out of the minimal version
 
-- Everything in the `…` menu but Delete, undoing anything but a deletion, dragging, archive, search, pins, the edges table, and the line patterns of edge kinds.
-- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node` and `undo`.
+- Everything in the `…` menu but Delete, dragging, archive, search and pins. With the archive, a kind's last edge has to be counted there too, and the edges table is read-only for archived nodes.
+- Sleep and resume, writing summaries and marking them `outdated`, Claude's hooks and name syncing, saved scrollback, messages, and every Claude tool but `search_nodes`, `read_node`, `create_node`, `edit_node`, `delete_node`, `add_edge`, `remove_edge`, `edit_edge_kind` and `undo`.
 
 ### Still to test
 

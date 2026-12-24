@@ -7,12 +7,7 @@ use slint::{
     ComponentHandle, LogicalPosition, SharedString,
     platform::{Key, PointerEventButton, WindowEvent},
 };
-use std::{
-    fs,
-    path::PathBuf,
-    rc::Rc,
-    time::Duration,
-};
+use std::{fs, path::PathBuf, rc::Rc, time::Duration};
 use teia_core::{Actor, Command, Edit, Programs, Project, store};
 
 pub const FRAME: Duration = Duration::from_millis(16);
@@ -168,18 +163,30 @@ impl Shop {
     }
 
     pub fn undo_keys(&self) {
-        self.send(WindowEvent::KeyPressed { text: Key::Control.into() });
+        self.send(WindowEvent::KeyPressed {
+            text: Key::Control.into(),
+        });
         self.write("z");
-        self.send(WindowEvent::KeyReleased { text: Key::Control.into() });
+        self.send(WindowEvent::KeyReleased {
+            text: Key::Control.into(),
+        });
         mock_elapsed_time(FRAME);
     }
 
     pub fn switch_view(&self) {
-        self.send(WindowEvent::KeyPressed { text: Key::Control.into() });
-        self.send(WindowEvent::KeyPressed { text: Key::Shift.into() });
+        self.send(WindowEvent::KeyPressed {
+            text: Key::Control.into(),
+        });
+        self.send(WindowEvent::KeyPressed {
+            text: Key::Shift.into(),
+        });
         self.write(" ");
-        self.send(WindowEvent::KeyReleased { text: Key::Shift.into() });
-        self.send(WindowEvent::KeyReleased { text: Key::Control.into() });
+        self.send(WindowEvent::KeyReleased {
+            text: Key::Shift.into(),
+        });
+        self.send(WindowEvent::KeyReleased {
+            text: Key::Control.into(),
+        });
         mock_elapsed_time(FRAME);
     }
 

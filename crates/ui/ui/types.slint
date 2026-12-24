@@ -3,15 +3,51 @@ import { Theme } from "theme.slint";
 export enum Kind { agent, note, terminal }
 
 // Who has the keyboard: a name, a tree row, a card, a button beside the tree or on the map, what's open in
-// Focus or a task's box in it, a part of the bar, a button in the toast, or something else that's always there.
-export enum Keyboard { other, name, row, sidebar, card, map, content, task, title, actions, problem, needing, choice, undo }
+// Focus or a task's box in it, a part of the bar, a button in the toast, a row in the table of edges or its last
+// one, which adds an edge, or something else that's always there.
+export enum Keyboard {
+    other,
+    name,
+    row,
+    sidebar,
+    card,
+    map,
+    content,
+    task,
+    title,
+    actions,
+    problem,
+    needing,
+    choice,
+    undo,
+    edge,
+    link,
+}
 
 export enum Status { none, resting, idle, working, needs-you }
+
+export enum Pattern { solid, dashes, dash-dot, short-dashes, long-dashes, dense-dots, dash-two-dots, dots }
+
+export enum Hue { rose, lavender, orange, green, yellow, pink, blue }
 
 // A kind of edge. The name is what the files say.
 export struct EdgeKind {
     name: string,
     label: string,
+    pattern: Pattern,
+    hue: Hue,
+}
+
+// All lines of one kind between cards, as SVG paths. The faint ones don't touch the selected node.
+export struct MapLine {
+    kind: string,
+    pattern: Pattern,
+    hue: Hue,
+    strong: bool,
+    line: string,
+    arrows: string,
+    // Of all its lines together.
+    length: length,
 }
 
 export struct NodeInfo {
@@ -30,10 +66,45 @@ export struct TreeRow {
     key: string,
     node: NodeInfo,
     depth: int,
-    // How many are inside.
+    // How many are inside, and the same for its tip.
     inside: int,
+    inside-tip: string,
+    // They're listed at another row of the same node.
+    repeated: bool,
     collapsed: bool,
     selected: bool,
+    // Where a new edge leads.
+    born: bool,
+}
+
+// An edge of the selected node.
+export struct EdgeRow {
+    // Says which edge it is, wherever its row is.
+    key: string,
+    // It goes out from the selected node.
+    out: bool,
+    kind: EdgeKind,
+    other: NodeInfo,
+    // Both nodes.
+    tip: string,
+    // Its line on the map, if both cards are there.
+    line: string,
+    arrows: string,
+}
+
+// Which field for a new edge has its list open.
+export enum LinkList { nothing, kinds, nodes }
+
+// Something to pick for a new edge.
+export struct Offer {
+    key: string,
+    label: string,
+    // Tells it from others with the same label.
+    more: string,
+    look: EdgeKind,
+    has-look: bool,
+    node: Kind,
+    has-node: bool,
 }
 
 export struct Card {
@@ -101,11 +172,11 @@ export global Teia {
     in property <length> card-height;
     in property <length> map-width;
     in property <length> map-height;
-    // Lines between cards, as SVG paths. The faint ones don't touch the selected node.
-    in property <string> strong;
-    in property <string> strong-arrows;
-    in property <string> faint;
-    in property <string> faint-arrows;
+    // The faint ones come first.
+    in property <[MapLine]> lines;
+    // The card of the selected node.
+    in property <bool> has-selected-card;
+    in property <Card> selected-card;
 
     in property <bool> has-selection;
     in property <NodeInfo> selected;
@@ -136,12 +207,69 @@ export global Teia {
     callback undo();
     // Another kind of edge, by name.
     callback follow(kind: string);
+    // The row of this node that lists what's inside it.
+    callback go-to-main(id: string);
     // Where a link in a text leads.
     callback go-to(link: string);
+
+    // The table of the selected node's edges is open.
+    in property <bool> table;
+    in property <[EdgeRow]> edges;
+    // Goes up when other edges are where the user saw these.
+    in property <int> edges-turn;
+    // The row under the mouse, by its key.
+    in-out property <string> hovered-edge;
+    // The row of the tree that a new edge leads to, or -1.
+    in property <int> born-row: -1;
+    // The row to scroll to, each time that the number after it goes up.
+    in property <int> shown-row;
+    in property <int> shown-turn;
+    // While a click on a row is handled: it saved a new name for this kind, and the row still had the old one.
+    in property <string> renamed-from;
+    in property <string> renamed-to;
+    callback toggle-table();
+    // Opens it with the cursor in the field for a node.
+    callback enter-table();
+    callback close-table();
+    callback remove-edge(row: string);
+    callback rename-kind(row: string);
+    callback restyle(kind: string, line: Pattern);
+
+    // The edge that the last row of the table adds.
+    in property <bool> link-out;
+    in-out property <string> link-kind;
+    in-out property <string> link-node;
+    in property <EdgeKind> link-look;
+    // Its kind has no edges yet, so its pattern can be chosen here.
+    in property <bool> link-is-new;
+    in property <LinkList> link-list;
+    // What the list was made for.
+    in-out property <string> link-list-text;
+    in property <[Offer]> offers;
+    // Goes up when the list has changed, but not because of what the user typed.
+    in property <int> offers-turn;
+    // The place of the one that Enter picks, or -1.
+    in property <int> marked: -1;
+    // What an empty list says.
+    in property <string> nothing;
+    callback link-kind-typed(text: string);
+    callback link-node-typed(text: string);
+    callback open-kinds();
+    callback open-nodes();
+    callback left-kind();
+    callback left-node();
+    callback move-mark(by: int);
+    callback choose-marked();
+    callback choose(key: string);
+    callback close-list();
+    callback flip();
+    callback choose-line(line: Pattern);
 
     // A name that's being edited: in the row with this key, or in the bar.
     in property <bool> naming;
     in property <string> naming-row;
+    // It's a kind of edge, in the table.
+    in property <bool> naming-kind;
     // It's no longer the name the node has.
     in property <bool> naming-touched;
     // It couldn't be saved when the user left it.
@@ -173,7 +301,8 @@ export global Teia {
     // what the user types must not end up somewhere else. `give-keyboard` hands it on. Only what the user
     // has just opened in Focus takes it unasked, after a new node's name.
     in-out property <Keyboard> keyboard;
-    // Which row, by its key, which card, by the ID of its node, or which task, by its line.
+    // Which row, by its key, which card, by the ID of its node, or which task, by its line. In the table of
+    // edges: a row's key and a control, or a control of the last row.
     in-out property <string> keyboard-key;
     in-out property <int> keyboard-turn;
     // Who had it before the toast.
@@ -182,8 +311,29 @@ export global Teia {
         root.keyboard = to;
         root.keyboard-turn += 1;
     }
-    public pure function name-comes-first() -> bool {
-        return root.naming && !root.naming-stuck && root.keyboard == Keyboard.name;
+    // Whether what opens in Focus leaves the keyboard where it is.
+    public pure function other-comes-first() -> bool {
+        return (root.naming && !root.naming-stuck && root.keyboard == Keyboard.name) || (root.table && root.is-in-table());
+    }
+
+    // Who had it before the table of edges.
+    private property <Keyboard> before-table;
+    private property <string> before-table-key;
+    pure function is-in-table() -> bool {
+        return root.keyboard == Keyboard.edge || root.keyboard == Keyboard.link || (root.keyboard == Keyboard.name && root.naming-kind);
+    }
+    // The table can close, so it notes who had the keyboard. A menu leaves it to nobody for a while.
+    public function entering(part: Keyboard) {
+        if ((part == Keyboard.edge || part == Keyboard.link) && !root.is-in-table() && root.keyboard != Keyboard.other) {
+            root.before-table = root.keyboard;
+            root.before-table-key = root.keyboard-key;
+        }
+    }
+    public pure function keyboard-is-in-table() -> bool {
+        return root.table && root.is-in-table();
+    }
+    public pure function keyboard-in-edge(row: string) -> bool {
+        return root.keyboard == Keyboard.edge && (root.keyboard-key == row + "\nline" || root.keyboard-key == row + "\nkind" || root.keyboard-key == row + "\nnode" || root.keyboard-key == row + "\nremove");
     }
 
     // The key of the first row of the selected node.
@@ -191,17 +341,46 @@ export global Teia {
     pure callback has-row(key: string) -> bool;
     pure callback has-card(id: string) -> bool;
     pure callback has-task(line: string) -> bool;
+    pure callback has-edge(key: string) -> bool;
 
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || !root.toast.can-undo)) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || (root.keyboard-key == "line" && !root.link-is-new)));
+    }
+
+    function leave-table() {
+        if (root.focus) {
+            root.give-keyboard(Keyboard.content);
+            return;
+        }
+        let before = root.before-table;
+        root.before-table = Keyboard.other;
+        root.keyboard-key = root.before-table-key;
+        if (before != Keyboard.other && !root.is-gone(before)) {
+            root.give-keyboard(before);
+        } else {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(root.has-selection ? Keyboard.card : Keyboard.other);
+        }
     }
 
     // Hands it to what's next in line, if there's anything.
     public function pass-keyboard-on() {
         if (root.keyboard == Keyboard.choice || root.keyboard == Keyboard.undo) {
             root.give-keyboard(root.before-toast);
+        }
+        // The user may still be typing, so not to another field, nor to anything that Enter does something with.
+        if (root.keyboard == Keyboard.name && root.is-gone(Keyboard.name)) {
+            root.give-keyboard(Keyboard.other);
+        }
+        if (root.is-in-table() && root.is-gone(root.keyboard)) {
+            if (root.table) {
+                root.keyboard-key = "node";
+                root.give-keyboard(Keyboard.link);
+            } else {
+                root.leave-table();
+            }
         }
         if (root.focus && (root.keyboard == Keyboard.card || root.keyboard == Keyboard.map || (root.keyboard == Keyboard.task && root.is-gone(Keyboard.task)))) {
             root.give-keyboard(Keyboard.content);
@@ -251,6 +430,28 @@ export global Teia {
     callback screen-key(event: KeyEvent, down: bool);
     callback screen-mouse(event: PointerEvent, x: float, y: float);
     callback screen-wheel(event: PointerScrollEvent, x: float, y: float);
+
+    public pure function hue(hue: Hue) -> color {
+        if (hue == Hue.lavender) {
+            return Theme.lavender;
+        }
+        if (hue == Hue.orange) {
+            return Theme.orange;
+        }
+        if (hue == Hue.green) {
+            return Theme.green;
+        }
+        if (hue == Hue.yellow) {
+            return Theme.lemon;
+        }
+        if (hue == Hue.pink) {
+            return Theme.rose-pink;
+        }
+        if (hue == Hue.blue) {
+            return Theme.blue;
+        }
+        return Theme.edge;
+    }
 
     public pure function status-color(status: Status, kind: Kind) -> color {
         if (kind == Kind.note) {

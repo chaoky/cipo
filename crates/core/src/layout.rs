@@ -1,8 +1,8 @@
 //! Where nodes go: the rows of the tree, and the cards and lines of the map.
 
-use crate::{Collapsed, Graph, Node, Tree};
+use crate::{Collapsed, Edge, Graph, Link, Node, Project, Tree};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     iter,
 };
 
@@ -35,13 +35,18 @@ pub struct Row<'a> {
     pub depth: usize,
     /// The IDs from the root to it. A node can have several rows.
     pub key: String,
+    /// It's listed with what's inside it somewhere else, at its main place, where the map has its card.
+    pub repeated: bool,
 }
 
-/// A node has a row under each node that leads to it. A loop stops where it meets itself.
+/// A node has a row under each node that leads to it, but what's inside it is only at its main place.
+/// Otherwise nodes with several sources would have a row for every way that leads there, and soon millions.
+/// A loop stops where it meets itself.
 pub fn rows<'a>(graph: &Graph<'a>, collapsed: &Collapsed) -> Vec<Row<'a>> {
-    let roots = graph.roots.iter();
-    roots
-        .flat_map(|root| rows_from(graph, collapsed, &[*root]))
+    let trees = graph.trees(collapsed);
+    let trees = trees.iter();
+    trees
+        .flat_map(|tree| rows_from(graph, collapsed, tree, &[]))
         .collect()
 }
 
@@ -51,22 +56,40 @@ pub fn loose_rows<'a>(graph: &Graph<'a>) -> Vec<Row<'a>> {
         node,
         depth: 0,
         key: node.id.clone(),
+        repeated: false,
     };
     graph.loose.iter().map(row).collect()
 }
 
-/// `way` is the nodes from a root to this one.
-fn rows_from<'a>(graph: &Graph<'a>, collapsed: &Collapsed, way: &[&'a Node]) -> Vec<Row<'a>> {
-    let node = way[way.len() - 1];
-    let depth = way.len() - 1;
-    let below = graph
-        .open_targets(node, collapsed)
-        .iter()
-        .filter(|target| !way.iter().any(|passed| passed.id == target.id))
-        .flat_map(|target| rows_from(graph, collapsed, &[way, &[*target]].concat()));
-    let ids: Vec<_> = way.iter().map(|node| &node.id[..]).collect();
-    let key = ids.join("/");
-    iter::once(Row { node, depth, key }).chain(below).collect()
+/// `above` is the IDs from the root to what this tree is in.
+fn rows_from<'a>(
+    graph: &Graph<'a>,
+    collapsed: &Collapsed,
+    tree: &Tree<'a>,
+    above: &[&'a str],
+) -> Vec<Row<'a>> {
+    let way = [above, &[&tree.node.id]].concat();
+    let row = |node: &'a Node, way: &[&str], repeated| Row {
+        node,
+        depth: way.len() - 1,
+        key: way.join("/"),
+        repeated,
+    };
+    let below = graph.open_targets(tree.node, collapsed).iter();
+    let below = below.filter(|target| !way.contains(&&target.id[..]));
+    let below = below.flat_map(|target| {
+        let main = tree
+            .children
+            .iter()
+            .find(|child| child.node.id == target.id);
+        match main {
+            Some(main) => rows_from(graph, collapsed, main, &way),
+            None => vec![row(target, &[&way[..], &[&target.id]].concat(), true)],
+        }
+    });
+    iter::once(row(tree.node, &way, false))
+        .chain(below)
+        .collect()
 }
 
 /// A node on the map, at its top left corner.
@@ -332,42 +355,127 @@ impl Grid {
     }
 }
 
-/// The map's lines as SVG path commands. Those that touch the selected node are apart, because
-/// they're drawn stronger.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Lines {
-    pub strong: Paths,
-    pub faint: Paths,
+/// The edges of one kind between cards, as SVG path commands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub kind: String,
+    /// The others are drawn faintly, behind these.
+    pub strong: bool,
+    pub paths: Paths,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paths {
     pub lines: String,
     pub arrows: String,
+    /// About how long the lines are together, for how much work their pattern is.
+    pub length: f32,
 }
 
-/// Every edge between two cards, except those that a collapsed node hides.
-pub fn lines(graph: &Graph, map: &Map, collapsed: &Collapsed, selected: Option<&str>) -> Lines {
-    let cards: HashMap<&str, &Card> = map.cards.iter().map(|c| (&c.id[..], c)).collect();
-    let (strong, faint): (Vec<_>, Vec<_>) = graph
-        .in_order()
+/// The followed kind, except for edges that a collapsed node hides. With a node selected, those are faint,
+/// and all of that node's own edges are strong, of every kind.
+pub fn lines(
+    project: &Project,
+    followed: &str,
+    map: &Map,
+    collapsed: &Collapsed,
+    selected: Option<&str>,
+) -> Vec<Line> {
+    let cards = Cards::new(map);
+    let is_own = |from: &str, to: &str| selected.is_some_and(|id| id == from || id == to);
+    let background = edges(project).filter(|(from, edge)| {
+        edge.kind == followed && !collapsed.contains(&from.id) && !is_own(&from.id, &edge.to)
+    });
+    let background = Line {
+        kind: followed.into(),
+        strong: selected.is_none(),
+        paths: cards.paths(background, 0.),
+    };
+    let own = selected
+        .map(|id| lanes(project, followed, id))
+        .unwrap_or_default();
+    let own = own.into_iter().map(|(kind, lane)| {
+        let edges = edges(project);
+        let edges = edges.filter(|(from, edge)| edge.kind == kind && is_own(&from.id, &edge.to));
+        Line {
+            kind: kind.into(),
+            strong: true,
+            paths: cards.paths(edges, lane),
+        }
+    });
+    let lines = iter::once(background).chain(own);
+    lines.filter(|line| !line.paths.lines.is_empty()).collect()
+}
+
+/// One of the selected node's edges, where `lines` draws it. `None` if one of its cards isn't on the map.
+pub fn line_of(
+    project: &Project,
+    followed: &str,
+    map: &Map,
+    link: &Link,
+    selected: &str,
+) -> Option<Paths> {
+    let cards = Cards::new(map);
+    let lanes = lanes(project, followed, selected);
+    let (_, lane) = lanes.iter().find(|(kind, _)| *kind == link.kind)?;
+    let edges = edges(project).filter(|(from, edge)| {
+        from.id == link.from && edge.to == link.to && edge.kind == link.kind
+    });
+    Some(cards.paths(edges, *lane)).filter(|paths| !paths.lines.is_empty())
+}
+
+fn edges(project: &Project) -> impl Iterator<Item = (&Node, &Edge)> {
+    let nodes = project.nodes.iter();
+    nodes.flat_map(|node| node.edges.iter().map(move |edge| (node, edge)))
+}
+
+/// How far from the middle of its cards each kind of a node's edges runs, so that none covers another. The
+/// followed one is in the middle.
+fn lanes<'a>(project: &'a Project, followed: &str, node: &str) -> Vec<(&'a str, f32)> {
+    const OTHERS: [f32; 4] = [14., -14., 28., -28.];
+    let own = edges(project).filter(|(from, edge)| from.id == node || edge.to == node);
+    let kinds: BTreeSet<_> = own.map(|(_, edge)| &edge.kind[..]).collect();
+    let (middle, others): (Vec<_>, Vec<_>) = kinds.into_iter().partition(|kind| *kind == followed);
+    let others = others.into_iter().zip(OTHERS.into_iter().cycle());
+    middle
         .into_iter()
-        .flat_map(|node| {
-            let targets = graph.open_targets(node, collapsed).iter();
-            targets.map(move |target| (&node.id[..], &target.id[..]))
-        })
-        .filter_map(|(from, to)| Some((*cards.get(from)?, *cards.get(to)?)))
-        .partition(|(from, to)| selected.is_none_or(|s| s == from.id || s == to.id));
-    Lines {
-        strong: Paths::between(&strong),
-        faint: Paths::between(&faint),
-    }
+        .map(|kind| (kind, 0.))
+        .chain(others)
+        .collect()
 }
 
-impl Paths {
-    fn between(pairs: &[(&Card, &Card)]) -> Self {
-        Self {
-            lines: pairs.iter().map(|(from, to)| curve(from, to)).collect(),
+struct Cards<'a>(HashMap<&'a str, &'a Card>);
+
+impl<'a> Cards<'a> {
+    fn new(map: &'a Map) -> Self {
+        Self(map.cards.iter().map(|card| (&card.id[..], card)).collect())
+    }
+
+    /// Two edges between the same cards share a line, with an arrow at each end.
+    fn paths<'b>(&self, edges: impl Iterator<Item = (&'b Node, &'b Edge)>, lane: f32) -> Paths {
+        let card = |id: &str| {
+            self.0.get(id).map(|card| Card {
+                y: card.y + lane,
+                ..(*card).clone()
+            })
+        };
+        let pairs = edges.filter_map(|(from, edge)| Some((card(&from.id)?, card(&edge.to)?)));
+        let pairs: Vec<_> = pairs.collect();
+        let ways: HashSet<_> = pairs
+            .iter()
+            .map(|(from, to)| (&from.id[..], &to.id[..]))
+            .collect();
+        let is_double = |from: &Card, to: &Card| ways.contains(&(&to.id[..], &from.id[..]));
+        let drawn = pairs
+            .iter()
+            .filter(|(from, to)| !(is_double(from, to) && to.id < from.id));
+        let drawn: Vec<_> = drawn.collect();
+        Paths {
+            length: drawn.iter().map(|(from, to)| length(from, to)).sum(),
+            lines: drawn
+                .iter()
+                .map(|(from, to)| curve(from, to, is_double(from, to)))
+                .collect(),
             arrows: pairs.iter().map(|(from, to)| arrow(from, to)).collect(),
         }
     }
@@ -399,15 +507,22 @@ fn sides(from: &Card, to: &Card) -> (Side, Side) {
     }
 }
 
-fn curve(from: &Card, to: &Card) -> String {
+/// `is_double` leaves room for an arrow at its start too.
+fn curve(from: &Card, to: &Card, is_double: bool) -> String {
     let (leaves, arrives) = sides(from, to);
-    let (start, end) = (beside(from, leaves, 0.), beside(to, arrives, LINE_END));
+    let start = beside(from, leaves, if is_double { LINE_END } else { 0. });
+    let end = beside(to, arrives, LINE_END);
     let middle = match (leaves, arrives) {
         (Side::Right, Side::Right) => end + SWING,
         _ => (start + end) / 2.,
     };
     let (y1, y2) = (centre(from), centre(to));
     format!("M{start} {y1}C{middle} {y1} {middle} {y2} {end} {y2}")
+}
+
+fn length(from: &Card, to: &Card) -> f32 {
+    let across = ((from.x - to.x).abs() - CARD.width).max(SWING);
+    across.hypot(from.y - to.y)
 }
 
 fn arrow(from: &Card, to: &Card) -> String {
@@ -468,18 +583,66 @@ mod tests {
         }
     }
 
+    fn show(project: &Project, collapsed: &[&str]) -> String {
+        rows(&graph(project), &closed(collapsed))
+            .iter()
+            .map(|r| {
+                let mark = if r.repeated { "*" } else { "" };
+                format!("{}{}{mark} ", r.depth, r.node.id)
+            })
+            .collect()
+    }
+
     #[test]
     fn a_node_has_a_row_under_each_source() {
-        let show = |project: &Project, collapsed: &[&str]| -> String {
-            rows(&graph(project), &closed(collapsed))
-                .iter()
-                .map(|r| format!("{}{} ", r.depth, r.node.id))
-                .collect()
-        };
         assert_eq!(show(&sample(), &[]), "0r 1a 2x 2y 1d 1c ");
         assert_eq!(show(&sample(), &["a"]), "0r 1a 1d 1c ");
         let shared = project(&[("a", "c"), ("b", "c"), ("c", "d"), ("d", "c")]);
-        assert_eq!(show(&shared, &[]), "0a 1c 2d 0b 1c 2d ");
+        assert_eq!(show(&shared, &[]), "0a 1c 2d 0b 1c* ");
+        assert_eq!(
+            show(&shared, &["a"]),
+            "0a 0b 1c 2d ",
+            "the map moves it too"
+        );
+    }
+
+    /// In time too: this would take longer than anyone waits if it went every way.
+    #[test]
+    fn many_ways_to_a_node_make_no_more_rows_than_edges() {
+        let id = |name: &str, at: usize| format!("{name}{at}");
+        let diamond = |at: usize| {
+            let next = id("n", at + 1);
+            [
+                (id("n", at), format!("{} {}", id("a", at), id("b", at))),
+                (id("a", at), next.clone()),
+                (id("b", at), next),
+            ]
+        };
+        let last = (id("n", 30), String::new());
+        let diamonds: Vec<_> = (0..30).flat_map(diamond).chain([last]).collect();
+        // Every step is new for each node, and most edges are in loops.
+        let targets = |from: usize| {
+            let steps = [1, 7, 31, 58, 90]
+                .into_iter()
+                .take(if from < 20 { 5 } else { 4 });
+            steps
+                .map(|step| id("n", (from * 3 + step) % 120))
+                .collect::<Vec<_>>()
+        };
+        let tangle: Vec<_> = (0..120)
+            .map(|from| (id("n", from), targets(from).join(" ")))
+            .collect();
+        for (nodes, edges) in [(diamonds, 120), (tangle, 500)] {
+            let nodes: Vec<_> = nodes.iter().map(|(id, to)| (&id[..], &to[..])).collect();
+            let project = project(&nodes);
+            let graph = graph(&project);
+            let rows = rows(&graph, &closed(&[]));
+            assert!(rows.len() <= edges + graph.roots.len(), "{}", rows.len());
+            let keys: HashSet<_> = rows.iter().map(|row| &row.key).collect();
+            assert_eq!(keys.len(), rows.len());
+            let main = rows.iter().filter(|row| !row.repeated).count();
+            assert_eq!(main, nodes.len(), "each has one main place");
+        }
     }
 
     #[test]
@@ -531,17 +694,83 @@ mod tests {
         assert_eq!(side(&[]), side(&["a"]));
     }
 
+    /// Each line as its kind, whether it's strong, and how many edges and arrows it has.
+    fn lines(
+        project: &Project,
+        collapsed: &[&str],
+        selected: Option<&str>,
+    ) -> Vec<(String, bool, usize, usize)> {
+        let collapsed = closed(collapsed);
+        let map = map(&graph(project), &collapsed);
+        let lines = super::lines(project, "leads to", &map, &collapsed, selected);
+        let count = |path: &str| path.matches('M').count();
+        let line = |line: Line| {
+            let Paths { lines, arrows, .. } = &line.paths;
+            (line.kind, line.strong, count(lines), count(arrows))
+        };
+        lines.into_iter().map(line).collect()
+    }
+
     #[test]
     fn a_selected_node_has_its_own_lines_stand_out() {
         let project = sample();
-        let graph = graph(&project);
-        let count = |selected| {
-            let map = map(&graph, &closed(&[]));
-            let lines = lines(&graph, &map, &closed(&[]), selected);
-            [lines.strong, lines.faint].map(|paths| paths.lines.matches('M').count())
+        let all = |strong, count| ("leads to".into(), strong, count, count);
+        assert_eq!(lines(&project, &[], None), [all(true, 5)]);
+        assert_eq!(
+            lines(&project, &[], Some("a")),
+            [all(false, 2), all(true, 3)]
+        );
+        assert_eq!(lines(&project, &["a"], None), [all(true, 3)]);
+        assert_eq!(
+            lines(&project, &["a"], Some("a")),
+            [all(false, 2), all(true, 1)]
+        );
+    }
+
+    #[test]
+    fn a_selected_node_shows_its_edges_of_every_kind() {
+        let project = project(&[("a", "b c:needs"), ("b", "a a:groups c:needs"), ("c", "")]);
+        let line = |kind: &str, strong, lines, arrows| (kind.to_owned(), strong, lines, arrows);
+        assert_eq!(
+            lines(&project, &[], Some("a")),
+            [
+                line("leads to", true, 1, 2),
+                line("groups", true, 1, 1),
+                line("needs", true, 1, 1),
+            ],
+            "both ways are one line, and the other node's own isn't there"
+        );
+    }
+
+    #[test]
+    fn each_kind_has_a_lane_and_the_line_of_an_edge_is_in_it() {
+        let project = project(&[("a", "b b:w b:x b:y b:z b:needs"), ("b", ""), ("c", "a:w")]);
+        let map = map(&graph(&project), &closed(&[]));
+        let all = super::lines(&project, "leads to", &map, &closed(&[]), Some("a"));
+        let starts: HashSet<_> = all
+            .iter()
+            .map(|line| line.paths.lines.split('C').next())
+            .collect();
+        assert_eq!(
+            (all.len(), starts.len()),
+            (6, 5),
+            "the fifth other kind starts again"
+        );
+        let link = |kind: &str| Link {
+            from: "a".into(),
+            to: "b".into(),
+            kind: kind.into(),
         };
-        assert_eq!(count(None), [5, 0]);
-        assert_eq!(count(Some("a")), [3, 2]);
+        for line in &all {
+            let own = line_of(&project, "leads to", &map, &link(&line.kind), "a").unwrap();
+            assert!(line.paths.lines.contains(&own.lines), "{}", line.kind);
+        }
+        assert_eq!(line_of(&project, "leads to", &map, &link("no"), "a"), None);
+        let one = Map {
+            cards: map.cards[..1].to_vec(),
+            ..map
+        };
+        assert_eq!(line_of(&project, "leads to", &one, &link("w"), "a"), None);
     }
 
     #[test]

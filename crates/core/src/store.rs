@@ -5,12 +5,13 @@
 //! next finishes one that was interrupted, so teia never sees half of it.
 
 use crate::{
-    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Running, Terminal,
-    Verb,
+    Actor, Command, Effect, Local, Node, Now, Programs, Project, Refusal, Running, Settings,
+    Terminal, Verb,
     command::{Change, Write, apply},
     entry::{Entry, FileChange, Place, State},
     files::{self, local_folder, read_bytes, sync_folder, teia_folder},
-    log,
+    kinds::settled,
+    label, log,
     project::Texts,
     undo::{self, Undoable},
 };
@@ -90,18 +91,14 @@ pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Don
     }))
 }
 
-fn plan_undo(
-    folder: &Path,
-    offer: &Undoable,
-    actor: &Actor,
-) -> Result<Result<Plan, Refusal>> {
+fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Plan, Refusal>> {
     let latest = match undo::allowed(folder, offer, actor) {
         Ok(latest) => latest,
         Err(refusal) => return Ok(Err(refusal)),
     };
     let before = Project::read(folder)?;
-    if let Some(id) = undo::moved(folder, &latest)? {
-        let title = before.get(&id).map_or(latest.title, |node| node.title.clone());
+    if let Some(place) = undo::moved(folder, &latest)? {
+        let title = title_of(&place, &before, latest.title);
         return Ok(Err(Refusal::Moved { title }));
     }
     let files = undo::reversed(folder, &latest)?;
@@ -202,6 +199,14 @@ impl Closing {
     }
 }
 
+/// What the user calls a file. `gone` is for a node that isn't there, which only undo can be about.
+fn title_of(place: &Place, project: &Project, gone: String) -> String {
+    match place.id() {
+        Some(id) => project.get(id).map_or(gone, |node| node.title.clone()),
+        None => place.to_string(),
+    }
+}
+
 /// A change that's allowed, but not made yet.
 struct Plan {
     entry: Entry,
@@ -227,7 +232,15 @@ fn plan(
         Ok(change) => change,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let files = file_changes(folder, &change.writes, &texts)?;
+    let mut files = file_changes(folder, &change.writes, &texts)?;
+    let after = with_changes(&before, &files)?;
+    files.extend(settings_change(
+        folder,
+        &change,
+        &before,
+        &after,
+        texts.settings,
+    )?);
     let after = with_changes(&before, &files)?;
     Ok(Ok(Plan {
         entry: entry(actor, &change, &before, &after, files),
@@ -251,9 +264,7 @@ impl Plan {
         let warning = match ending {
             Ending::Made { warning } => warning,
             Ending::TakenBack { edited } => {
-                let node = self.before.get(&edited);
-                // Undo can only have been about a node that isn't there.
-                let title = node.map_or(self.entry.title, |node| node.title.clone());
+                let title = title_of(&edited, &self.before, self.entry.title);
                 return Ok(Err(Refusal::Changed { title }));
             }
         };
@@ -301,8 +312,16 @@ fn lock(folder: &Path) -> Result<File> {
 ///
 /// Without its edge, a new node is of use still. But half a deletion could leave an edge to a missing
 /// node, or close the program of one that's there. So unless the node is gone already, and nothing misses
-/// it, all of it is taken back.
+/// it, all of it is taken back. The same goes for a kind of edge with a new name, which would otherwise fall
+/// in two, unless the edit was made on top of that.
 fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
+    if entry.is_in_place() {
+        return Ok(if all_have_their_edges(folder, entry)? {
+            OnEdit::LeaveAlone
+        } else {
+            OnEdit::TakeBack
+        });
+    }
     let Some(removed) = entry.files.iter().find(|file| file.removes_node()) else {
         return Ok(OnEdit::LeaveAlone);
     };
@@ -312,6 +331,22 @@ fn on_edit(folder: &Path, entry: &Entry) -> Result<OnEdit> {
     } else {
         OnEdit::TakeBack
     })
+}
+
+/// Whether every node that was edited since has the edges that the change gave it.
+fn all_have_their_edges(folder: &Path, entry: &Entry) -> Result<bool> {
+    for file in &entry.files {
+        let (Place::Node(id), State::Edited) = (&file.path, file.state(folder)?) else {
+            continue;
+        };
+        let now = read_bytes(&file.path.find(folder)?)?.unwrap_or_default();
+        let now = Node::parse(id, &String::from_utf8_lossy(&now));
+        let after = Node::parse(id, file.after.as_deref().unwrap_or_default())?;
+        if now.map_or(true, |now| now.edges != after.edges) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Waits for a change that's being made. If it was interrupted, finishes it.
@@ -361,9 +396,9 @@ enum Ending {
     Made {
         warning: Option<String>,
     },
-    /// Somebody has edited the file of the node with this ID.
+    /// Somebody has edited this file.
     TakenBack {
-        edited: String,
+        edited: Place,
     },
 }
 
@@ -443,7 +478,7 @@ fn take_back(folder: &Path, entry: &Entry, edited: &FileChange) -> Result<Ending
     Step::Sync.take(folder)?;
     Step::Forget.take(folder)?;
     Ok(Ending::TakenBack {
-        edited: edited.path.id().into(),
+        edited: edited.path.clone(),
     })
 }
 
@@ -504,7 +539,11 @@ fn entry(
         by: actor.clone(),
         did: change.verb,
         node: change.node.clone(),
-        title: node.map(|node| node.title.clone()).unwrap_or_default(),
+        title: match &change.kind {
+            Some(kind) => label(kind),
+            None => node.map(|node| node.title.clone()).unwrap_or_default(),
+        },
+        detail: change.detail.clone(),
         files,
         close: change
             .effects
@@ -525,7 +564,7 @@ fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<Fi
     let node_file = |id: &str, after| {
         let path = Place::Node(id.into());
         path.find(folder)?;
-        let before = texts.get(id).cloned();
+        let before = texts.nodes.get(id).cloned();
         anyhow::Ok(FileChange {
             path,
             before,
@@ -534,7 +573,7 @@ fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<Fi
     };
     let changes = writes.iter().map(|write| match write {
         Write::Save(node) => {
-            let text = match texts.get(&node.id) {
+            let text = match texts.nodes.get(&node.id) {
                 Some(old) => node.to_text_over(old)?,
                 None => node.to_text()?,
             };
@@ -552,13 +591,43 @@ fn file_changes(folder: &Path, writes: &[Write], texts: &Texts) -> Result<Vec<Fi
     Ok(changes.collect::<Result<Vec<_>>>()?.concat())
 }
 
+/// Kinds of edge come and go with their edges, and so do their looks. Only what's about a kind itself needs
+/// the settings: a file with a mistake in it, or a link, doesn't keep edges from changing.
+fn settings_change(
+    folder: &Path,
+    change: &Change,
+    before: &Project,
+    after: &Project,
+    text: Option<String>,
+) -> Result<Option<FileChange>> {
+    let settings = settled(before, after, change.restyle.as_ref());
+    if settings == before.settings || before.settings_problem.is_some() {
+        return Ok(None);
+    }
+    if let Err(error) = Place::Settings.find(folder) {
+        return if change.verb == Verb::EditKind {
+            Err(error)
+        } else {
+            Ok(None)
+        };
+    }
+    let old = text.as_deref().unwrap_or_default();
+    let renamed = change.restyle.as_ref();
+    let renamed = renamed.and_then(|restyle| Some((restyle.was.as_deref()?, &restyle.kind[..])));
+    Ok(Some(FileChange {
+        path: Place::Settings,
+        after: Some(settings.to_text_over(old, renamed)?),
+        before: text,
+    }))
+}
+
 /// The project as those files make it. Reads their texts, so that a mistake is found before it's saved.
 fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
     let changed: Vec<_> = files
         .iter()
         .filter_map(|file| match &file.path {
             Place::Node(id) => Some((id, &file.after)),
-            Place::Trash(_) => None,
+            Place::Trash(_) | Place::Settings => None,
         })
         .collect();
     let new = changed
@@ -568,13 +637,22 @@ fn with_changes(project: &Project, files: &[FileChange]) -> Result<Project> {
     let kept = project.nodes.iter();
     let kept = kept.filter(|node| !changed.iter().any(|(id, _)| **id == node.id));
     let nodes = kept.cloned().chain(new).collect();
-    project.with_nodes(nodes)
+    let mut project = project.with_nodes(nodes)?;
+    let mut files = files.iter();
+    if let Some(file) = files.find(|file| file.path == Place::Settings) {
+        let text = file.after.as_deref().unwrap_or_default();
+        project.settings = Settings::parse(text)?;
+    }
+    Ok(project)
 }
+
+#[cfg(test)]
+mod edge_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Kind, NewNode, Program, Settings, Source, project::tests::sample};
+    use crate::{Kind, NewNode, Program, Source, project::tests::sample};
     use std::{
         collections::BTreeMap,
         fs::{self, Permissions},
@@ -807,7 +885,10 @@ mod tests {
                 step.take(folder).unwrap();
             }
             let loaded = load(folder).unwrap();
-            assert_eq!(loaded.project.nodes, plan.after.nodes, "stopped after {stop}");
+            assert_eq!(
+                loaded.project.nodes, plan.after.nodes,
+                "stopped after {stop}"
+            );
             assert_eq!((loaded.undo, loaded.local.closing), (None, vec![]));
             assert_eq!(log(folder).last(), Some(&plan.entry));
             assert!(!pending_file(folder).exists() && !trash_file(folder, "b").exists());
@@ -971,7 +1052,10 @@ mod tests {
         let offer = by_user(folder, delete("b")).unwrap().loaded.undo.unwrap();
         assert!(!start("b"));
         let local = load(folder).unwrap().local;
-        assert_eq!((&local.rex[..], &local.closing), ("one", &vec![terminal("b")]));
+        assert_eq!(
+            (&local.rex[..], &local.closing),
+            ("one", &vec![terminal("b")])
+        );
         // Undo still gives it to the node, if it's quicker.
         undo(folder, &offer, &Actor::User).unwrap().unwrap();
         let local = load(folder).unwrap().local;
@@ -1042,13 +1126,16 @@ mod tests {
         hostile("../a.md");
         hostile("nodes/../../../a.md");
         hostile(".local/running.toml");
-        hostile("teia.toml");
 
         // A link to a file, and one to the folder it would be in.
         let link = folder.path().join(".teia/nodes/link.md");
         symlink(&absolute, &link).unwrap();
         hostile("nodes/link.md");
         fs::remove_file(link).unwrap();
+        let settings = folder.path().join(".teia/teia.toml");
+        symlink(&absolute, &settings).unwrap();
+        hostile("teia.toml");
+        fs::remove_file(settings).unwrap();
         symlink(outside.path(), local.join("trash")).unwrap();
         hostile(".local/trash/a.md");
 

@@ -13,7 +13,7 @@ export component KindIcon inherits Icon {
 }
 
 // The hover tip: a name in bold, and more below it.
-component Tip inherits Rectangle {
+export component Tip inherits Rectangle {
     in property <string> name;
     in property <string> more;
     background: Theme.paper;
@@ -123,6 +123,7 @@ export component Press inherits Rectangle {
         focus-on-click: false;
         focus-gained(reason) => {
             if (!root.keeps-typing) {
+                Teia.entering(root.part);
                 Teia.took-keyboard();
                 Teia.keyboard-key = root.part-key;
                 Teia.keyboard = root.part;
@@ -237,7 +238,8 @@ export component NameField inherits TextInput {
     }
 
     function leave(row: string) {
-        if (Teia.naming) {
+        // What comes after it can have the keyboard already.
+        if (Teia.naming || Teia.keyboard != Keyboard.name) {
             return;
         }
         if (Teia.naming-new && Teia.focus) {

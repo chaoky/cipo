@@ -1,7 +1,14 @@
-use crate::files::teia_folder;
+use crate::{
+    files::teia_folder,
+    kinds::{Hue, Pattern},
+    sections,
+};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use std::{fs, io::ErrorKind, path::Path};
+use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
+
+/// The name of their file.
+pub const SETTINGS: &str = "teia.toml";
 
 /// What the user can choose for a project, in `.teia/teia.toml`. Everything has a default.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -10,33 +17,54 @@ pub struct Settings {
     /// How many agents should work at the same time, at most. teia helps to stay within it, but
     /// doesn't stop the user from going over.
     pub max_working_agents: usize,
+    /// How kinds of edges look, by name. `Project::looks` fills in what's missing.
+    pub edges: BTreeMap<String, StoredLook>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StoredLook {
+    pub line: Option<Pattern>,
+    pub color: Option<Hue>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             max_working_agents: 9,
+            edges: BTreeMap::new(),
         }
     }
 }
 
 impl Settings {
-    pub(crate) fn load(project: &Path) -> Result<Self> {
-        let path = teia_folder(project).join("teia.toml");
-        match fs::read_to_string(&path) {
-            Ok(text) => Self::parse(&text).with_context(|| path.display().to_string()),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| path.display().to_string()),
-        }
+    /// Also gives the exact text of the file, if there is one.
+    pub(crate) fn load(project: &Path) -> Result<(Self, Option<String>)> {
+        let path = teia_folder(project).join(SETTINGS);
+        let read = || -> Result<_> {
+            match fs::read_to_string(&path) {
+                Ok(text) => Ok((Self::parse(&text)?, Some(text))),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok((Self::default(), None)),
+                Err(e) => Err(e.into()),
+            }
+        };
+        read().with_context(|| path.display().to_string())
     }
 
-    fn parse(text: &str) -> Result<Self> {
+    pub(crate) fn parse(text: &str) -> Result<Self> {
         let settings: Self = toml::from_str(text)?;
         ensure!(
             settings.max_working_agents > 0,
             "max_working_agents is at least 1"
         );
         Ok(settings)
+    }
+
+    /// Changes only what's said about edges in the text of the file, so that the user's comments stay.
+    /// `renamed` is a kind that has another name now, and that name.
+    pub(crate) fn to_text_over(&self, old: &str, renamed: Option<(&str, &str)>) -> Result<String> {
+        let before = Self::parse(old)?;
+        sections::with_changes(old, &before.edges, &self.edges, renamed)
     }
 }
 
@@ -60,5 +88,21 @@ mod tests {
         fs::create_dir_all(folder.path().join(".teia/teia.toml")).unwrap();
         let error = Settings::load(folder.path()).unwrap_err();
         assert!(format!("{error:#}").contains("teia.toml: "), "{error:#}");
+    }
+
+    #[test]
+    fn a_look_has_names_and_a_mistake_names_its_line() {
+        let text = "[edges.\"depends on\"]\nline = \"dash-two-dots\"\ncolor = \"lavender\"\n";
+        let look = Settings::parse(text).unwrap().edges["depends on"];
+        assert_eq!(look.line, Some(Pattern::DashTwoDots));
+        assert_eq!(look.color, Some(Hue::Lavender));
+        for (right, wrong, line) in [
+            ("dash-two-dots", "wavy", "line 2"),
+            ("lavender", "#cdbbff", "line 3"),
+            ("color", "colour", "line 3"),
+        ] {
+            let error = Settings::parse(&text.replace(right, wrong)).unwrap_err();
+            assert!(error.to_string().contains(line), "{error}");
+        }
     }
 }

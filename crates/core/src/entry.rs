@@ -1,8 +1,9 @@
 //! A change as it's written down: before it's made, so that it can be finished, and in the log.
 
 use crate::{
-    Actor, Terminal, Verb,
+    Actor, Detail, Terminal, Verb,
     files::{inside, read_bytes, remove, write},
+    settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -18,9 +19,11 @@ pub struct Entry {
     pub at: u64,
     pub by: Actor,
     pub did: Verb,
-    /// The node it's about, and its title then.
+    /// The node it's about, and its title then. For a kind of edge, only its label.
     pub node: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Detail>,
     pub files: Vec<FileChange>,
     /// The terminals that go with it.
     pub close: Vec<Terminal>,
@@ -30,6 +33,16 @@ impl Entry {
     /// Whether it changes nothing.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.close.is_empty()
+    }
+
+    /// Whether it only changes nodes that are there before and after it. Then either all of them can have it
+    /// or none, whatever else has happened to the project.
+    pub fn is_in_place(&self) -> bool {
+        self.files.iter().all(|file| match file.path {
+            Place::Node(_) => file.before.is_some() && file.after.is_some(),
+            Place::Trash(_) => false,
+            Place::Settings => true,
+        })
     }
 }
 
@@ -49,6 +62,7 @@ pub enum Place {
     /// With the node's ID.
     Node(String),
     Trash(String),
+    Settings,
 }
 
 /// How a file is, compared to a change.
@@ -120,14 +134,17 @@ const TRASH: &str = ".local/trash/";
 impl Place {
     /// Where it is on this computer.
     pub fn find(&self, project: &Path) -> Result<PathBuf> {
-        let id = self.id();
-        ensure!(is_plain(id), "{id:?} can't be the name of a node's file");
+        if let Some(id) = self.id() {
+            ensure!(is_plain(id), "{id:?} can't be the name of a node's file");
+        }
         inside(project, &self.to_string())
     }
 
-    pub fn id(&self) -> &str {
+    /// Of the node it's about.
+    pub fn id(&self) -> Option<&str> {
         match self {
-            Self::Node(id) | Self::Trash(id) => id,
+            Self::Node(id) | Self::Trash(id) => Some(id),
+            Self::Settings => None,
         }
     }
 }
@@ -137,6 +154,7 @@ impl fmt::Display for Place {
         match self {
             Self::Node(id) => write!(f, "{NODES}{id}.md"),
             Self::Trash(id) => write!(f, "{TRASH}{id}.md"),
+            Self::Settings => f.write_str(SETTINGS),
         }
     }
 }
@@ -145,12 +163,15 @@ impl FromStr for Place {
     type Err = String;
 
     fn from_str(path: &str) -> Result<Self, String> {
+        if path == SETTINGS {
+            return Ok(Self::Settings);
+        }
         let id = |folder| path.strip_prefix(folder)?.strip_suffix(".md");
         let node = id(NODES).map(|id| (id, Self::Node(id.into())));
         node.or_else(|| id(TRASH).map(|id| (id, Self::Trash(id.into()))))
             .filter(|(id, _)| is_plain(id))
             .map(|(_, place)| place)
-            .ok_or_else(|| format!("{path:?} isn't a node's file"))
+            .ok_or_else(|| format!("{path:?} isn't a file that a change can touch"))
     }
 }
 
@@ -178,8 +199,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_files_of_nodes_have_a_place() {
+    fn only_the_files_of_nodes_and_the_settings_have_a_place() {
         for path in [
+            "teia.toml",
             "nodes/7f3a.md",
             ".local/trash/7f3a.md",
             "nodes/a b.md",
@@ -205,7 +227,9 @@ mod tests {
             "nodes/a\0.md",
             ".local/running.toml",
             ".local/trash/../running.md",
-            "teia.toml",
+            ".local/teia.toml",
+            "nodes/teia.toml",
+            "./teia.toml",
         ] {
             assert!(path.parse::<Place>().is_err(), "{path}");
         }
@@ -222,6 +246,7 @@ mod tests {
             did: Verb::Delete,
             node: "a".into(),
             title: "A".into(),
+            detail: None,
             files: vec![FileChange {
                 path: Place::Node("a".into()),
                 before: Some("+++\n".into()),

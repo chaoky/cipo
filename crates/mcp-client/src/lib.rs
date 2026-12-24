@@ -16,8 +16,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
 use teia_core::{
-    Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, NewNode, Node, Programs, Project,
-    Refusal, Source, Terminal, Version, store,
+    Actor, Command, DEFAULT_EDGE, Done, Edge, Edit, Effect, Kind, Link, NewEdge, NewNode, Node,
+    Other, Pattern, Programs, Project, Refusal, Source, Terminal, Version, Way, store,
 };
 
 pub struct Tools {
@@ -121,6 +121,54 @@ struct Delete {
     /// The version you read. If the node has changed since, it isn't deleted. Leave it out to delete it
     /// as it is.
     version: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct EdgeEnds {
+    /// The ID of the node that the edge leads from. Leave it out for your own.
+    from: Option<String>,
+    /// The ID of the node that it leads to.
+    to: String,
+    /// Its kind, such as `branches`, `groups` or `depends on`. With add_edge, a new name makes a new kind.
+    kind: String,
+}
+
+#[derive(Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum LinePattern {
+    Solid,
+    Dashes,
+    DashDot,
+    ShortDashes,
+    LongDashes,
+    DenseDots,
+    DashTwoDots,
+    Dots,
+}
+
+impl From<LinePattern> for Pattern {
+    fn from(line: LinePattern) -> Self {
+        match line {
+            LinePattern::Solid => Self::Solid,
+            LinePattern::Dashes => Self::Dashes,
+            LinePattern::DashDot => Self::DashDot,
+            LinePattern::ShortDashes => Self::ShortDashes,
+            LinePattern::LongDashes => Self::LongDashes,
+            LinePattern::DenseDots => Self::DenseDots,
+            LinePattern::DashTwoDots => Self::DashTwoDots,
+            LinePattern::Dots => Self::Dots,
+        }
+    }
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ChangeKind {
+    /// The kind of edge, by its name now.
+    kind: String,
+    /// A new name. One that another kind has is refused.
+    name: Option<String>,
+    /// How its lines are drawn on the map.
+    line: Option<LinePattern>,
 }
 
 #[tool_router]
@@ -238,10 +286,76 @@ impl Tools {
         Ok(answer.to_string())
     }
 
-    /// Take back your last change to the map, if nobody has changed anything since. Only deleting can be
-    /// undone so far.
+    /// Add an edge between two nodes that are there already.
     ///
-    /// The node comes back with its edges. Its program isn't started again, but an agent keeps its
+    /// The user sees it at once. If the answer says it's a new kind and you meant one of the others, undo it.
+    #[tool(annotations(destructive_hint = false))]
+    fn add_edge(&self, Parameters(edge): Parameters<EdgeEnds>) -> Result<String, String> {
+        let link = self.link(edge);
+        let done = self.change_edge(
+            &link,
+            Command::AddEdge(NewEdge {
+                node: link.from.clone(),
+                way: Way::Out,
+                other: Other::Node(link.to.clone()),
+                kind: link.kind.clone(),
+                line: None,
+            }),
+        )?;
+        let after = &done.loaded.project;
+        // A name in use can be written with other capitals.
+        let kind = after.find_kind(&link.kind).unwrap_or(&link.kind).to_owned();
+        let mut answer = json!({ "added": edge_value(&Link { kind: kind.clone(), ..link }) });
+        if done.before.find_kind(&kind).is_none() {
+            answer["new_kind"] = true.into();
+            answer["other_kinds"] = json!(done.before.edge_kinds());
+        }
+        Ok(with_warning(answer, done.warning))
+    }
+
+    /// Remove an edge. Both nodes stay. The last edge of a kind takes the kind with it.
+    #[tool(annotations(destructive_hint = false))]
+    fn remove_edge(&self, Parameters(edge): Parameters<EdgeEnds>) -> Result<String, String> {
+        let link = self.link(edge);
+        let done = self.change_edge(&link, Command::RemoveEdge(link.clone()))?;
+        let mut answer = json!({ "removed": edge_value(&link) });
+        if done.loaded.project.find_kind(&link.kind).is_none() {
+            answer["kind_gone"] = true.into();
+        }
+        Ok(with_warning(answer, done.warning))
+    }
+
+    /// Rename a kind of edge, or change how its lines are drawn. This changes every edge of that kind.
+    #[tool(annotations(destructive_hint = false))]
+    fn edit_edge_kind(&self, Parameters(change): Parameters<ChangeKind>) -> Result<String, String> {
+        let (old, new) = (change.kind.clone(), change.name.clone());
+        let command = Command::EditKind {
+            kind: change.kind,
+            name: change.name,
+            line: change.line.map(Into::into),
+        };
+        let done = self.change(command, &Programs::new())?;
+        let after = &done.loaded.project;
+        let kind = after
+            .find_kind(new.as_deref().unwrap_or(&old))
+            .unwrap_or(&old);
+        let edges_before = |node: &Node| done.before.get(&node.id).map(|node| node.edges.clone());
+        let changed = after
+            .nodes
+            .iter()
+            .filter(|node| edges_before(node).as_ref() != Some(&node.edges));
+        let answer = json!({
+            "kind": kind,
+            "line": after.looks([]).of(kind).line,
+            "nodes_changed": changed.count(),
+        });
+        Ok(with_warning(answer, done.warning))
+    }
+
+    /// Take back your last change to the map, if nobody has changed anything since. Deleting a node, and
+    /// every change to edges and their kinds, can be undone.
+    ///
+    /// A deleted node comes back with its edges. Its program isn't started again, but an agent keeps its
     /// conversation. You can't undo what the user or another agent did.
     #[tool(annotations(destructive_hint = false))]
     fn undo(&self) -> Result<String, String> {
@@ -288,7 +402,29 @@ impl Tools {
         let actor = Actor::Agent(self.node.clone());
         store::change(&self.project, command, &actor, programs)
             .map_err(explain)?
-            .map_err(explain_refusal)
+            .map_err(|refusal| match (&refusal, self.load()) {
+                (Refusal::NoKind(_), Ok(project)) => {
+                    format!("{refusal} In use: {}.", project.edge_kinds().join(", "))
+                }
+                _ => explain_refusal(refusal),
+            })
+    }
+
+    fn link(&self, EdgeEnds { from, to, kind }: EdgeEnds) -> Link {
+        let from = from.unwrap_or_else(|| self.node.clone());
+        Link { from, to, kind }
+    }
+
+    /// An edge that isn't there is mostly a slip, so the reason says what is.
+    fn change_edge(&self, link: &Link, command: Command) -> Result<Done, String> {
+        let is_removal = matches!(command, Command::RemoveEdge(_));
+        self.change(command, &Programs::new())
+            .map_err(|reason| match self.load() {
+                Ok(project) if is_removal && !has_edge(&project, link) => {
+                    format!("{reason}{}", edges_between(&project, link))
+                }
+                _ => reason,
+            })
     }
 
     async fn run(&self, effects: Vec<Effect>) -> Result<()> {
@@ -299,7 +435,48 @@ impl Tools {
     }
 }
 
-const UNDOABLE: &str = "Only deleting can be undone so far, and only until the next change.";
+const UNDOABLE: &str =
+    "Only deleting and changes to edges can be undone, and only until the next change.";
+
+fn has_edge(project: &Project, link: &Link) -> bool {
+    let edges = project
+        .get(&link.from)
+        .into_iter()
+        .flat_map(|node| &node.edges);
+    edges
+        .into_iter()
+        .any(|edge| edge.to == link.to && edge.kind == link.kind)
+}
+
+/// Both ways, for a reason. Empty if one of the nodes isn't there, because the reason says so already.
+fn edges_between(project: &Project, link: &Link) -> String {
+    if project.get(&link.from).is_none() || project.get(&link.to).is_none() {
+        return String::new();
+    }
+    let ways = [(&link.from, &link.to), (&link.to, &link.from)];
+    let edges = ways.into_iter().flat_map(|(from, to)| {
+        let edges = project.get(from).into_iter().flat_map(|node| &node.edges);
+        let edges = edges.filter(move |edge| edge.to == *to);
+        edges.map(move |edge| format!("\"{}\" from {from} to {to}", edge.kind))
+    });
+    let edges: Vec<_> = edges.collect();
+    if edges.is_empty() {
+        " There are no edges between them.".into()
+    } else {
+        format!(" Between them: {}.", edges.join(", "))
+    }
+}
+
+fn edge_value(Link { from, to, kind }: &Link) -> Value {
+    json!({ "from": from, "to": to, "kind": kind })
+}
+
+fn with_warning(mut answer: Value, warning: Option<String>) -> String {
+    if let Some(warning) = warning {
+        answer["warning"] = warning.into();
+    }
+    answer.to_string()
+}
 
 fn read_version(text: &str) -> Result<Version, String> {
     let version = text.parse();
@@ -323,6 +500,12 @@ fn explain_refusal(refusal: Refusal) -> String {
         | Refusal::NotYours
         | Refusal::Moved { .. }
         | Refusal::LeadsNowhere { .. }
+        | Refusal::SameEdge(_)
+        | Refusal::NoEdge(_)
+        | Refusal::OwnEdge
+        | Refusal::NoKind(_)
+        | Refusal::KindExists(_)
+        | Refusal::Settings(_)
         | Refusal::Wrong(_) => refusal.to_string(),
     }
 }
@@ -404,7 +587,8 @@ impl ServerHandler for Tools {
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. edit_node needs \
                  the version you read, and is refused if the user has changed the node since: read \
-                 it again, and keep what they wrote. undo takes back your last deletion. \
+                 it again, and keep what they wrote. undo takes back your last change, if you deleted a node \
+                 or changed edges. \
                  When you give another agent work with SendMessage, assume it gets done: tell the \
                  user you've passed it on, and don't wait or check. When another agent gives you \
                  work, send it a message only if you can't do it, with the reason. Say nothing back \
@@ -624,7 +808,10 @@ mod tests {
         let second = json(edit(renamed))["version"].as_str().unwrap().to_owned();
         assert_eq!(second, version("pay"));
         let own = json(tools.read_node(Parameters(Read { id: None })));
-        assert_eq!((&own["title"], &own["dir"]), (&json!("Till"), &json!("shop")));
+        assert_eq!(
+            (&own["title"], &own["dir"]),
+            (&json!("Till"), &json!("shop"))
+        );
 
         for (wrong, reason) in [
             (
@@ -711,5 +898,81 @@ mod tests {
             id: Some("x".into()),
         };
         assert!(tools.read_node(Parameters(missing)).is_err());
+    }
+
+    fn ends(from: Option<&str>, to: &str, kind: &str) -> Parameters<EdgeEnds> {
+        Parameters(EdgeEnds {
+            from: from.map(Into::into),
+            to: to.into(),
+            kind: kind.into(),
+        })
+    }
+
+    #[test]
+    fn adds_and_removes_edges() {
+        let (_folder, tools) = tools();
+        let added = json(tools.add_edge(ends(None, "root", "blocks")));
+        assert_eq!(
+            added,
+            json!({
+                "added": { "from": "pay", "to": "root", "kind": "blocks" },
+                "new_kind": true,
+                "other_kinds": ["branches"],
+            })
+        );
+        let same = tools.add_edge(ends(None, "root", "Blocks")).unwrap_err();
+        assert_eq!(
+            same,
+            "\"Blocks\" already leads from \"Checkout\" to \"Shop\"."
+        );
+        let own = tools.add_edge(ends(None, "pay", "blocks")).unwrap_err();
+        assert_eq!(own, "An edge can't lead to its own node.");
+        let nobody = tools.add_edge(ends(None, "x", "blocks")).unwrap_err();
+        assert!(nobody.ends_with("search_nodes lists them."), "{nobody}");
+
+        let wrong = tools
+            .remove_edge(ends(None, "root", "branches"))
+            .unwrap_err();
+        assert!(
+            wrong.ends_with(
+                "Between them: \"blocks\" from pay to root, \"branches\" from root to pay."
+            ),
+            "{wrong}"
+        );
+        let removed = json(tools.remove_edge(ends(None, "root", "blocks")));
+        assert_eq!(removed["kind_gone"], true);
+        assert_eq!(json(tools.undo())["undone"], "remove_edge");
+        assert!(tools.load().unwrap().find_kind("blocks").is_some());
+    }
+
+    #[test]
+    fn a_known_kind_is_not_called_new() {
+        let (_folder, tools) = tools();
+        let added = json(tools.add_edge(ends(None, "root", "Branches")));
+        assert_eq!(added["added"]["kind"], "branches");
+        assert_eq!(added["new_kind"], Value::Null);
+    }
+
+    #[test]
+    fn renames_and_restyles_a_kind() {
+        let (_folder, tools) = tools();
+        let change = |kind: &str, name: Option<&str>, line| {
+            let (kind, name) = (kind.into(), name.map(Into::into));
+            tools.edit_edge_kind(Parameters(ChangeKind { kind, name, line }))
+        };
+        let changed = json(change(
+            "branches",
+            Some("leads to"),
+            Some(LinePattern::DashDot),
+        ));
+        let expected = json!({ "kind": "leads to", "line": "dash-dot", "nodes_changed": 1 });
+        assert_eq!(changed, expected);
+        let gone = change("branches", None, Some(LinePattern::Dots)).unwrap_err();
+        assert_eq!(
+            gone,
+            "There is no kind of edge called \"branches\". In use: leads to."
+        );
+        assert_eq!(json(tools.undo())["undone"], "edit_kind");
+        assert!(tools.load().unwrap().find_kind("branches").is_some());
     }
 }

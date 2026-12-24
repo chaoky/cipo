@@ -3,8 +3,8 @@ use crate::{
     model::{Closing, Model},
     programs::{self, Ask, News},
     terminal::{Pane, Unreadable},
-    ui::AppWindow,
     typing::Save,
+    ui::AppWindow,
     update::{Effect, Failed, Message, update},
     view::view,
     window::Window,
@@ -29,6 +29,9 @@ const SAVE_AFTER: Duration = Duration::from_secs(2);
 
 /// When to try again after a save has failed.
 const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
+
+/// How long the tree marks a new edge.
+const SETTLE_AFTER: Duration = Duration::from_millis(2500);
 
 /// How long a toast stays.
 const HIDE_AFTER: Duration = Duration::from_secs(8);
@@ -61,6 +64,8 @@ pub struct App {
     save: Timer,
     /// Runs while there's a toast that goes by itself.
     hide: Timer,
+    /// Runs while a new edge is marked.
+    settle: Timer,
 }
 
 impl App {
@@ -82,6 +87,7 @@ impl App {
             ask,
             save: Timer::default(),
             hide: Timer::default(),
+            settle: Timer::default(),
         });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
@@ -133,10 +139,25 @@ impl App {
                     with_current(|app| app.send(Message::HideNotice));
                 });
             }
+            Effect::SettleSoon => {
+                self.settle.start(TimerMode::SingleShot, SETTLE_AFTER, || {
+                    with_current(|app| app.send(Message::Settled));
+                });
+            }
+            Effect::FocusField(field) => self.window.focus_field(field),
+            Effect::FocusKind(row) => self.window.focus_kind(&row),
+            Effect::ShowRow(row) => self.window.show_row(&row),
+            Effect::ShowEdge(row) => self.window.show_edge(&row),
+            Effect::GoOn { gone, next } => self.window.go_on(&gone, next.as_deref()),
             Effect::Save(save) => {
                 let saved = self.apply(match &save {
                     Save::Edit(edit) => Command::Edit(edit.clone()),
                     Save::New { note, .. } => Command::Create(note.clone()),
+                    Save::Kind(name) => Command::EditKind {
+                        kind: name.link.kind.clone(),
+                        name: Some(name.name.clone()),
+                        line: None,
+                    },
                 });
                 self.send(Message::Saved(save, saved));
             }

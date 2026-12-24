@@ -9,7 +9,7 @@ export component Bar inherits Rectangle {
     callback show-problems();
     // Asks for the menu of the selected node, below this place in the window.
     callback show-actions(x: length, y: length);
-    private property <bool> naming: Teia.naming && (Teia.naming-row == "" || !Teia.sidebar);
+    private property <bool> naming: Teia.naming && !Teia.naming-kind && (Teia.naming-row == "" || !Teia.sidebar);
 
     height: root.narrow ? 100px : 56px;
     min-width: 0;
@@ -121,7 +121,7 @@ export component Bar inherits Rectangle {
         y: 8px;
         width: self.preferred-width;
         height: 40px;
-        spacing: 8px;
+        spacing: root.narrow ? 6px : 8px;
 
         VerticalLayout {
             alignment: center;
@@ -157,6 +157,17 @@ export component Bar inherits Rectangle {
             on: Teia.sidebar;
             clicked => {
                 Teia.sidebar = !Teia.sidebar;
+            }
+        }
+
+        IconButton {
+            label: !Teia.has-selection ? "Select a node first" : Teia.table ? "Hide edges" : "Show edges";
+            more: "Ctrl+Shift+E";
+            icon: @image-url("icons/edges.svg");
+            enabled: Teia.has-selection;
+            on: Teia.table;
+            clicked => {
+                Teia.toggle-table();
             }
         }
 

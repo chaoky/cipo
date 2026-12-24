@@ -13,6 +13,7 @@ export component ToastButton inherits Press {
         root.unread = true;
         reading.restart();
     }
+
     reading := Timer {
         interval: 500ms;
         running: root.unread;
@@ -20,6 +21,7 @@ export component ToastButton inherits Press {
             root.unread = false;
         }
     }
+
     clicked => {
         if (!root.unread) {
             root.chosen();

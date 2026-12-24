@@ -2,15 +2,16 @@
 
 use crate::{
     source,
+    table::{Field, TableMessage},
     terminal::Pane,
     ui::{self, AppWindow, Keyboard, Teia, Theme},
     update::{Message, Place},
-    view::{Focus, Map, Name, Shown},
+    view::{Focus, Map, Name, NewLink, Shown, Table},
 };
 use anyhow::Result;
 use slint::{Color, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
-use teia_core::{Kind, Verb, layout};
+use teia_core::{Kind, Pattern, Verb, layout};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
 /// Here, a key took about 30 ms.
@@ -24,6 +25,9 @@ pub struct Window {
     cards: Rc<VecModel<ui::Card>>,
     text: Rc<VecModel<ui::TextBlock>>,
     actions: Rc<VecModel<ui::NodeAction>>,
+    lines: Rc<VecModel<ui::MapLine>>,
+    edges: Rc<VecModel<ui::EdgeRow>>,
+    offers: Rc<VecModel<ui::Offer>>,
 }
 
 impl Window {
@@ -36,6 +40,9 @@ impl Window {
             cards: Rc::default(),
             text: Rc::default(),
             actions: Rc::default(),
+            lines: Rc::default(),
+            edges: Rc::default(),
+            offers: Rc::default(),
         };
         window.ui.set_name(format!("{project} - teia").into());
         Theme::get(&window.ui).set_mono(term::installed_font("monospace").into());
@@ -48,6 +55,9 @@ impl Window {
         teia.set_cards(ModelRc::from(window.cards.clone()));
         teia.set_text(ModelRc::from(window.text.clone()));
         teia.set_actions(ModelRc::from(window.actions.clone()));
+        teia.set_lines(ModelRc::from(window.lines.clone()));
+        teia.set_edges(ModelRc::from(window.edges.clone()));
+        teia.set_offers(ModelRc::from(window.offers.clone()));
         window.tell_what_is_there();
         Ok(window)
     }
@@ -63,6 +73,8 @@ impl Window {
         });
         let cards = self.cards.clone();
         teia.on_has_card(move |id| tracked(&cards).any(|card| card.node.id == id));
+        let edges = self.edges.clone();
+        teia.on_has_edge(move |key| tracked(&edges).any(|row| is_part_of(&key, &row.key)));
         let text = self.text.clone();
         teia.on_has_task(move |line| {
             // Blocks change in place, so their number says too little.
@@ -86,8 +98,17 @@ impl Window {
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
         let rows = self.rows.iter().chain(self.loose.iter());
-        let selected = rows.into_iter().find(|row| row.selected);
+        // The main place of a node comes before its other rows.
+        let selected = rows
+            .filter(|row| row.selected)
+            .min_by_key(|row| row.repeated);
         teia.set_selected_row(selected.map(|row| row.key).unwrap_or_default());
+        self.show_born();
+        let renamed = shown.renamed.map(|kind| (kind.from.into(), kind.to.into()));
+        let (from, to) = renamed.unwrap_or_default();
+        teia.set_renamed_from(from);
+        teia.set_renamed_to(to);
+        self.show_table(shown.table);
         self.show_name(shown.naming);
         self.show_map(shown.map);
         teia.set_needing(shown.needing as i32);
@@ -104,6 +125,110 @@ impl Window {
         self.show_focus(shown.focus);
     }
 
+    /// Where the tree marks a new edge first, counted in rows.
+    fn show_born(&self) {
+        let born = self.rows.iter().position(|row| row.born);
+        self.teia().set_born_row(born.map_or(-1, |row| row as i32));
+    }
+
+    fn show_table(&self, table: Option<Table>) {
+        let teia = self.teia();
+        teia.set_table(table.is_some());
+        let (rows, link) = table.map_or((vec![], None), |table| (table.rows, Some(table.link)));
+        if has_moved(&self.edges, &rows, |row| row.key.clone()) {
+            teia.set_edges_turn(teia.get_edges_turn() + 1);
+        }
+        replace(&self.edges, rows, |a, b| a.key == b.key);
+        self.show_link(link);
+    }
+
+    fn show_link(&self, link: Option<NewLink>) {
+        let teia = self.teia();
+        let Some(link) = link else {
+            teia.set_link_list(ui::LinkList::Nothing);
+            return;
+        };
+        teia.set_link_out(link.out);
+        teia.set_link_look(link.look);
+        teia.set_link_is_new(link.is_new);
+        teia.set_link_kind(link.kind.into());
+        teia.set_link_node(link.node.into());
+        let is_typed = teia.get_link_list_text() != self.link_text();
+        teia.set_link_list_text(self.link_text());
+        let Some(list) = link.list else {
+            teia.set_link_list(ui::LinkList::Nothing);
+            self.offers.clear();
+            return;
+        };
+        if !is_typed && has_moved(&self.offers, &list.offers, |offer| offer.key.clone()) {
+            teia.set_offers_turn(teia.get_offers_turn() + 1);
+        }
+        replace(&self.offers, list.offers, |_, _| true);
+        teia.set_marked(list.marked.map_or(-1, |at| at as i32));
+        teia.set_nothing(list.nothing.into());
+        teia.set_link_list(match list.field {
+            Field::Kind => ui::LinkList::Kinds,
+            Field::Node => ui::LinkList::Nodes,
+        });
+    }
+
+    /// What the user has set the list to. When it changes for another reason, they can't have read it yet.
+    fn link_text(&self) -> SharedString {
+        let teia = self.teia();
+        let (out, kind, node) = (
+            teia.get_link_out(),
+            teia.get_link_kind(),
+            teia.get_link_node(),
+        );
+        slint::format!("{out}\n{kind}\n{node}")
+    }
+
+    pub fn focus_field(&self, field: Field) {
+        let name = match field {
+            Field::Kind => "kind",
+            Field::Node => "node",
+        };
+        self.give_keyboard(Keyboard::Link, name.into());
+    }
+
+    pub fn focus_kind(&self, row: &str) {
+        self.give_keyboard(Keyboard::Edge, part(row, "kind"));
+    }
+
+    /// After a row of the table has gone.
+    pub fn go_on(&self, gone: &str, next: Option<&str>) {
+        let teia = self.teia();
+        if teia.get_keyboard() != Keyboard::Edge || !is_part_of(&teia.get_keyboard_key(), gone) {
+            return;
+        }
+        match next {
+            Some(next) => self.give_keyboard(Keyboard::Edge, part(next, "remove")),
+            None => self.focus_field(Field::Node),
+        }
+    }
+
+    fn give_keyboard(&self, to: Keyboard, key: SharedString) {
+        let teia = self.teia();
+        teia.set_keyboard_key(key);
+        teia.invoke_give_keyboard(to);
+    }
+
+    /// The keyboard goes there too, as after a click on that row.
+    pub fn show_row(&self, key: &str) {
+        let teia = self.teia();
+        if let Some(at) = self.rows.iter().position(|row| row.key == key) {
+            teia.set_shown_row(at as i32);
+            teia.set_shown_turn(teia.get_shown_turn() + 1);
+        }
+        self.give_keyboard(Keyboard::Row, key.into());
+    }
+
+    pub fn show_edge(&self, row: &str) {
+        if let Some(at) = self.edges.iter().position(|edge| edge.key == row) {
+            self.ui.invoke_reveal_edge(at as i32);
+        }
+    }
+
     fn show_name(&self, name: Option<Name>) {
         let teia = self.teia();
         if name.is_some() && !teia.get_naming() {
@@ -112,6 +237,7 @@ impl Window {
         teia.set_naming(name.is_some());
         let Some(name) = name else { return };
         teia.set_naming_row(name.row.unwrap_or_default().into());
+        teia.set_naming_kind(name.of_kind);
         teia.set_naming_touched(name.touched);
         teia.set_naming_stuck(name.stuck);
         teia.set_naming_new(name.new);
@@ -149,10 +275,12 @@ impl Window {
         let teia = self.teia();
         teia.set_map_width(map.width);
         teia.set_map_height(map.height);
-        teia.set_strong(map.lines.strong.lines.into());
-        teia.set_strong_arrows(map.lines.strong.arrows.into());
-        teia.set_faint(map.lines.faint.lines.into());
-        teia.set_faint_arrows(map.lines.faint.arrows.into());
+        replace(&self.lines, map.lines, |a, b| {
+            a.kind == b.kind && a.strong == b.strong
+        });
+        let selected = map.cards.iter().find(|card| card.selected).cloned();
+        teia.set_has_selected_card(selected.is_some());
+        teia.set_selected_card(selected.unwrap_or_default());
         replace(&self.cards, map.cards, |a, b| a.node.id == b.node.id);
     }
 
@@ -186,12 +314,14 @@ impl Window {
         teia.on_select(with_text(Message::Select));
         teia.on_open(with_text(Message::Open));
         teia.on_toggle(with_text(Message::Toggle));
+        teia.on_go_to_main(with_text(Message::GoToMain));
         teia.on_go_to(with_text(Message::GoTo));
         teia.on_follow(with_text(Message::Follow));
         teia.on_deselect(alone(|| Message::Deselect));
         teia.on_switch_view(alone(|| Message::SwitchView));
         teia.on_next_needing(alone(|| Message::NextNeeding));
         teia.on_undo(alone(|| Message::Undo));
+        on_table(&teia, send.clone());
         teia.on_act({
             let send = send.clone();
             move |action, node| {
@@ -258,6 +388,79 @@ impl Window {
         });
         teia.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
     }
+}
+
+/// What the user does in the table of edges.
+fn on_table(teia: &Teia, send: impl Fn(Message) + Clone + 'static) {
+    let send = move |message| send(Message::Table(message));
+    let with_text = |message: fn(String) -> TableMessage| {
+        let send = send.clone();
+        move |text: SharedString| send(message(text.into()))
+    };
+    let alone = |message: fn() -> TableMessage| {
+        let send = send.clone();
+        move || send(message())
+    };
+    teia.on_toggle_table(alone(|| TableMessage::Toggle));
+    teia.on_enter_table(alone(|| TableMessage::Enter));
+    teia.on_close_table(alone(|| TableMessage::Close));
+    teia.on_link_kind_typed(with_text(TableMessage::KindTyped));
+    teia.on_link_node_typed(with_text(TableMessage::NodeTyped));
+    teia.on_open_kinds(alone(|| TableMessage::OpenList(Field::Kind)));
+    teia.on_open_nodes(alone(|| TableMessage::OpenList(Field::Node)));
+    teia.on_left_kind(alone(|| TableMessage::Left(Field::Kind)));
+    teia.on_left_node(alone(|| TableMessage::Left(Field::Node)));
+    teia.on_choose_marked(alone(|| TableMessage::Choose(None)));
+    teia.on_choose(with_text(|key| TableMessage::Choose(Some(key))));
+    teia.on_close_list(alone(|| TableMessage::CloseList));
+    teia.on_flip(alone(|| TableMessage::Flip));
+    teia.on_remove_edge(with_text(TableMessage::Remove));
+    teia.on_rename_kind(with_text(TableMessage::Rename));
+    teia.on_move_mark({
+        let send = send.clone();
+        move |by| send(TableMessage::Move(by))
+    });
+    teia.on_choose_line({
+        let send = send.clone();
+        move |line| send(TableMessage::ChooseLine(pattern(line)))
+    });
+    teia.on_restyle(move |kind, line| {
+        let (kind, line) = (kind.into(), pattern(line));
+        send(TableMessage::Restyle { kind, line });
+    });
+}
+
+fn pattern(pattern: ui::Pattern) -> Pattern {
+    match pattern {
+        ui::Pattern::Solid => Pattern::Solid,
+        ui::Pattern::Dashes => Pattern::Dashes,
+        ui::Pattern::DashDot => Pattern::DashDot,
+        ui::Pattern::ShortDashes => Pattern::ShortDashes,
+        ui::Pattern::LongDashes => Pattern::LongDashes,
+        ui::Pattern::DenseDots => Pattern::DenseDots,
+        ui::Pattern::DashTwoDots => Pattern::DashTwoDots,
+        ui::Pattern::Dots => Pattern::Dots,
+    }
+}
+
+/// Names a control in a row of the table, for `Teia.keyboard-key`.
+fn part(row: &str, control: &str) -> SharedString {
+    slint::format!("{row}\n{control}")
+}
+
+fn is_part_of(part: &str, row: &str) -> bool {
+    part.rsplit_once('\n').is_some_and(|(of, _)| of == row)
+}
+
+/// Whether another value is now where the user saw this one, or none. Something new at the end moves nothing.
+fn has_moved<T: Clone + 'static>(
+    old: &VecModel<T>,
+    new: &[T],
+    key: impl Fn(&T) -> SharedString,
+) -> bool {
+    let mut new = new.iter();
+    old.iter()
+        .any(|old| new.next().is_none_or(|new| key(new) != key(&old)))
 }
 
 fn kind(kind: ui::Kind) -> Kind {

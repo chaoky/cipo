@@ -49,7 +49,11 @@ fn markdown(text: &str, color: &impl Fn(Ink) -> Color) -> String {
         in_code ^= is_fence(line);
         let line: String = pieces.map(|piece| colored(piece, color)).collect();
         // Markdown would end the paragraph at an empty line.
-        if line.is_empty() { "&#32;".into() } else { line }
+        if line.is_empty() {
+            "&#32;".into()
+        } else {
+            line
+        }
     });
     lines.collect::<Vec<_>>().join("\n")
 }
@@ -143,7 +147,10 @@ fn inline(text: &str, ink: Ink) -> Vec<Piece<'_>> {
         (inner, &text[inside..to]),
         (Ink::Mark, &text[to..end]),
     ];
-    pieces.into_iter().chain(inline(&text[end..], ink)).collect()
+    pieces
+        .into_iter()
+        .chain(inline(&text[end..], ink))
+        .collect()
 }
 
 #[cfg(test)]
@@ -182,7 +189,9 @@ mod tests {
     }
 
     fn shown(line: &str, in_code: bool) -> Vec<Piece<'_>> {
-        pieces(line, in_code).filter(|(_, text)| !text.is_empty()).collect()
+        pieces(line, in_code)
+            .filter(|(_, text)| !text.is_empty())
+            .collect()
     }
 
     #[test]
@@ -207,7 +216,13 @@ mod tests {
         use Ink::*;
         assert_eq!(
             shown("## At **launch**", false),
-            [(Mark, "## "), (Heading, "At "), (Mark, "**"), (Heading, "launch"), (Mark, "**")]
+            [
+                (Mark, "## "),
+                (Heading, "At "),
+                (Mark, "**"),
+                (Heading, "launch"),
+                (Mark, "**")
+            ]
         );
         assert_eq!(
             shown("  - [ ] See [Card](node:c) `x`", false),

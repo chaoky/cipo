@@ -1,16 +1,17 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::{Closing, Model, Notice, Unopened},
+    model::{Closing, LostName, Model, Notice, RenamedKind, Unopened},
     programs::News,
+    table::{self, Field, TableMessage},
     text,
-    typing::{Leave, Naming, Save, TextProblem},
+    typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
 };
+use std::{fmt, mem};
 use teia_core::{
-    Collapsed, Command, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode, Node, Project,
-    Refusal, Source, Terminal, Undoable, Verb, layout,
+    Collapsed, Command, Detail, Done, Edit, Effect as Outside, Graph, Kind, Loaded, Local, NewNode,
+    Node, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
-use std::fmt;
 
 pub enum Message {
     Select(String),
@@ -36,6 +37,12 @@ pub enum Message {
     Undo,
     /// The toast has been there for long enough.
     HideNotice,
+    /// Something in the table of the selected node's edges.
+    Table(TableMessage),
+    /// The new edge has shown for long enough in the tree.
+    Settled,
+    /// Goes to the row of a node that has what's inside it.
+    GoToMain(String),
     /// Goes to the node that a link in a text names.
     GoTo(String),
     /// Shows another kind of edge in the tree and on the map.
@@ -117,14 +124,42 @@ pub enum Effect {
     Close(Terminal),
     /// Bring the selected node into view.
     Reveal,
+    /// Bring the tree row with this key into view.
+    ShowRow(String),
+    /// Give the keyboard to a field for a new edge.
+    FocusField(Field),
+    /// Give it to the kind in the row with this key.
+    FocusKind(String),
+    /// Bring the row with this key into view.
+    ShowEdge(String),
+    /// The row with the first key is gone. If it had the keyboard, the next one gets it, or the field for a new
+    /// edge.
+    GoOn {
+        gone: String,
+        next: Option<String>,
+    },
+    /// Stop marking the new edge in a moment, counted from now.
+    SettleSoon,
 }
 
 pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
     if message.is_next_step() {
-        model.problems.refused = None;
-        model.problems.broken = None;
+        model.problems.go_on();
         model.closing = Closing::No;
     }
+    let renamed = model.renamed.take();
+    let message = match message {
+        Message::Table(message) => Message::Table(message.with_new_name(renamed.as_ref())),
+        other => other,
+    };
+    let effects = take(model, message);
+    if let Some(reason) = table::drop_renamed(model) {
+        model.problems.lost_name = Some(LostName::Left(reason));
+    }
+    effects
+}
+
+fn take(model: &mut Model, message: Message) -> Vec<Effect> {
     match message {
         Message::Select(id) => return select(model, &id),
         Message::Deselect => deselect(model),
@@ -154,6 +189,9 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Do { verb, node } => return act(verb, node),
         Message::Undo => return model.undo.clone().map(Effect::Undo).into_iter().collect(),
         Message::HideNotice => model.notice = None,
+        Message::Table(message) => return table::update(model, message),
+        Message::Settled => model.born = None,
+        Message::GoToMain(id) => return go_to_main(model, &id),
         Message::GoTo(link) => {
             if let Some(id) = link.strip_prefix("node:") {
                 return select(model, id);
@@ -161,6 +199,8 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::Follow(kind) => {
             model.followed = kind;
+            model.born = None;
+            table::reset(model);
             show_selected(model);
         }
         Message::Rename { node, row } => return rename(model, &node, row),
@@ -170,7 +210,11 @@ pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
             }
         }
         Message::NameDone => return leave_name(model, Leave::Enter),
-        Message::NameCancelled => model.typing.naming = None,
+        Message::NameCancelled => {
+            let kind = model.typing.named_kind().map(table::key_of);
+            model.typing.naming = None;
+            return kind.map(Effect::FocusKind).into_iter().collect();
+        }
         Message::NameLeft => return leave_name(model, Leave::Elsewhere),
         Message::EditText(place) => edit_text(model, place),
         Message::TextTyped(text) => {
@@ -225,11 +269,13 @@ impl Message {
             | Self::Create { .. }
             | Self::Do { .. }
             | Self::GoTo(_)
+            | Self::GoToMain(_)
             | Self::Follow(_)
             | Self::Rename { .. }
             | Self::EditText(_)
             | Self::Tick(_)
             | Self::Closing => true,
+            Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
             | Self::NameDone
             | Self::NameCancelled
@@ -240,6 +286,7 @@ impl Message {
             // Saving first would be a later change, and end the offer.
             | Self::Undo
             | Self::HideNotice
+            | Self::Settled
             | Self::Save
             | Self::KeepMine(_)
             | Self::UseTheirs(_)
@@ -254,6 +301,9 @@ impl Message {
 
     /// The user has read what went wrong with the last thing they did.
     fn is_next_step(&self) -> bool {
+        if let Self::Table(message) = self {
+            return message.is_next_step();
+        }
         let answers = matches!(
             self,
             Self::NameTyped(_)
@@ -272,7 +322,12 @@ fn act(verb: Verb, node: String) -> Vec<Effect> {
         // It can be undone, so nobody is asked. Its text was saved just now, so its version isn't what
         // the user saw.
         Verb::Delete => vec![Effect::Apply(Command::Delete { node, seen: None })],
-        Verb::Create | Verb::Edit | Verb::Undo => vec![],
+        Verb::Create
+        | Verb::Edit
+        | Verb::AddEdge
+        | Verb::RemoveEdge
+        | Verb::EditKind
+        | Verb::Undo => vec![],
     }
 }
 
@@ -286,23 +341,39 @@ fn applied(model: &mut Model, done: Done) -> Vec<Effect> {
         .collect();
     if verb == Verb::Delete {
         // A name that couldn't be saved goes with its node.
-        model.typing.naming.take_if(|naming| naming.node == node);
+        model.typing.drop_name_of(&node);
     }
+    if verb == Verb::RemoveEdge {
+        effects.extend(table::removed(model, &done));
+    }
+    let before = done.before.clone();
+    let undone = model.undo.clone();
     effects.extend(use_done(model, done));
     match verb {
         Verb::Create => {
             effects.extend(select(model, &node));
-            let row = first_row(model, &node);
+            let row = main_row(model, &node);
             start_naming(model, &node, row, true);
+            if let Some(naming) = &mut model.typing.naming {
+                naming.alone = model.project.incoming(&node).next().is_none();
+            }
         }
         Verb::Delete => effects.extend(show_on_map(model, source.as_deref())),
         Verb::Undo => {
-            effects.extend(stop_typing(model));
-            effects.extend(show_on_map(model, Some(&node)));
-            let node = model.project.get(&node);
-            model.notice = node.map(|node| Notice::BroughtBack(node.title.clone()));
+            let deleted = undone
+                .as_ref()
+                .is_none_or(|undone| undone.did == Verb::Delete);
+            if deleted {
+                effects.extend(stop_typing(model));
+                effects.extend(show_on_map(model, Some(&node)));
+            } else if model.selected.is_none() && model.project.get(&node).is_some() {
+                effects.extend(select(model, &node));
+            }
+            model.notice = undone.map(Notice::Undone);
             effects.push(Effect::HideNoticeSoon);
         }
+        Verb::AddEdge => effects.extend(table::added(model, &before)),
+        Verb::RemoveEdge | Verb::EditKind => {}
         Verb::Edit => {}
     }
     effects
@@ -323,12 +394,18 @@ fn show_on_map(model: &mut Model, id: Option<&str>) -> Vec<Effect> {
     id.map_or(vec![], |id| select(model, id))
 }
 
-/// A node can have several rows, and only one gets the field.
-fn first_row(model: &Model, id: &str) -> Option<String> {
+fn go_to_main(model: &mut Model, id: &str) -> Vec<Effect> {
+    let mut effects = select(model, id);
+    effects.extend(main_row(model, id).map(Effect::ShowRow));
+    effects
+}
+
+/// A node can have several rows. This one has what's inside it.
+fn main_row(model: &Model, id: &str) -> Option<String> {
     let graph = model.graph();
     let rows = layout::rows(&graph, &model.collapsed).into_iter();
     let mut rows = rows.chain(layout::loose_rows(&graph));
-    let row = rows.find(|row| row.node.id == id);
+    let row = rows.find(|row| row.node.id == id && !row.repeated);
     row.map(|row| row.key)
 }
 
@@ -346,13 +423,47 @@ fn rename(model: &mut Model, node: &str, row: Option<String>) -> Vec<Effect> {
 fn start_naming(model: &mut Model, node: &str, row: Option<String>, new: bool) {
     let node = model.project.get(node);
     if let (Some(node), None) = (node, &model.typing.naming) {
-        model.typing.naming = Some(Naming::new(node, row, new));
+        model.typing.naming = Some(Naming {
+            new,
+            ..Naming::node_at(node, row)
+        });
     }
 }
 
 fn leave_name(model: &mut Model, leave: Leave) -> Vec<Effect> {
-    let name = model.typing.finish_name(&model.project, leave);
-    save(model, name)
+    let alone = model
+        .typing
+        .naming
+        .as_ref()
+        .is_some_and(|naming| naming.alone);
+    let kind = model.typing.named_kind().map(table::key_of);
+    match model.typing.finish_name(&model.project, leave) {
+        Some(NewName::Node(name)) => save(model, Some(name)),
+        Some(NewName::Kind(name)) => {
+            let kind = Effect::Save(Save::Kind(name));
+            save(model, None).into_iter().chain([kind]).collect()
+        }
+        None => {
+            let mut effects = save(model, None);
+            // The field has closed, because it has the old name.
+            if leave == Leave::Enter && model.typing.naming.is_none() {
+                effects.extend(kind.map(Effect::FocusKind));
+                if alone {
+                    effects.extend(table::enter(model));
+                }
+            }
+            effects
+        }
+    }
+}
+
+/// The row with the field is about to go.
+pub fn leave_kind(model: &mut Model) -> Vec<Effect> {
+    if model.typing.named_kind().is_some() {
+        leave_name(model, Leave::Elsewhere)
+    } else {
+        vec![]
+    }
 }
 
 fn stop_typing(model: &mut Model) -> Vec<Effect> {
@@ -371,7 +482,9 @@ fn save(model: &mut Model, name: Option<String>) -> Vec<Effect> {
 
 fn edit_text(model: &mut Model, place: Option<Place>) {
     let line = place.map(|place| text::clicked_line(&place));
-    if let Some(node) = model.project.get(model.selected.as_deref().unwrap_or_default())
+    if let Some(node) = model
+        .project
+        .get(model.selected.as_deref().unwrap_or_default())
         && node.kind == Kind::Note
     {
         model.typing.edit(node, line);
@@ -438,8 +551,36 @@ fn close(model: &mut Model) -> Vec<Effect> {
 fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Effect> {
     match (save, result) {
         (Save::Edit(edit), Ok(done)) => {
+            let naming = model
+                .typing
+                .naming
+                .as_ref()
+                .filter(|_| edit.title.is_some());
+            let goes_on = naming.is_some_and(|n| n.alone && n.left == Some(Leave::Enter));
             model.typing.saved(&edit);
-            use_done(model, done)
+            let mut effects = use_done(model, done);
+            if goes_on {
+                effects.extend(table::enter(model));
+            }
+            effects
+        }
+        (Save::Kind(name), Ok(done)) => {
+            model.typing.naming = None;
+            model.renamed = Some(RenamedKind {
+                from: name.link.kind.clone(),
+                to: name.name.clone(),
+            });
+            let mut effects = use_done(model, done);
+            if name.left == Leave::Enter {
+                effects.push(Effect::FocusKind(new_row(name)));
+            }
+            effects
+        }
+        // The user is somewhere else already, and there's no field for it any more.
+        (Save::Kind(name), Err(failed)) if name.left == Leave::Elsewhere => {
+            model.typing.naming = None;
+            model.problems.lost_name = Some(LostName::Leaving(failed.to_string()));
+            vec![]
         }
         (Save::New { lost, .. }, Ok(done)) => {
             model.typing.drafts.remove(&lost);
@@ -484,6 +625,11 @@ fn use_done(model: &mut Model, done: Done) -> Vec<Effect> {
     effects
 }
 
+/// The key that a row has once its kind has another name.
+fn new_row(KindName { link, name, .. }: KindName) -> String {
+    table::key_of(&teia_core::Link { kind: name, ..link })
+}
+
 /// Whether the node isn't as it was for this edit.
 fn is_newer(model: &Model, edit: &Edit) -> bool {
     let node = model.project.get(&edit.node);
@@ -505,7 +651,11 @@ fn select(model: &mut Model, id: &str) -> Vec<Effect> {
         deselect(model);
         return vec![];
     };
-    model.selected = Some(node.id.clone());
+    let id = Some(node.id.clone());
+    if model.selected != id {
+        model.selected = id;
+        table::reset(model);
+    }
     show_selected(model);
     open_empty(model);
     vec![Effect::Reveal]
@@ -572,10 +722,21 @@ fn offer(model: &mut Model, undo: Option<Undoable>) -> Option<Effect> {
     }
     let ended = matches!(model.notice, Some(Notice::Offer(_)));
     model.undo = undo.clone();
-    if undo.is_some() || ended {
-        model.notice = undo.clone().map(Notice::Offer);
+    let news = undo.filter(is_news);
+    if news.is_some() || ended {
+        model.notice = news.clone().map(Notice::Offer);
     }
-    undo.map(|_| Effect::HideNoticeSoon)
+    news.map(|_| Effect::HideNoticeSoon)
+}
+
+/// Whether it needs telling. A new edge and another line show themselves.
+fn is_news(change: &Undoable) -> bool {
+    match change.did {
+        Verb::Delete | Verb::RemoveEdge => true,
+        Verb::AddEdge => matches!(change.detail, Some(Detail::NewNote { .. })),
+        Verb::EditKind => matches!(change.detail, Some(Detail::Renamed { .. })),
+        Verb::Create | Verb::Edit | Verb::Undo => false,
+    }
 }
 
 fn use_project(model: &mut Model, mut project: Project) {
@@ -588,11 +749,19 @@ fn use_project(model: &mut Model, mut project: Project) {
         problems.broken = None;
     }
     problems.unopened.retain(|u| project.get(&u.node).is_some());
-    model.project = project;
-    if let Some(title) = model.typing.follow(&model.project) {
+    let before = mem::replace(&mut model.project, project);
+    if let Some(title) = model.typing.follow(&before, &model.project) {
         problems.refused = Some(format!("\"{title}\" was deleted."));
     }
+    if let Some(name) = renamed(&before, &model.project, &model.followed) {
+        model.followed = name;
+    }
+    table::follow(model, &before);
     close_missing(model);
+    if let Some(kind) = table::keep_name(model) {
+        let reason = format!("The new name of \"{kind}\" isn't saved: its edge was removed.");
+        model.problems.refused = Some(reason);
+    }
 }
 
 /// The text of a deleted note stays open while the user still has to choose what becomes of it.
@@ -855,6 +1024,7 @@ pub mod tests {
             did: Verb::Delete,
             node: id.into(),
             title,
+            detail: None,
         };
         Loaded {
             undo: Some(offer),
@@ -919,7 +1089,11 @@ pub mod tests {
         update(&mut model, Message::HideNotice);
         assert!(update(&mut model, Message::Loaded(Ok(news.clone()))).is_empty());
         assert_eq!(model.notice, None);
-        assert_eq!(update(&mut model, Message::Undo).len(), 1, "with the keyboard");
+        assert_eq!(
+            update(&mut model, Message::Undo).len(),
+            1,
+            "with the keyboard"
+        );
 
         // The next change ends it.
         update(&mut model, Message::Loaded(Ok(loaded(news.project))));
@@ -941,6 +1115,7 @@ pub mod tests {
         let mut model = sample();
         let before = model.project.clone();
         delete(&mut model, "card");
+        let offer = model.undo.clone().unwrap();
         write(&mut model, "paynote", "Mine");
         assert!(!Message::Undo.ends_typing(), "saving would end the offer");
         let undone = made(&model, Verb::Undo, "card", loaded(before));
@@ -948,8 +1123,7 @@ pub mod tests {
         assert_eq!(saves(&effects), [("paynote", None, Some("Mine"))]);
         assert_eq!(model.selected.as_deref(), Some("card"));
         assert!(!model.focus && model.typing.editing.is_none());
-        let title = "Card provider setup".into();
-        assert_eq!(model.notice, Some(Notice::BroughtBack(title)));
+        assert_eq!(model.notice, Some(Notice::Undone(offer)));
     }
 
     #[test]
@@ -975,7 +1149,13 @@ pub mod tests {
             ..Default::default()
         };
         let project = model.project.clone();
-        let effects = update(&mut model, Message::Loaded(Ok(Loaded { local, ..loaded(project) })));
+        let effects = update(
+            &mut model,
+            Message::Loaded(Ok(Loaded {
+                local,
+                ..loaded(project)
+            })),
+        );
         assert!(matches!(&effects[..], [Effect::Close(t)] if *t == gone));
     }
 

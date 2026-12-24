@@ -9,8 +9,8 @@ mod limit;
 mod start;
 
 pub use agent::{follow_session, start_agent};
-use close::{close_deleted, note_started};
 pub use close::{ask_program, close_terminal};
+use close::{close_deleted, note_started};
 pub use connection::{Ask, News, View, start};
 pub use doing::{Doing, Seen};
 pub use limit::check_message;

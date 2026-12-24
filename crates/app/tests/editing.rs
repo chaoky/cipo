@@ -120,7 +120,10 @@ fn what_does_not_touch_the_text_does_not_get_in_the_way() {
     mock_elapsed_time(SAVED);
     assert_eq!(shop.title("b"), "Delta");
     assert!(shop.body("b").ends_with("Second12"));
-    assert_eq!((shop.conflict(), shop.teia().get_problem()), ("".into(), "".into()));
+    assert_eq!(
+        (shop.conflict(), shop.teia().get_problem()),
+        ("".into(), "".into())
+    );
 }
 
 #[test]
@@ -142,7 +145,11 @@ fn the_user_chooses_when_claude_changes_the_text_they_are_typing() {
     let teia = shop.teia();
     for (heard, button, result) in [
         (true, "Keep mine", "First\n\nSecond, mine and more"),
-        (false, "Keep mine", "First\n\nSecond, mine and more, mine and more"),
+        (
+            false,
+            "Keep mine",
+            "First\n\nSecond, mine and more, mine and more",
+        ),
         (true, "Use theirs", "Theirs"),
     ] {
         shop.edit("b");
@@ -198,7 +205,11 @@ fn text_for_a_deleted_note_can_become_a_new_one() {
     assert!(shop.project().get("b").is_none());
     shop.click_on("Keep as a new note");
     let project = shop.project();
-    let kept = project.nodes.iter().find(|node| node.title == "Beta").unwrap();
+    let kept = project
+        .nodes
+        .iter()
+        .find(|node| node.title == "Beta")
+        .unwrap();
     assert_eq!(kept.body, "First\n\nSecond12");
     assert_eq!(shop.conflict(), "");
     shop.write("3");
@@ -272,7 +283,10 @@ fn a_save_that_fails_halfway_is_not_taken_for_somebody_elses() {
     }
     allow(0o700);
     shop.reload();
-    assert!(shop.body("b").ends_with("Second1"), "teia finishes the first");
+    assert!(
+        shop.body("b").ends_with("Second1"),
+        "teia finishes the first"
+    );
     assert_eq!(shop.conflict(), "");
     shop.keys(&[Key::Escape]);
     assert!(shop.body("b").ends_with("Second123"));
@@ -312,7 +326,10 @@ fn a_name_that_cannot_be_saved_keeps_its_field() {
     assert!(problem.starts_with("The new name of \"Beta\" isn't saved: "));
     mock_elapsed_time(PAUSE);
     shop.double_click_on("Empty");
-    assert_eq!((teia.get_naming_row(), teia.get_name()), ("a/b".into(), "Gamma".into()));
+    assert_eq!(
+        (teia.get_naming_row(), teia.get_name()),
+        ("a/b".into(), "Gamma".into())
+    );
     assert!(shop.stays_open());
     allow(0o700);
     shop.click_on("Tasks");
@@ -327,9 +344,13 @@ fn ctrl_z_takes_back_typing_after_it_was_saved() {
     shop.write("1");
     mock_elapsed_time(SAVED);
     shop.reload();
-    shop.send(WindowEvent::KeyPressed { text: Key::Control.into() });
+    shop.send(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
     shop.write("z");
-    shop.send(WindowEvent::KeyReleased { text: Key::Control.into() });
+    shop.send(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
     assert_eq!(shop.teia().get_draft(), "First\n\nSecond");
     mock_elapsed_time(SAVED);
     assert_eq!(shop.body("b"), "First\n\nSecond");
@@ -541,7 +562,10 @@ fn the_name_and_the_text_of_one_note_are_saved_together() {
     shop.write("From 5");
     assert_eq!(shop.title(&id), "Prices");
     shop.click_on("Beta");
-    assert_eq!((shop.title(&id), shop.body(&id)), ("Prices".into(), "From 5".into()));
+    assert_eq!(
+        (shop.title(&id), shop.body(&id)),
+        ("Prices".into(), "From 5".into())
+    );
     assert_eq!(teia.get_problem(), "");
 }
 
@@ -570,7 +594,13 @@ fn a_menu_goes_with_the_keyboard() {
     shop.keys(&[Key::Tab]);
     assert!(!is_open());
     shop.click_on("New node");
-    for key in [Key::UpArrow, Key::Home, Key::End, Key::DownArrow, Key::DownArrow] {
+    for key in [
+        Key::UpArrow,
+        Key::Home,
+        Key::End,
+        Key::DownArrow,
+        Key::DownArrow,
+    ] {
         shop.keys(&[key]);
     }
     shop.write(" ");
@@ -610,7 +640,8 @@ fn body_of(shop: &Shop, title: &str) -> String {
 fn count_keys(shop: &Shop) -> Rc<Cell<usize>> {
     let count = Rc::new(Cell::new(0));
     let keys = count.clone();
-    shop.teia().on_screen_key(move |_, down| keys.set(keys.get() + usize::from(down)));
+    shop.teia()
+        .on_screen_key(move |_, down| keys.set(keys.get() + usize::from(down)));
     count
 }
 
@@ -618,6 +649,9 @@ fn count_keys(shop: &Shop) -> Rc<Cell<usize>> {
 fn a_new_notes_text_gets_the_keyboard_when_its_name_moves_the_row() {
     let shop = create_in_focus(Kind::Note);
     shop.write("Zebra");
+    shop.keys(&[Key::Return]);
+    // Enter opened the table of edges. From there it's back to the note, and into its text.
+    shop.keys(&[Key::Escape]);
     shop.keys(&[Key::Return]);
     shop.write("From 5");
     mock_elapsed_time(SAVED);
@@ -631,6 +665,8 @@ fn a_new_terminal_gets_the_keyboard_when_its_name_moves_the_row() {
     shop.write("Zebra");
     assert_eq!(keys.get(), 0, "the name comes first");
     shop.keys(&[Key::Return]);
+    // Enter opened the table of edges.
+    shop.keys(&[Key::Escape]);
     let before = keys.get();
     shop.write("ls");
     assert_eq!(keys.get(), before + 2);
@@ -640,6 +676,9 @@ fn a_new_terminal_gets_the_keyboard_when_its_name_moves_the_row() {
 fn a_row_that_is_made_anew_leaves_the_keyboard_to_the_text() {
     let shop = create_in_focus(Kind::Note);
     shop.write("New notes");
+    shop.keys(&[Key::Return]);
+    // Enter opened the table of edges. From there it's back to the note, and into its text.
+    shop.keys(&[Key::Escape]);
     shop.keys(&[Key::Return]);
     shop.write("From ");
     shop.claude_edits("e", Some("Zulu"), None);
@@ -765,7 +804,10 @@ fn a_text_kept_as_a_new_note_leaves_the_open_one_alone() {
     shop.write("1");
     shop.click_on("Keep as a new note");
     assert_eq!(body_of(&shop, "Empty"), "kept");
-    assert_eq!((teia.get_selected().id, teia.get_writing_node()), ("b".into(), "b".into()));
+    assert_eq!(
+        (teia.get_selected().id, teia.get_writing_node()),
+        ("b".into(), "b".into())
+    );
     shop.write("2");
     shop.keys(&[Key::Escape]);
     assert!(shop.body("b").ends_with("Second12"));
@@ -788,7 +830,10 @@ fn text_for_a_note_of_another_kind_can_become_a_new_one() {
     shop.write("1");
     shop.replace("b", "\"note\"", "\"agent\"");
     shop.reload();
-    assert_eq!(shop.conflict(), "\"Beta\" stopped being a note while you typed");
+    assert_eq!(
+        shop.conflict(),
+        "\"Beta\" stopped being a note while you typed"
+    );
     mock_elapsed_time(SAVED);
     assert_eq!(shop.body("b"), "First\n\nSecond");
     // Mended by hand, so there's nothing left to choose.

@@ -1,12 +1,15 @@
 import { Theme } from "theme.slint";
+import { Pattern } from "types.slint";
 import { Icon, Press } from "parts.slint";
+import { Sample } from "lines.slint";
 
 component MenuItem inherits Press {
     in property <image> icon;
     in property <bool> has-icon;
+    in property <Pattern> pattern;
+    in property <bool> has-pattern;
     in property <string> refused;
     in property <bool> current;
-    height: 42px;
     border-radius: 8px;
     more: root.refused;
     enabled: root.refused == "";
@@ -23,8 +26,18 @@ component MenuItem inherits Press {
             color: Theme.card-asleep;
         }
 
+        if root.has-pattern: VerticalLayout {
+            alignment: center;
+
+            Sample {
+                pattern: root.pattern;
+                ink: Theme.card-asleep;
+            }
+        }
+
         Text {
             text: root.label;
+            overflow: elide;
             vertical-alignment: center;
             font-size: 15px;
             color: Theme.ink;
@@ -42,6 +55,9 @@ export component Menu inherits TouchArea {
     // Whether there's room for icons. An item can still go without.
     in property <bool> icons: true;
     pure callback icon(index: int) -> image;
+    // Whether each item is about a pattern, and which.
+    in property <bool> patterns;
+    pure callback pattern(index: int) -> Pattern;
     // Why an item can't be chosen now. Empty when it can.
     pure callback refused(index: int) -> string;
     callback chosen(index: int);
@@ -49,6 +65,7 @@ export component Menu inherits TouchArea {
     private property <int> current;
     // An item has just become another one, so the user can't have read it yet.
     private property <bool> unread;
+
     reading := Timer {
         interval: 500ms;
         running: root.unread;
@@ -112,6 +129,10 @@ export component Menu inherits TouchArea {
                 label: root.label(index);
                 icon: root.icon(index);
                 has-icon: root.icons;
+                pattern: root.pattern(index);
+                has-pattern: root.patterns;
+                // All of them fit in a low window.
+                height: clamp((root.height - 28px) / max(1, root.count), 24px, 42px);
                 refused: root.refused(index);
                 current: index == root.current;
                 changed label => {

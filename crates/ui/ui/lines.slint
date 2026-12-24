@@ -1,0 +1,80 @@
+import { Theme } from "theme.slint";
+import { Pattern } from "types.slint";
+
+// What every pattern shares. The size is that of the path's own units.
+export struct Trace {
+    commands: string,
+    across: float,
+    down: float,
+    ink: color,
+    thickness: length,
+}
+
+component Stroke inherits Path {
+    in property <Trace> trace;
+    commands: root.trace.commands;
+    viewbox-width: root.trace.across;
+    viewbox-height: root.trace.down;
+    stroke: root.trace.ink;
+    stroke-width: root.trace.thickness;
+}
+
+// Slint only takes fixed dashes, so there's one Stroke for each pattern.
+export component PatternLine inherits Rectangle {
+    in property <Pattern> pattern;
+    in property <Trace> trace;
+
+    if root.pattern == Pattern.solid: Stroke {
+        trace: root.trace;
+    }
+
+    if root.pattern == Pattern.dashes: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [10px, 5px];
+    }
+
+    if root.pattern == Pattern.dash-dot: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [14px, 4px, 2px, 4px];
+    }
+
+    if root.pattern == Pattern.short-dashes: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [5px, 4px];
+    }
+
+    if root.pattern == Pattern.long-dashes: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [18px, 6px];
+    }
+
+    if root.pattern == Pattern.dense-dots: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [2px, 3px];
+    }
+
+    if root.pattern == Pattern.dash-two-dots: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [14px, 4px, 2px, 4px, 2px, 4px];
+    }
+
+    if root.pattern == Pattern.dots: Stroke {
+        trace: root.trace;
+        stroke-dash-array: [2px, 5px];
+    }
+}
+
+// A short piece of a line, to show its pattern.
+export component Sample inherits PatternLine {
+    in property <color> ink: Theme.edge;
+    width: 34px;
+    height: 6px;
+    // Slint keeps half the thickness free on every side.
+    trace: {
+        commands: "M0 1.5H31",
+        across: 31,
+        down: 3,
+        ink: root.ink,
+        thickness: 3px,
+    };
+}

@@ -74,7 +74,10 @@ fn a_node_is_deleted_with_the_mouse_and_comes_back() {
     shop.click_on("Undo");
     assert_eq!(shop.project().get("a").unwrap().edges, before);
     assert_eq!(shop.body("b"), "First\n\nSecond");
-    assert_eq!((shop.selected(), shop.toast()), ("Beta".into(), "Brought back \"Beta\"".into()));
+    assert_eq!(
+        (shop.selected(), shop.toast()),
+        ("Beta".into(), "Brought back \"Beta\"".into())
+    );
     assert!(shop.find("Undo").is_none() && !shop.teia().get_focus());
 
     // There's nothing more to undo, and that's no problem.
@@ -99,7 +102,11 @@ fn a_node_is_deleted_and_comes_back_with_the_keyboard_alone() {
     shop.keys(&[Key::Return]);
     shop.keys(&[Key::Return]);
     assert!(!shop.has("b"));
-    assert_eq!(shop.teia().get_keyboard(), Keyboard::Actions, "for what's selected now");
+    assert_eq!(
+        shop.teia().get_keyboard(),
+        Keyboard::Actions,
+        "for what's selected now"
+    );
 
     // The toast goes away on its own, and takes the keyboard from nobody.
     shop.tab_to(Keyboard::Undo, "");
@@ -206,9 +213,11 @@ fn files_that_changed_since_are_not_overwritten() {
     shop.delete("b");
     shop.replace("a", "more of it", "more by hand");
     shop.click_on("Undo");
-    assert_eq!(shop.problem(), "\"Alpha\" has changed since, so this can't be undone.");
+    assert_eq!(
+        shop.problem(),
+        "\"Alpha\" has changed since, so this can't be undone."
+    );
     assert!(!shop.has("b") && shop.body("a").ends_with("more by hand"));
-
 }
 
 #[test]
@@ -217,7 +226,10 @@ fn a_change_that_the_window_has_not_heard_of_is_not_undone_instead() {
     shop.delete("b");
     shop.claude_deletes("e");
     shop.click_on("Undo");
-    assert_eq!(shop.problem(), "Something else has changed since, so this can't be undone.");
+    assert_eq!(
+        shop.problem(),
+        "Something else has changed since, so this can't be undone."
+    );
     assert!(!shop.has("b") && !shop.has("e"));
     assert_eq!(shop.toast(), "\"Alpha\" deleted \"Empty\"");
 }
@@ -373,7 +385,12 @@ fn open_at_the_first_box(shop: &Shop) {
 #[test]
 fn a_box_that_moves_keeps_the_keyboard_or_hands_it_on() {
     let shop = on_the_first_box();
-    for text in ["New\n\n- [ ] One", "- [ ] New\n- [ ] One", "- [ ] One", "None"] {
+    for text in [
+        "New\n\n- [ ] One",
+        "- [ ] New\n- [ ] One",
+        "- [ ] One",
+        "None",
+    ] {
         shop.claude_edits("t", None, Some(text));
         shop.reload();
         let now = shop.teia().get_keyboard();
@@ -438,13 +455,21 @@ fn a_menu_goes_away_when_another_node_gets_selected() {
 #[test]
 fn an_item_that_has_just_become_another_one_is_not_chosen() {
     let shop = open();
-    shop.replace("t", "+++\n- [", "edges = [{ to = \"e\", kind = \"groups\" }]\n+++\n- [");
+    shop.replace(
+        "t",
+        "+++\n- [",
+        "edges = [{ to = \"e\", kind = \"groups\" }]\n+++\n- [",
+    );
     shop.reload();
     shop.click_on("Edges: Branches");
     shop.keys(&[Key::DownArrow]);
     assert_eq!(labels(&shop), ["Branches", "Groups"]);
     // "Branches" becomes the second item instead of "Groups".
-    shop.replace("e", "+++\n\n", "edges = [{ to = \"b\", kind = \"alternatives\" }]\n+++\n\n");
+    shop.replace(
+        "e",
+        "+++\n\n",
+        "edges = [{ to = \"b\", kind = \"alternatives\" }]\n+++\n\n",
+    );
     shop.reload();
     assert_eq!(labels(&shop), ["Alternatives", "Branches", "Groups"]);
     shop.keys(&[Key::Return]);

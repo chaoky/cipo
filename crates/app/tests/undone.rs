@@ -143,6 +143,10 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
     assert_eq!(now("quick").terminal.is_some(), is_left(quick));
     for (id, before) in [("slow", slow), ("quick", quick)] {
         assert!(before.claude_session.is_some());
-        assert_eq!(now(id).claude_session, before.claude_session, "it can resume");
+        assert_eq!(
+            now(id).claude_session,
+            before.claude_session,
+            "it can resume"
+        );
     }
 }

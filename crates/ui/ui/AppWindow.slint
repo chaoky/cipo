@@ -5,10 +5,16 @@ import {
     Card,
     Conflict,
     EdgeKind,
+    EdgeRow,
+    Hue,
     Keyboard,
     Kind,
+    LinkList,
+    MapLine,
     NodeAction,
     NodeInfo,
+    Offer,
+    Pattern,
     Status,
     Teia,
     TextBlock,
@@ -17,9 +23,11 @@ import {
     Verb,
 } from "types.slint";
 import { Bar } from "bar.slint";
+import { EdgeTable } from "edges.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
 import { Menu } from "menu.slint";
+import { OfferList } from "offers.slint";
 import { Problems } from "problems.slint";
 import { Sidebar } from "sidebar.slint";
 import { ToastButton, ToastView } from "toast.slint";
@@ -29,10 +37,16 @@ export {
     Card,
     Conflict,
     EdgeKind,
+    EdgeRow,
+    Hue,
     Keyboard,
     Kind,
+    LinkList,
+    MapLine,
     NodeAction,
     NodeInfo,
+    Offer,
+    Pattern,
     Status,
     Teia,
     TextBlock,
@@ -41,7 +55,7 @@ export {
     TreeRow,
     Verb,
 }
-enum Open { nothing, new-node, edge-kinds, actions, problems }
+enum Open { nothing, new-node, edge-kinds, actions, problems, patterns }
 
 export component AppWindow inherits Window {
     in property <string> name: "teia";
@@ -57,6 +71,11 @@ export component AppWindow inherits Window {
 
     public function reveal(card: Card) {
         map.reveal(card);
+    }
+
+    // Brings a row of the table of edges into view.
+    public function reveal-edge(row: int) {
+        table.reveal(row);
     }
 
     // Slint has no other way to the clipboard, so it goes through an unseen text field.
@@ -76,6 +95,9 @@ export component AppWindow inherits Window {
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
     private property <string> menu-node;
+    // The kind of edge it was opened for, which can be one without any edges yet.
+    private property <EdgeKind> menu-edge;
+    private property <bool> menu-edge-is-new;
     private property <length> menu-x;
     private property <length> menu-y;
     // Who had the keyboard before the menu.
@@ -87,6 +109,18 @@ export component AppWindow inherits Window {
         root.menu = menu;
         root.before-menu = Teia.keyboard;
         shortcuts.focus();
+    }
+
+    // From inside the table, it closes it.
+    function switch-table() {
+        if (root.menu != Open.nothing) {
+            root.close-menu();
+        }
+        if (Teia.keyboard-is-in-table()) {
+            Teia.close-table();
+        } else {
+            Teia.enter-table();
+        }
     }
 
     function close-menu() {
@@ -138,6 +172,12 @@ export component AppWindow inherits Window {
                 Teia.switch-view();
                 return accept;
             }
+            if (event.modifiers.control && event.modifiers.shift && event.text.to-lowercase() == "e") {
+                if (!event.repeat) {
+                    root.switch-table();
+                }
+                return accept;
+            }
             if (root.menu != Open.nothing && event.text == Key.Escape) {
                 root.close-menu();
                 return accept;
@@ -163,6 +203,12 @@ export component AppWindow inherits Window {
         }
 
         HorizontalLayout {
+            // The table of edges is as high as the window allows, so the window can't depend on this.
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+
             if Teia.sidebar: Sidebar {
                 width: root.sidebar-width;
                 add(from, x, y) => {
@@ -240,6 +286,65 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+
+                table := EdgeTable {
+                    narrow: bar.narrow;
+                    room: root.height - bar.height;
+                    restyle(kind, is-new, x, y) => {
+                        root.menu-edge = kind;
+                        if (!is-new && kind.name == Teia.renamed-from) {
+                            root.menu-edge.name = Teia.renamed-to;
+                        }
+                        root.menu-edge-is-new = is-new;
+                        root.open(Open.patterns, x, y);
+                    }
+                }
+            }
+        }
+
+        if Teia.table && Teia.link-list != LinkList.nothing: OfferList {
+            width: root.width;
+            height: root.height;
+            field-x: table.list-x;
+            field-width: table.list-width;
+            field-top: table.list-top;
+        }
+
+        if root.menu == Open.patterns: Menu {
+            property <[{ pattern: Pattern, label: string }]> all: [
+                { pattern: Pattern.solid, label: "Solid" },
+                { pattern: Pattern.dashes, label: "Dashes" },
+                { pattern: Pattern.dash-dot, label: "Dash, dot" },
+                { pattern: Pattern.short-dashes, label: "Short dashes" },
+                { pattern: Pattern.long-dashes, label: "Long dashes" },
+                { pattern: Pattern.dense-dots, label: "Dense dots" },
+                { pattern: Pattern.dash-two-dots, label: "Dash, two dots" },
+                { pattern: Pattern.dots, label: "Dots" },
+            ];
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: self.all.length;
+            patterns: true;
+            label(index) => {
+                return self.all[index].label;
+            }
+            pattern(index) => {
+                return self.all[index].pattern;
+            }
+            icon(index) => {
+                return self.all[index].pattern == root.menu-edge.pattern ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let line = self.all[index].pattern;
+                root.close-menu();
+                if (!root.menu-edge-is-new) {
+                    Teia.restyle(root.menu-edge.name, line);
+                } else if (Teia.link-is-new && Teia.link-look.name == root.menu-edge.name) {
+                    Teia.choose-line(line);
+                }
             }
         }
 
@@ -302,6 +407,10 @@ export component AppWindow inherits Window {
             place-x: root.menu-x;
             place-y: root.menu-y;
             count: Teia.kinds.length;
+            patterns: true;
+            pattern(index) => {
+                return Teia.kinds[index].pattern;
+            }
             label(index) => {
                 return Teia.kinds[index].label;
             }

@@ -3,7 +3,7 @@
 
 use crate::text::end_of_line;
 use std::collections::BTreeMap;
-use teia_core::{Edit, Kind, NewNode, Node, Project};
+use teia_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 
 #[derive(Default)]
 pub struct Typing {
@@ -16,19 +16,48 @@ pub struct Typing {
 
 /// A name that's being edited.
 pub struct Naming {
-    pub node: String,
-    /// The key of the row it's edited in. Without one, that's in the bar.
-    pub row: Option<String>,
+    pub what: Named,
     pub text: String,
-    /// The title it replaces, as the user knows it.
+    /// The name it replaces, as the user knows it.
     pub was: String,
     /// The user has just made this node.
     pub new: bool,
+    /// They made it without any edge, so after Enter they go on to those.
+    pub alone: bool,
+    /// How they last tried to leave it.
+    pub left: Option<Leave>,
     pub problem: Option<NameProblem>,
 }
 
+/// What has the name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Named {
+    Node {
+        id: String,
+        /// The key of the tree row it's edited in. Without one, that's in the bar.
+        row: Option<String>,
+    },
+    /// A kind of edge, in the row of this one.
+    Kind(Link),
+}
+
+/// A name to save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewName {
+    Node(String),
+    Kind(KindName),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KindName {
+    /// The edge that the user renamed it at.
+    pub link: Link,
+    pub name: String,
+    pub left: Leave,
+}
+
 pub enum NameProblem {
-    /// Somebody else gave the node another name. Only Enter replaces that.
+    /// Somebody else gave it another name. Only Enter replaces that.
     Renamed,
     /// It can't be saved, for this reason.
     Unsaved(String),
@@ -84,11 +113,15 @@ impl DraftState {
 pub enum Save {
     Edit(Edit),
     /// The note with the ID in `lost` was deleted, so its text goes into a new one.
-    New { lost: String, note: NewNode },
+    New {
+        lost: String,
+        note: NewNode,
+    },
+    Kind(KindName),
 }
 
 /// How the user stops typing a name.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leave {
     Enter,
     Elsewhere,
@@ -133,13 +166,31 @@ impl Typing {
 
     /// Takes in how the project is now. Gives the title of a node that was deleted while its name was
     /// typed.
-    pub fn follow(&mut self, project: &Project) -> Option<String> {
+    pub fn follow(&mut self, before: &Project, project: &Project) -> Option<String> {
         for (id, draft) in &mut self.drafts {
             draft.rebase(project.get(id));
         }
         self.tidy();
-        let gone = self.naming.take_if(|name| project.get(&name.node).is_none());
+        if let Some(naming) = &mut self.naming {
+            naming.follow_kind(before, project);
+        }
+        let gone = self.naming.take_if(|name| match &name.what {
+            Named::Node { id, .. } => project.get(id).is_none(),
+            Named::Kind(_) => false,
+        });
         gone.map(|name| name.was)
+    }
+
+    /// The edge whose kind is being renamed.
+    pub fn named_kind(&self) -> Option<&Link> {
+        match &self.naming.as_ref()?.what {
+            Named::Kind(link) => Some(link),
+            Named::Node { .. } => None,
+        }
+    }
+
+    fn named_node(&self) -> Option<&str> {
+        self.naming.as_ref()?.node()
     }
 
     /// Forgets the texts that are saved, but not the open one while it has a note.
@@ -149,26 +200,39 @@ impl Typing {
             draft.is_unsaved() || Some(id) == open && !draft.state.is_homeless()
         });
         let drafts = &self.drafts;
-        self.editing.take_if(|open| !drafts.contains_key(&open.node));
+        self.editing
+            .take_if(|open| !drafts.contains_key(&open.node));
     }
 
     /// The name to save, if any. Otherwise the field closes, or stays with the reason.
-    pub fn finish_name(&mut self, project: &Project, leave: Leave) -> Option<String> {
+    pub fn finish_name(&mut self, project: &Project, leave: Leave) -> Option<NewName> {
         let naming = self.naming.as_mut()?;
-        let title = &project.get(&naming.node)?.title;
-        let name = naming.text.trim();
-        if name.is_empty() || name == naming.was || name == title {
+        naming.left = Some(leave);
+        let name = naming.text.trim().to_owned();
+        if name.is_empty() || name == naming.was {
+            self.naming = None;
+            return None;
+        }
+        let now = naming.name_now(project)?;
+        if name == now {
             self.naming = None;
             return None;
         }
         let sure = matches!(naming.problem, Some(NameProblem::Renamed)) && leave == Leave::Enter;
-        if *title != naming.was && !sure {
+        if now != naming.was && !sure {
             naming.problem = Some(NameProblem::Renamed);
             return None;
         }
-        naming.was = title.clone();
+        naming.was = now;
         naming.problem = None;
-        Some(name.into())
+        Some(match &naming.what {
+            Named::Node { .. } => NewName::Node(name),
+            Named::Kind(link) => NewName::Kind(KindName {
+                link: link.clone(),
+                name,
+                left: leave,
+            }),
+        })
     }
 
     /// Everything to save, with at most one edit for each node: after the first, a second one would be
@@ -185,8 +249,8 @@ impl Typing {
                 })
             })
             .collect();
-        let named = self.naming.as_ref().filter(|_| name.is_some());
-        let Some(node) = named.and_then(|naming| project.get(&naming.node)) else {
+        let named = self.named_node().filter(|_| name.is_some());
+        let Some(node) = named.and_then(|id| project.get(id)) else {
             return edits;
         };
         match edits.iter_mut().find(|edit| edit.node == node.id) {
@@ -202,19 +266,30 @@ impl Typing {
     /// The file has it now.
     pub fn saved(&mut self, edit: &Edit) {
         if edit.title.is_some() {
-            self.naming.take_if(|naming| naming.node == edit.node);
+            self.drop_name_of(&edit.node);
         }
         if let Some(draft) = self.drafts.get_mut(&edit.node) {
             draft.problem = None;
         }
     }
 
+    pub fn drop_name_of(&mut self, node: &str) {
+        self.naming.take_if(|naming| naming.node() == Some(node));
+    }
+
     pub fn not_saved(&mut self, save: &Save, problem: TextProblem) {
         let (node, name, text) = match save {
             Save::Edit(edit) => (&edit.node, edit.title.is_some(), edit.text.is_some()),
             Save::New { lost, .. } => (lost, false, true),
+            Save::Kind(_) => {
+                if let Some(naming) = &mut self.naming {
+                    naming.problem = Some(NameProblem::Unsaved(problem.reason));
+                }
+                return;
+            }
         };
-        if let Some(naming) = self.naming.as_mut().filter(|n| name && n.node == *node) {
+        let naming = self.naming.as_mut();
+        if let Some(naming) = naming.filter(|n| name && n.node() == Some(node)) {
             naming.problem = Some(NameProblem::Unsaved(problem.reason.clone()));
         }
         if let Some(draft) = self.drafts.get_mut(node).filter(|_| text) {
@@ -285,25 +360,70 @@ impl Typing {
 }
 
 impl Naming {
-    pub fn new(node: &Node, row: Option<String>, new: bool) -> Self {
+    pub fn node_at(node: &Node, row: Option<String>) -> Self {
+        let id = node.id.clone();
+        Self::new(Named::Node { id, row }, node.title.clone())
+    }
+
+    pub fn kind_at(link: Link) -> Self {
+        let name = label(&link.kind);
+        Self::new(Named::Kind(link), name)
+    }
+
+    fn new(what: Named, name: String) -> Self {
         Self {
-            node: node.id.clone(),
-            row,
-            text: node.title.clone(),
-            was: node.title.clone(),
-            new,
+            what,
+            text: name.clone(),
+            was: name,
+            new: false,
+            alone: false,
+            left: None,
             problem: None,
         }
     }
 
+    pub fn node(&self) -> Option<&str> {
+        match &self.what {
+            Named::Node { id, .. } => Some(id),
+            Named::Kind(_) => None,
+        }
+    }
+
+    /// What it's called in the files.
+    fn name_now(&self, project: &Project) -> Option<String> {
+        match &self.what {
+            Named::Node { id, .. } => Some(project.get(id)?.title.clone()),
+            Named::Kind(link) => Some(label(&link.kind)),
+        }
+    }
+
+    /// Somebody else can rename the kind too. A field that the user hasn't changed shows the new name.
+    fn follow_kind(&mut self, before: &Project, now: &Project) {
+        let Named::Kind(link) = &mut self.what else {
+            return;
+        };
+        let Some(name) = renamed(before, now, &link.kind) else {
+            return;
+        };
+        if self.text == self.was {
+            self.was = label(&name);
+            self.text = self.was.clone();
+        }
+        link.kind = name;
+    }
+
     fn problem(&self, project: &Project) -> Option<String> {
-        let was = &self.was;
-        Some(match self.problem.as_ref()? {
-            NameProblem::Renamed => {
-                let now = &project.get(&self.node)?.title;
+        let (what, was) = (&self.what, &self.was);
+        let now = self.name_now(project)?;
+        Some(match (self.problem.as_ref()?, what) {
+            (NameProblem::Renamed, Named::Node { .. }) => {
                 format!("\"{was}\" is now called \"{now}\". Press Enter to rename it anyway.")
             }
-            NameProblem::Unsaved(reason) => {
+            (NameProblem::Renamed, Named::Kind(_)) => format!(
+                "The kind \"{was}\" is now called \"{now}\". Press Enter to rename it anyway."
+            ),
+            (NameProblem::Unsaved(reason), Named::Kind(_)) => reason.clone(),
+            (NameProblem::Unsaved(reason), Named::Node { .. }) => {
                 format!("The new name of \"{was}\" isn't saved: {reason}")
             }
         })
@@ -407,10 +527,22 @@ mod tests {
         let theirs = note("A", "Theirs");
         let mine = note("A", "Mine");
         assert_eq!(rebased("Mine", Some(&renamed)), result("Mine", Fine, true));
-        assert_eq!(rebased("Old\n", Some(&renamed)), result("Old\n", Fine, false));
-        assert_eq!(rebased("Old\n", Some(&theirs)), result("Theirs", Fine, false));
-        assert_eq!(rebased("Mine", Some(&theirs)), result("Mine", Changed, true));
-        assert_eq!(rebased("Mine\n", Some(&mine)), result("Mine\n", Fine, false));
+        assert_eq!(
+            rebased("Old\n", Some(&renamed)),
+            result("Old\n", Fine, false)
+        );
+        assert_eq!(
+            rebased("Old\n", Some(&theirs)),
+            result("Theirs", Fine, false)
+        );
+        assert_eq!(
+            rebased("Mine", Some(&theirs)),
+            result("Mine", Changed, true)
+        );
+        assert_eq!(
+            rebased("Mine\n", Some(&mine)),
+            result("Mine\n", Fine, false)
+        );
         assert_eq!(rebased("Mine", None), result("Mine", Deleted, true));
     }
 

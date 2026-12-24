@@ -22,8 +22,12 @@ pub struct Project {
     pub nodes: Vec<Node>,
 }
 
-/// Files as they were read, by the ID of their node.
-pub type Texts = HashMap<String, String>;
+/// Files as they were read.
+pub struct Texts {
+    /// By the ID of their node.
+    pub nodes: HashMap<String, String>,
+    pub settings: Option<String>,
+}
 
 impl Project {
     pub fn load(folder: &Path) -> Result<Self> {
@@ -36,7 +40,7 @@ impl Project {
         Self::read_with_texts(folder).map(|(project, _)| project)
     }
 
-    /// Also gives the exact text of each node's file.
+    /// Also gives the exact text of each file.
     pub(crate) fn read_with_texts(folder: &Path) -> Result<(Self, Texts)> {
         let folder = folder
             .canonicalize()
@@ -49,9 +53,13 @@ impl Project {
             .map(|(node, text)| (node.id.clone(), text.clone()));
         let texts = texts.collect();
         let nodes = files.into_iter().map(|(node, _)| node).collect();
-        let (settings, settings_problem) = match Settings::load(&folder) {
-            Ok(settings) => (settings, None),
-            Err(error) => (Settings::default(), Some(format!("{error:#}"))),
+        let (settings, text, settings_problem) = match Settings::load(&folder) {
+            Ok((settings, text)) => (settings, text, None),
+            Err(error) => (Settings::default(), None, Some(format!("{error:#}"))),
+        };
+        let texts = Texts {
+            nodes: texts,
+            settings: text,
         };
         let project = Self {
             folder,

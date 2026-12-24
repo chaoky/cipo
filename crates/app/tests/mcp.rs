@@ -79,10 +79,13 @@ fn an_agent_can_look_around_and_leave_a_note() {
     assert_eq!(
         names,
         [
+            "add_edge",
             "create_node",
             "delete_node",
+            "edit_edge_kind",
             "edit_node",
             "read_node",
+            "remove_edge",
             "search_nodes",
             "undo"
         ]
@@ -112,7 +115,10 @@ fn an_agent_can_look_around_and_leave_a_note() {
     assert!(load().get("root").unwrap().edges.is_empty());
     let undone = call(7, "undo", json!({}));
     assert_ne!(undone["isError"], true, "{undone}");
-    assert_eq!(load().get("root").unwrap().edges, std::slice::from_ref(edge));
+    assert_eq!(
+        load().get("root").unwrap().edges,
+        std::slice::from_ref(edge)
+    );
     let log = std::fs::read_to_string(folder.path().join(".teia/.local/log.jsonl")).unwrap();
     let log: Vec<Value> = log
         .lines()

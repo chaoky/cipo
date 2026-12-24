@@ -11,7 +11,15 @@ component Row inherits Rectangle {
 
     height: 40px;
     border-radius: 8px;
-    background: root.item.selected ? Theme.pink : root.hovered ? Theme.hover : transparent;
+    background: root.item.selected ? Theme.pink : root.item.born ? Theme.ink-soft : root.hovered ? Theme.hover : transparent;
+
+    // Where a new edge leads.
+    if root.item.born: Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height;
+        background: Theme.yellow;
+    }
 
     press := Press {
         label: root.item.node.title;
@@ -63,17 +71,27 @@ component Row inherits Rectangle {
             fold := Press {
                 visible: root.item.inside > 0;
                 enabled: root.item.inside > 0;
-                label: (root.item.collapsed ? "Expand " : "Collapse ") + root.item.node.title;
-                more: root.item.inside + " inside";
+                label: (root.item.repeated ? "Go to what's inside " : root.item.collapsed ? "Expand " : "Collapse ") + root.item.node.title;
+                more: root.item.inside-tip;
                 border-radius: 8px;
                 got-keyboard => {
                     root.hold-keyboard();
                 }
                 clicked => {
-                    Teia.toggle(root.item.node.id);
+                    if (root.item.repeated) {
+                        Teia.go-to-main(root.item.node.id);
+                    } else {
+                        Teia.toggle(root.item.node.id);
+                    }
                 }
 
-                Icon {
+                if root.item.repeated: Text {
+                    text: "→";
+                    font-size: 15px;
+                    color: root.item.selected ? Theme.ink : Theme.resting;
+                }
+
+                if !root.item.repeated: Icon {
                     width: 11px;
                     height: 11px;
                     source: root.item.collapsed ? @image-url("icons/closed.svg") : @image-url("icons/open.svg");
@@ -229,7 +247,23 @@ export component Sidebar inherits Rectangle {
             }
         }
 
-        ScrollView {
+        scroll := ScrollView {
+            property <int> born: Teia.born-row;
+            changed born => {
+                self.show(self.born);
+            }
+            property <int> turn: Teia.shown-turn;
+            changed turn => {
+                self.show(Teia.shown-row);
+            }
+            function show(row: int) {
+                let top = row * 40px;
+                if (row >= 0 && top + self.content-y < 0) {
+                    self.content-y = -top;
+                } else if (row >= 0 && top + 40px + self.content-y > self.height) {
+                    self.content-y = self.height - top - 40px;
+                }
+            }
             horizontal-scrollbar-policy: always-off;
 
             VerticalLayout {

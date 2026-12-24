@@ -52,7 +52,7 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 14d. **The undo toast lies over Focus** for 8 seconds instead of shrinking the terminal, so it can cover part of a prompt.
 
 14e. **Ctrl+Z undoes whatever changed last**, even if Claude changed something just before you pressed it. Done: kept, as
-    `idea.md` defines it. The toast says what was undone.
+    `idea.md` defines it.
 
 ### Edges
 15. **A shortcut for the edges table?** `idea.md` has none. Done: Ctrl+Shift+E, so it can be reached from a terminal.
@@ -61,6 +61,11 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 18. **Can adding edges and changing kinds be undone?** `idea.md` lists only removing one. Done: yes, with Ctrl+Z.
 19. **Two kinds that differ only in capitals** (after a hand edit or merge)? Done: both are shown, and renaming one into
     the other is refused.
+
+19a. **A project with many cross-linked edges never finished opening**, because the tree listed every path to each node. Done:
+    what's inside a node is listed once, where the map has its card. Its other places show an arrow that leads there.
+    The cost: you can't unfold it under its second source.
+19b. **You're renaming a kind while Claude renames it too.** Done: teia asks before your name replaces Claude's, as for nodes.
 
 ### Sleep and resume
 20. **Write summaries still owed when teia opens?** `idea.md` says so. Done: yes, one at a time, once per opening. **This
@@ -107,6 +112,12 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 
 ## Slips
 
+- The check script I wrote ran the formatter on your own checkout, not the worktree: the `treefmt` in this shell always points
+  there. No contents changed (`git status` is clean), but 13 `.slint` files have new timestamps. It also means commits
+  `5b9a8dc` to `f10f2d0` weren't format checked. Fixed at the edges step: the script now names the worktree,
+  and the real `devenv test` passes.
+- The run stopped at your 5-hour usage limit, during the edges step, until 6:50.
+
 - The scout for steps 9 to 11 started a helper agent, which its instructions forbade. It stopped the helper and used nothing
   from it, but that may have used some of your Claude quota. It isn't in the paid prompt count above.
 
@@ -117,3 +128,4 @@ B. **A mistake in one node file still stops the window from opening.** Recommend
 - Dead keys and input methods haven't been tried with a real keyboard. Please type `ã`, `ç` and `é` in a note.
 - Deleting a node and undoing that in the instant its program starts may show "it was deleted" although it's back.
   Found by reading, not reproduced.
+- The `→` on a repeated tree row, and patterned lines on a real graphics card, haven't been looked at.

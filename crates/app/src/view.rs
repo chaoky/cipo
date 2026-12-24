@@ -1,18 +1,23 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
-    model::{Model, Notice},
+    model::{Model, Notice, RenamedKind},
     programs::Doing,
+    table::{self, Field, Pick},
     text,
-    typing::DraftState,
+    typing::{DraftState, Named},
     ui::{
-        self, Card, Conflict, EdgeKind, NodeAction, NodeInfo, Status, TextBlock, Toast, TreeRow,
+        self, Card, Conflict, EdgeKind, EdgeRow, MapLine, NodeAction, NodeInfo, Offer, Status,
+        TextBlock, Toast, TreeRow,
     },
 };
-use std::path::PathBuf;
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 use teia_core::{
-    Actor, Graph, Kind, Node, Undoable, Verb,
-    layout::{self, Lines, Row},
+    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Undoable, Verb, Way, label,
+    layout::{self, Row},
 };
 
 pub struct Shown {
@@ -39,14 +44,44 @@ pub struct Shown {
     pub selected: Option<NodeInfo>,
     /// What the menu of the selected node holds.
     pub actions: Vec<NodeAction>,
+    /// The edges of the selected node, if the user wants to see them.
+    pub table: Option<Table>,
+    pub renamed: Option<RenamedKind>,
     /// What's open at full size, if anything is.
     pub focus: Option<Focus>,
+}
+
+pub struct Table {
+    pub rows: Vec<EdgeRow>,
+    pub link: NewLink,
+}
+
+/// The row that adds an edge.
+pub struct NewLink {
+    pub out: bool,
+    pub kind: String,
+    pub node: String,
+    pub look: EdgeKind,
+    /// The kind has no edges yet, so its line can still be chosen.
+    pub is_new: bool,
+    pub list: Option<List>,
+}
+
+pub struct List {
+    pub field: Field,
+    pub offers: Vec<Offer>,
+    /// The place of the one that Enter picks.
+    pub marked: Option<usize>,
+    /// What to show when there are none.
+    pub nothing: String,
 }
 
 /// A name that's being edited.
 pub struct Name {
     /// The key of the row it's in, unless it's in the bar.
     pub row: Option<String>,
+    /// It's in the table of edges.
+    pub of_kind: bool,
     pub text: String,
     /// It isn't the node's title any more.
     pub touched: bool,
@@ -59,7 +94,8 @@ pub struct Map {
     pub width: f32,
     pub height: f32,
     pub cards: Vec<Card>,
-    pub lines: Lines,
+    /// The faint ones come first.
+    pub lines: Vec<MapLine>,
 }
 
 pub enum Focus {
@@ -87,21 +123,30 @@ pub fn view(model: &Model) -> Shown {
     let graph = model.graph();
     let unsaved = model.typing.problems(&model.project);
     let problems = model.problems.all(&unsaved);
+    let inside = Inside::new(model, &graph);
     let rows = layout::rows(&graph, &model.collapsed);
     let loose = layout::loose_rows(&graph);
+    let map = layout::map(&graph, &model.collapsed);
+    let kinds = kinds(model);
+    let followed = kinds
+        .iter()
+        .find(|kind| kind.name == model.followed)
+        .cloned();
     Shown {
-        kinds: kinds(model),
-        followed: edge_kind(&model.followed),
+        kinds,
+        followed: followed.unwrap_or_default(),
         naming: name(model, &rows, &loose),
         rows: rows
             .iter()
-            .map(|row| tree_row(model, &graph, row))
+            .map(|row| tree_row(model, &inside, &rows, row))
             .collect(),
         loose: loose
             .iter()
-            .map(|row| tree_row(model, &graph, row))
+            .map(|row| tree_row(model, &inside, &[], row))
             .collect(),
-        map: map(model, &graph),
+        table: table(model, &inside, &map),
+        renamed: model.renamed.clone(),
+        map: self::map(model, &inside, map),
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
@@ -109,8 +154,11 @@ pub fn view(model: &Model) -> Shown {
         problems: problems.join("\n\n"),
         conflict: conflict(model),
         toast: model.notice.as_ref().map(|notice| toast(model, notice)),
-        selected: model.selected().map(|node| info(model, &graph, node)),
-        actions: model.selected().map(|node| actions(model, node)).unwrap_or_default(),
+        selected: model.selected().map(|node| info(model, &inside, node)),
+        actions: model
+            .selected()
+            .map(|node| actions(model, node))
+            .unwrap_or_default(),
         focus: editor(model).or_else(|| {
             let node = model.selected().filter(|_| model.focus);
             node.map(|node| focus(model, node))
@@ -121,8 +169,13 @@ pub fn view(model: &Model) -> Shown {
 fn name(model: &Model, rows: &[Row], loose: &[Row]) -> Option<Name> {
     let naming = model.typing.naming.as_ref()?;
     let is_shown = |key: &&String| rows.iter().chain(loose).any(|row| row.key == **key);
+    let (row, of_kind) = match &naming.what {
+        Named::Node { row, .. } => (row.as_ref().filter(is_shown).cloned(), false),
+        Named::Kind(link) => (Some(table::key_of(link)), true),
+    };
     Some(Name {
-        row: naming.row.as_ref().filter(is_shown).cloned(),
+        row,
+        of_kind,
         text: naming.text.clone(),
         touched: naming.text != naming.was,
         stuck: naming.problem.is_some(),
@@ -153,28 +206,46 @@ fn toast(model: &Model, notice: &Notice) -> Toast {
             text: what_happened(model, change).into(),
             can_undo: true,
         },
-        Notice::BroughtBack(title) => Toast {
+        Notice::Undone(change) => Toast {
             node: "".into(),
-            text: format!("Brought back \"{title}\"").into(),
+            text: what_was_undone(change).into(),
             can_undo: false,
         },
     }
 }
 
 fn what_happened(model: &Model, change: &Undoable) -> String {
-    let done = match change.did {
-        Verb::Create => "created",
-        Verb::Edit => "changed",
-        Verb::Delete => "deleted",
-        Verb::Undo => "brought back",
+    let title = &change.title;
+    let what = match (&change.detail, change.did) {
+        (Some(Detail::NewNote { title }), _) => format!("created \"{title}\""),
+        (Some(Detail::Renamed { from, to }), _) => {
+            format!("renamed \"{}\" to \"{}\"", label(from), label(to))
+        }
+        (_, Verb::Create) => format!("created \"{title}\""),
+        (_, Verb::Edit | Verb::EditKind) => format!("changed \"{title}\""),
+        (_, Verb::Delete) => format!("deleted \"{title}\""),
+        (_, Verb::AddEdge) => "added an edge".into(),
+        (_, Verb::RemoveEdge) if change.by == Actor::User => "removed edge".into(),
+        (_, Verb::RemoveEdge) => "removed an edge".into(),
+        (_, Verb::Undo) => format!("brought back \"{title}\""),
     };
-    let what = format!("{done} \"{}\"", change.title);
     match &change.by {
-        Actor::User => capitalized(&what),
+        Actor::User => label(&what),
         Actor::Agent(id) => match model.project.get(id) {
             Some(agent) => format!("\"{}\" {what}", agent.title),
             None => format!("An agent {what}"),
         },
+    }
+}
+
+fn what_was_undone(change: &Undoable) -> String {
+    match (&change.detail, change.did) {
+        (Some(Detail::NewNote { title }), _) => format!("Took back \"{title}\""),
+        (Some(Detail::Renamed { from, .. }), _) => format!("The name is \"{}\" again", label(from)),
+        (_, Verb::AddEdge) => "Took back the new edge".into(),
+        (_, Verb::RemoveEdge) => "Brought back the edge".into(),
+        (_, Verb::EditKind) => format!("\"{}\" has its old line again", change.title),
+        _ => format!("Brought back \"{}\"", change.title),
     }
 }
 
@@ -184,7 +255,7 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
     let named = actions.filter_map(|action| {
         let (verb, label) = match action.verb {
             Verb::Delete => (ui::Verb::Delete, "Delete"),
-            Verb::Create | Verb::Edit | Verb::Undo => return None,
+            _ => return None,
         };
         let refused = action.refused.map(|refusal| refusal.to_string());
         Some(NodeAction {
@@ -215,59 +286,316 @@ fn summary(problems: &[&str]) -> String {
     }
 }
 
-/// The followed kind is there too when its last edge is gone.
 fn kinds(model: &Model) -> Vec<EdgeKind> {
-    let used = model.project.edge_kinds();
-    let gone = Some(&model.followed[..]).filter(|kind| !used.contains(kind));
-    used.iter().copied().chain(gone).map(edge_kind).collect()
+    let kinds = model.kinds();
+    let looks = model.project.looks(kinds.iter().copied());
+    kinds
+        .iter()
+        .map(|kind| edge_kind(kind, looks.of(kind)))
+        .collect()
 }
 
-fn edge_kind(name: &str) -> EdgeKind {
+fn edge_kind(name: &str, look: Look) -> EdgeKind {
     EdgeKind {
         name: name.into(),
-        label: capitalized(name).into(),
+        label: label(name).into(),
+        pattern: pattern(look.line),
+        hue: hue(look.color),
     }
 }
 
-fn capitalized(text: &str) -> String {
-    let mut rest = text.chars();
-    let first = rest.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(rest.clone()).collect()
+fn pattern(pattern: Pattern) -> ui::Pattern {
+    match pattern {
+        Pattern::Solid => ui::Pattern::Solid,
+        Pattern::Dashes => ui::Pattern::Dashes,
+        Pattern::DashDot => ui::Pattern::DashDot,
+        Pattern::ShortDashes => ui::Pattern::ShortDashes,
+        Pattern::LongDashes => ui::Pattern::LongDashes,
+        Pattern::DenseDots => ui::Pattern::DenseDots,
+        Pattern::DashTwoDots => ui::Pattern::DashTwoDots,
+        Pattern::Dots => ui::Pattern::Dots,
+    }
 }
 
-fn tree_row(model: &Model, graph: &Graph, row: &Row) -> TreeRow {
+fn hue(hue: Hue) -> ui::Hue {
+    match hue {
+        Hue::Rose => ui::Hue::Rose,
+        Hue::Lavender => ui::Hue::Lavender,
+        Hue::Orange => ui::Hue::Orange,
+        Hue::Green => ui::Hue::Green,
+        Hue::Yellow => ui::Hue::Yellow,
+        Hue::Pink => ui::Hue::Pink,
+        Hue::Blue => ui::Hue::Blue,
+    }
+}
+
+fn table(model: &Model, inside: &Inside, map: &layout::Map) -> Option<Table> {
+    let node = model.selected().filter(|_| model.table.open)?;
+    let looks = model.project.looks([]);
+    let rows = table::rows(model);
+    let rows = rows.iter().filter_map(|link| {
+        let kind = edge_kind(&link.kind, looks.of(&link.kind));
+        edge_row(model, inside, map, node, link, kind)
+    });
+    Some(Table {
+        rows: rows.collect(),
+        link: new_link(model),
+    })
+}
+
+fn edge_row(
+    model: &Model,
+    inside: &Inside,
+    map: &layout::Map,
+    node: &Node,
+    link: &Link,
+    kind: EdgeKind,
+) -> Option<EdgeRow> {
+    let (from, to) = (model.project.get(&link.from)?, model.project.get(&link.to)?);
+    let out = from.id == node.id;
+    // A card that a collapsed node hides has no line.
+    let line = layout::line_of(&model.project, &model.followed, map, link, &node.id);
+    let line = line.unwrap_or_default();
+    Some(EdgeRow {
+        key: table::key_of(link).into(),
+        out,
+        tip: format!("{} → {}", from.title, to.title).into(),
+        other: info(model, inside, if out { to } else { from }),
+        line: line.lines.into(),
+        arrows: line.arrows.into(),
+        kind,
+    })
+}
+
+fn new_link(model: &Model) -> NewLink {
+    let link = &model.table.link;
+    let (is_new, look) = table::look(model);
+    let kind = link.picked.as_deref().unwrap_or(&link.kind);
+    NewLink {
+        out: link.way == Way::Out,
+        kind: link.kind.clone(),
+        node: link.node.clone(),
+        look: edge_kind(kind, look),
+        // Text that was only typed can still become any kind.
+        is_new: is_new && link.picked.is_some(),
+        list: link.list.as_ref().map(|list| {
+            let picks = table::picks(model);
+            List {
+                field: list.field,
+                offers: offers(model, &picks),
+                marked: picks
+                    .iter()
+                    .position(|pick| Some(pick) == list.marked.as_ref()),
+                nothing: table::nothing(model),
+            }
+        }),
+    }
+}
+
+fn offers(model: &Model, picks: &[Pick]) -> Vec<Offer> {
+    let looks = model.project.looks(model.kinds());
+    let titles = Titles::new(model);
+    let offer = |pick: &Pick| {
+        let offer = Offer {
+            key: pick.key().into(),
+            ..Default::default()
+        };
+        match pick {
+            Pick::Kind(name) => Offer {
+                label: label(name).into(),
+                look: edge_kind(name, looks.of(name)),
+                has_look: true,
+                ..offer
+            },
+            Pick::Node(id) => {
+                let node = model.project.get(id);
+                Offer {
+                    label: node
+                        .map(|node| node.title.as_str().into())
+                        .unwrap_or_default(),
+                    more: node
+                        .map(|node| titles.more(model, node).into())
+                        .unwrap_or_default(),
+                    node: node.map(|node| kind(node.kind)).unwrap_or_default(),
+                    has_node: true,
+                    ..offer
+                }
+            }
+            Pick::NewKind(name) => Offer {
+                label: format!("Create \"{}\"", label(name)).into(),
+                ..offer
+            },
+            Pick::NewNote(title) => Offer {
+                label: format!("Create note \"{title}\"").into(),
+                ..offer
+            },
+        }
+    };
+    picks.iter().map(offer).collect()
+}
+
+/// How many nodes have each title, in any case.
+struct Titles(HashMap<String, usize>);
+
+impl Titles {
+    fn new(model: &Model) -> Self {
+        let nodes = model.project.nodes.iter();
+        let counts = nodes.fold(HashMap::new(), |mut counts, node| {
+            *counts.entry(node.title.to_lowercase()).or_default() += 1;
+            counts
+        });
+        Self(counts)
+    }
+
+    /// What tells a node from others with its title: what it's in, its ID, or both.
+    fn more(&self, model: &Model, node: &Node) -> String {
+        if self
+            .0
+            .get(&node.title.to_lowercase())
+            .is_none_or(|count| *count < 2)
+        {
+            return String::new();
+        }
+        let id = &node.id;
+        let Some(source) = source(model, node) else {
+            return id.clone();
+        };
+        let mut others = model.project.nodes.iter().filter(|other| other.id != *id);
+        let is_same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        let looks_same = |other: &Node| {
+            is_same(&other.title, &node.title)
+                && self::source(model, other).is_some_and(|other| is_same(other, source))
+        };
+        if others.any(looks_same) {
+            format!("{source}, {id}")
+        } else {
+            source.into()
+        }
+    }
+}
+
+/// The title of the first node that this one is in.
+fn source<'a>(model: &'a Model, node: &'a Node) -> Option<&'a str> {
+    let mut sources = model.project.incoming(&node.id);
+    let (source, _) = sources.find(|(_, edge)| edge.kind == model.followed)?;
+    Some(&source.title)
+}
+
+/// What each node leads to, at any distance.
+struct Inside<'a>(HashMap<&'a str, HashSet<&'a str>>);
+
+impl<'a> Inside<'a> {
+    fn new(model: &'a Model, graph: &Graph<'a>) -> Self {
+        let nodes = model.project.nodes.iter();
+        Self(
+            nodes
+                .map(|node| (&node.id[..], graph.inside(node)))
+                .collect(),
+        )
+    }
+
+    fn of(&self, node: &Node) -> impl Iterator<Item = &'a str> {
+        self.0.get(&node.id[..]).into_iter().flatten().copied()
+    }
+}
+
+fn tree_row(model: &Model, inside: &Inside, rows: &[Row], row: &Row) -> TreeRow {
+    let count = inside.of(row.node).count();
+    let node = info(model, inside, row.node);
+    let node = if row.repeated {
+        // What's hidden inside it is counted at its main place.
+        NodeInfo {
+            attention: own_attention(model, row.node).into(),
+            ..node
+        }
+    } else {
+        node
+    };
     TreeRow {
         key: row.key.as_str().into(),
-        node: info(model, graph, row.node),
+        node,
         depth: row.depth as i32,
-        inside: graph.inside(row.node).len() as i32,
+        inside: count as i32,
+        inside_tip: if row.repeated {
+            format!(
+                "{count} inside, shown {}",
+                main_place(model, rows, row.node)
+            )
+            .into()
+        } else {
+            format!("{count} inside").into()
+        },
+        repeated: row.repeated,
         collapsed: model.collapsed.contains(&row.node.id),
         selected: model.is_selected(row.node),
+        born: model
+            .born
+            .as_ref()
+            .is_some_and(|born| is_row_of(born, &row.key)),
     }
 }
 
-fn map(model: &Model, graph: &Graph) -> Map {
-    let map = layout::map(graph, &model.collapsed);
+fn main_place(model: &Model, rows: &[Row], node: &Node) -> String {
+    let mut rows = rows.iter();
+    let main = rows.find(|row| row.node.id == node.id && !row.repeated);
+    let above = main.and_then(|main| model.project.get(main.key.rsplit('/').nth(1)?));
+    match above {
+        Some(above) => format!("under \"{}\"", above.title),
+        None => "at the top level".into(),
+    }
+}
+
+/// Whether a row is where this edge leads.
+fn is_row_of(link: &Link, key: &str) -> bool {
+    let mut way = key.rsplit('/');
+    way.next() == Some(&link.to) && way.next() == Some(&link.from)
+}
+
+fn lines(model: &Model, map: &layout::Map) -> Vec<MapLine> {
+    let looks = model.project.looks(model.kinds());
     let selected = model.selected.as_deref();
+    let lines = layout::lines(
+        &model.project,
+        &model.followed,
+        map,
+        &model.collapsed,
+        selected,
+    );
+    let line = |line: layout::Line| {
+        let look = looks.of(&line.kind);
+        MapLine {
+            kind: line.kind.into(),
+            pattern: pattern(look.line),
+            hue: hue(look.color),
+            strong: line.strong,
+            length: line.paths.length,
+            line: line.paths.lines.into(),
+            arrows: line.paths.arrows.into(),
+        }
+    };
+    lines.into_iter().map(line).collect()
+}
+
+fn map(model: &Model, inside: &Inside, map: layout::Map) -> Map {
     Map {
         width: map.width,
         height: map.height,
-        lines: layout::lines(graph, &map, &model.collapsed, selected),
+        lines: lines(model, &map),
         cards: map
             .cards
             .iter()
-            .filter_map(|place| Some(card(model, graph, model.project.get(&place.id)?, place)))
+            .filter_map(|place| Some(card(model, inside, model.project.get(&place.id)?, place)))
             .collect(),
     }
 }
 
-fn card(model: &Model, graph: &Graph, node: &Node, place: &layout::Card) -> Card {
+fn card(model: &Model, inside: &Inside, node: &Node, place: &layout::Card) -> Card {
     Card {
-        node: info(model, graph, node),
+        node: info(model, inside, node),
         x: place.x,
         y: place.y,
         leftward: place.leftward,
-        inside: graph.inside(node).len() as i32,
+        inside: inside.of(node).count() as i32,
         collapsed: model.collapsed.contains(&node.id),
         selected: model.is_selected(node),
     }
@@ -297,7 +625,7 @@ fn ended(model: &Model, node: &Node) -> bool {
     seen.is_some_and(|seen| seen.doing == Doing::Ended)
 }
 
-fn info(model: &Model, graph: &Graph, node: &Node) -> NodeInfo {
+fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
     let doing = model.doing(node);
     NodeInfo {
         id: node.id.as_str().into(),
@@ -305,7 +633,7 @@ fn info(model: &Model, graph: &Graph, node: &Node) -> NodeInfo {
         title: node.title.as_str().into(),
         status: status(node.kind, doing),
         tip: tip(node, doing).into(),
-        attention: attention(model, graph, node).into(),
+        attention: attention(model, inside, node).into(),
     }
 }
 
@@ -353,11 +681,19 @@ fn tip(node: &Node, doing: Option<&Doing>) -> String {
         .join("\n")
 }
 
+fn own_attention(model: &Model, node: &Node) -> &'static str {
+    if model.needs_you(node) {
+        "Needs you"
+    } else {
+        ""
+    }
+}
+
 /// Hidden nodes are counted on the one that hides them.
-fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
+fn attention(model: &Model, inside: &Inside, node: &Node) -> String {
     let hidden = if model.collapsed.contains(&node.id) {
-        let inside = graph.inside(node).into_iter();
         inside
+            .of(node)
             .filter_map(|id| model.project.get(id))
             .filter(|n| model.needs_you(n))
             .count()
@@ -365,8 +701,7 @@ fn attention(model: &Model, graph: &Graph, node: &Node) -> String {
         0
     };
     match hidden {
-        0 if model.needs_you(node) => "Needs you".into(),
-        0 => String::new(),
+        0 => own_attention(model, node).into(),
         1 => "1 needs you".into(),
         n => format!("{n} need you"),
     }
@@ -383,11 +718,46 @@ mod tests {
             update,
         },
     };
-    use teia_core::{Local, Running};
+    use teia_core::{Edge, Local, Running};
 
     fn row<'a>(shown: &'a Shown, id: &str) -> &'a NodeInfo {
         let row = shown.rows.iter().find(|row| row.node.id == id);
         &row.unwrap().node
+    }
+
+    #[test]
+    fn nodes_with_one_title_are_told_apart() {
+        let mut model = sample();
+        let mail = model.project.get("mail").unwrap().clone();
+        let source = source(&model, &mail).unwrap().to_owned();
+        model.project.nodes.push(Node {
+            id: "mail2".into(),
+            title: mail.title.to_uppercase(),
+            edges: vec![],
+            ..mail
+        });
+        let titles = |model: &Model| {
+            let titles = Titles::new(model);
+            ["mail", "mail2", "sale"].map(|id| titles.more(model, model.project.get(id).unwrap()))
+        };
+        assert_eq!(
+            titles(&model),
+            [source.clone(), "mail2".into(), String::new()]
+        );
+
+        // Once they're in the same node, that's not enough.
+        let mut nodes = model.project.nodes.iter_mut();
+        let above = nodes.find(|node| {
+            node.edges
+                .iter()
+                .any(|edge| edge.to == "mail" && edge.kind == model.followed)
+        });
+        above.unwrap().edges.push(Edge {
+            to: "mail2".into(),
+            kind: model.followed.clone(),
+        });
+        let both = ["mail", "mail2"].map(|id| format!("{source}, {id}"));
+        assert_eq!(titles(&model)[..2], both);
     }
 
     #[test]
@@ -508,6 +878,7 @@ mod tests {
                 did: Verb::Delete,
                 node: "mail".into(),
                 title: "Email receipts".into(),
+                detail: None,
             }));
             let toast = view(&model).toast.unwrap();
             assert_eq!((&toast.text[..], toast.can_undo), (text, true));
@@ -531,10 +902,13 @@ mod tests {
         update(&mut model, Message::Select("mail".into()));
         assert!(view(&model).focus.is_none());
         update(&mut model, Message::Open("mail".into()));
-        assert!(matches!(view(&model).focus, Some(Focus::Text {
+        assert!(matches!(
+            view(&model).focus,
+            Some(Focus::Text {
                 editable: false,
                 ..
-            })));
+            })
+        ));
         ask(&mut model, &["mail"]);
         assert!(matches!(
             view(&model).focus,

@@ -2,26 +2,33 @@
 //! Claude or the UI.
 
 mod command;
+mod comments;
+mod edges;
 mod entry;
 mod files;
 mod graph;
 mod header;
+mod kinds;
 pub mod layout;
 mod local;
 mod log;
 mod node;
+mod offers;
 mod project;
+mod sections;
 mod settings;
 pub mod store;
 mod undo;
 
 pub use command::{
-    Action, Actor, Command, Edit, Effect, NewNode, Now, Program, Programs, Refusal, Source, Verb,
-    available,
+    Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
+    Programs, Refusal, Source, Verb, Way, available,
 };
 pub use graph::{Collapsed, Graph, Tree};
+pub use kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
 pub use local::{Local, Running, Terminal, write_local};
 pub use node::{Edge, Kind, Node, Version, plain};
+pub use offers::offers;
 pub use project::{DEFAULT_EDGE, Project};
 pub use settings::Settings;
 pub use store::{Done, Loaded};

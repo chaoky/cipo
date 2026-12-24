@@ -10,6 +10,7 @@ mod config;
 mod model;
 mod programs;
 mod source;
+mod table;
 mod terminal;
 mod text;
 mod typing;
@@ -26,6 +27,7 @@ use teia_core::Project;
 pub use app::App;
 pub use config::Config;
 pub use programs::{ask_program, check_message, close_terminal, follow_session, start_agent};
+pub use table::TableMessage;
 pub use teia_ui as ui;
 pub use update::{Failed, Message, Place};
 

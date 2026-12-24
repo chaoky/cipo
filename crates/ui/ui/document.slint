@@ -236,7 +236,7 @@ component Editor inherits ScrollView {
 
     function place-cursor() {
         input.set-selection-offsets(Teia.caret, Teia.caret);
-        if (!Teia.name-comes-first()) {
+        if (!Teia.other-comes-first()) {
             Teia.keyboard = Keyboard.content;
             input.focus();
         }

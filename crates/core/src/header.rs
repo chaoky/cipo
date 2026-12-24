@@ -1,9 +1,12 @@
 //! Changes a node's header without rewriting it, because it's the user's file too: their comments, the
 //! order of the fields and the spacing stay.
 
-use crate::{Edge, Node};
+use crate::{
+    Edge, Node,
+    comments::{give_to_next, split_off_loose},
+};
 use anyhow::Result;
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 /// Only the fields that differ are touched.
 pub fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String> {
@@ -38,6 +41,66 @@ fn set(fields: &mut DocumentMut, name: &str, mut value: Value) {
     }
 }
 
+/// Where an edge was before, if it was there: the same one, or one that only got another kind.
+fn old_place(edge: &Edge, at: usize, before: &[Edge], after: &[Edge]) -> Option<usize> {
+    let mut both = before.iter().zip(after);
+    let only_kinds = before.len() == after.len() && both.all(|(old, new)| old.to == new.to);
+    if only_kinds {
+        return Some(at);
+    }
+    before.iter().position(|old| old == edge)
+}
+
+/// Makes a part of the file say this edge. What it says already stays as it's written.
+fn say(part: &mut dyn TableLike, edge: &Edge) {
+    for (name, text) in [("to", &edge.to), ("kind", &edge.kind)] {
+        match part.get_mut(name).and_then(Item::as_value_mut) {
+            Some(old) if old.as_str() == Some(text) => {}
+            Some(old) => {
+                let mut new = Value::from(text.as_str());
+                *new.decor_mut() = old.decor().clone();
+                *old = new;
+            }
+            None => drop(part.insert(name, Value::from(text.as_str()).into())),
+        }
+    }
+}
+
+/// For edges that are written as `[[edges]]`.
+fn set_tables(fields: &mut DocumentMut, before: &[Edge], after: &[Edge]) {
+    let Some(Item::ArrayOfTables(old)) = fields.remove("edges") else {
+        return;
+    };
+    let old: Vec<_> = old.iter().cloned().collect();
+    let places = after.iter().enumerate();
+    let places = places.map(|(at, edge)| old_place(edge, at, before, after));
+    let places: Vec<_> = places.collect();
+    let tables = after.iter().zip(&places).map(|(edge, place)| {
+        let known = place.and_then(|place| old.get(place).cloned());
+        let mut table = known.unwrap_or_else(|| {
+            let mut table = Table::new();
+            table.decor_mut().set_prefix("\n");
+            table
+        });
+        say(&mut table, edge);
+        // They're in the order of the list, not where they were.
+        table.set_position(None);
+        table
+    });
+    let tables: ArrayOfTables = tables.collect();
+    if !tables.is_empty() {
+        fields.insert("edges", Item::ArrayOfTables(tables));
+    }
+    let gone = old
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !places.contains(&Some(*at)));
+    let loose: String = gone
+        .map(|(_, table)| split_off_loose(table.decor()).0)
+        .collect();
+    give_to_next(fields, None, &loose);
+}
+
 /// An edge in the file, with the comments that belong to it.
 #[derive(Clone)]
 struct Line {
@@ -58,15 +121,22 @@ struct Lines {
 }
 
 fn set_edges(fields: &mut DocumentMut, before: &[Edge], after: &[Edge]) {
+    if fields.get("edges").is_some_and(Item::is_array_of_tables) {
+        return set_tables(fields, before, after);
+    }
     let old = fields.get("edges").and_then(Item::as_array);
     let old = old.map(lines).unwrap_or_default();
-    let line = |edge| {
-        let known = before.iter().position(|old| old == edge);
+    let line = |(at, edge)| {
+        let known = old_place(edge, at, before, after);
         let known = known.and_then(|at| old.edges.get(at).cloned());
-        known.unwrap_or_else(|| new_line(edge))
+        let mut line = known.unwrap_or_else(|| new_line(edge));
+        if let Some(part) = line.edge.as_inline_table_mut() {
+            say(part, edge);
+        }
+        line
     };
     let edges = array(Lines {
-        edges: after.iter().map(line).collect(),
+        edges: after.iter().enumerate().map(line).collect(),
         ..old
     });
     match fields.get_mut("edges") {
@@ -212,7 +282,11 @@ edges = [ # by importance
             node.dir = Some("shop".into());
         });
         assert!(text.contains("version = 2\ndir = \"shop\"\n"), "{text}");
-        assert!(!after("kind = \"note\"\ntitle = \"A\"\ndir = \"x\"", |n| n.dir = None).contains("dir"));
+        assert!(
+            !after("kind = \"note\"\ntitle = \"A\"\ndir = \"x\"", |n| n.dir =
+                None)
+            .contains("dir")
+        );
         assert_eq!(node(HEADER).kind, Kind::Note);
     }
 
@@ -245,7 +319,10 @@ edges = [ # by importance
             });
             text.strip_prefix(start).unwrap().to_owned()
         };
-        assert_eq!(add("edges = []"), "edges = [\n  { to = \"c\", kind = \"needs\" },\n]\n");
+        assert_eq!(
+            add("edges = []"),
+            "edges = [\n  { to = \"c\", kind = \"needs\" },\n]\n"
+        );
         assert_eq!(
             add("edges = [ # none yet\n]"),
             "edges = [ # none yet\n  { to = \"c\", kind = \"needs\" },\n]\n"
@@ -261,5 +338,68 @@ edges = [ # by importance
         );
         let none = after(&format!("{start}{two}"), |node| node.edges.clear());
         assert_eq!(none, format!("{start}edges = [\n  # more to come\n]\n"));
+    }
+
+    const TABLES: &str = r#"kind = "note"
+title = "A" # mine
+
+# What it needs
+
+# the first
+[[edges]] # one
+to = "a" # beside a
+kind = "x"
+
+# the second
+[[edges]]
+kind = "x"
+to = "b" # beside b
+# The end"#;
+
+    #[test]
+    fn edges_that_are_tables_keep_their_comments() {
+        assert_eq!(after(TABLES, |_| {}), format!("{TABLES}\n"));
+        let added = after(TABLES, |node| node.edges.extend(edges("c x")));
+        let expected = TABLES.replace(
+            "# The end",
+            "\n[[edges]]\nto = \"c\"\nkind = \"x\"\n# The end\n",
+        );
+        assert_eq!(added, expected);
+
+        let without_a = after(TABLES, |node| drop(node.edges.remove(0)));
+        assert!(!without_a.contains("beside a") && !without_a.contains("the first"));
+        for kept in [
+            "# mine",
+            "# What it needs",
+            "# the second\n[[edges]]",
+            "# beside b",
+            "# The end",
+        ] {
+            assert!(without_a.contains(kept), "{kept}: {without_a}");
+        }
+        let turned = after(TABLES, |node| node.edges.reverse());
+        assert!(
+            turned.find("beside b") < turned.find("# the first\n[[edges]] # one"),
+            "{turned}"
+        );
+        let none = after(TABLES, |node| node.edges.clear());
+        assert!(
+            none.contains("# What it needs") && none.contains("# The end"),
+            "{none}"
+        );
+    }
+
+    #[test]
+    fn another_kind_changes_nothing_else_about_an_edge() {
+        let rename = |header: &str, from: &str, to: &str| {
+            let text = after(header, |node| {
+                let edges = node.edges.iter_mut().filter(|edge| edge.kind == from);
+                edges.for_each(|edge| edge.kind = to.into());
+            });
+            let (from, to) = (format!("\"{from}\""), format!("\"{to}\""));
+            assert_eq!(text, format!("{}\n", header.replace(&from, &to)));
+        };
+        rename(HEADER, "needs", "waits for");
+        rename(TABLES, "x", "waits for");
     }
 }

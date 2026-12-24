@@ -1,7 +1,7 @@
 //! Taking back the latest change. It's a change of its own, made in the same way as every other.
 
 use crate::{
-    Actor, Node, Project, Refusal, Verb,
+    Actor, Detail, Node, Project, Refusal, Verb,
     entry::{Entry, FileChange, Place, State},
     log,
 };
@@ -15,9 +15,10 @@ pub struct Undoable {
     pub at: u64,
     pub by: Actor,
     pub did: Verb,
-    /// The node it was about, and its title then.
+    /// The node it was about, and its title then. For a kind of edge, only its label.
     pub node: String,
     pub title: String,
+    pub detail: Option<Detail>,
 }
 
 impl Undoable {
@@ -28,6 +29,7 @@ impl Undoable {
             did: entry.did,
             node: entry.node.clone(),
             title: entry.title.clone(),
+            detail: entry.detail.clone(),
         })
     }
 }
@@ -51,11 +53,11 @@ fn latest(folder: &Path) -> Option<Entry> {
     serde_json::from_str(&log::last(folder).ok()??).ok()
 }
 
-/// The node with a file that isn't as the change left it.
-pub fn moved(folder: &Path, entry: &Entry) -> Result<Option<String>> {
-    for file in nodes(entry) {
+/// A file that isn't as the change left it.
+pub fn moved(folder: &Path, entry: &Entry) -> Result<Option<Place>> {
+    for file in kept(entry) {
         if file.state(folder)? != State::After {
-            return Ok(Some(file.path.id().into()));
+            return Ok(Some(file.path.clone()));
         }
     }
     Ok(None)
@@ -71,13 +73,19 @@ pub fn reversed(folder: &Path, entry: &Entry) -> Result<Vec<FileChange>> {
         }),
         // Whatever is in the trash by now, the node is no longer deleted.
         Place::Trash(id) => FileChange::to(folder, Place::Trash(id.clone()), file.before.clone()),
+        Place::Settings => Ok(FileChange {
+            path: Place::Settings,
+            before: file.after.clone(),
+            after: file.before.clone(),
+        }),
     });
     files.collect()
 }
 
-fn nodes(entry: &Entry) -> impl Iterator<Item = &FileChange> {
+/// The trash is nobody's.
+fn kept(entry: &Entry) -> impl Iterator<Item = &FileChange> {
     let files = entry.files.iter();
-    files.filter(|file| matches!(file.path, Place::Node(_)))
+    files.filter(|file| !matches!(file.path, Place::Trash(_)))
 }
 
 /// The old text. Its version goes up all the same, because taking back is a change too.
@@ -96,7 +104,7 @@ fn with_higher_version(id: &str, file: &FileChange) -> Result<Option<String>> {
 pub fn leads_nowhere(project: &Project, files: &[FileChange]) -> Result<Option<Refusal>> {
     let texts = files.iter().filter_map(|file| match &file.path {
         Place::Node(id) => Some((id, file.after.as_ref()?)),
-        Place::Trash(_) => None,
+        Place::Trash(_) | Place::Settings => None,
     });
     let nodes = texts.map(|(id, text)| Node::parse(id, text));
     let nodes = nodes.collect::<Result<Vec<_>>>()?;
