@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Status, Teia, TreeRow } from "types.slint";
+import { Status, Cipo, TreeRow } from "types.slint";
 import { Icon, KindIcon, Press } from "parts.slint";
 
 component Row inherits Rectangle {
@@ -19,9 +19,9 @@ component Row inherits Rectangle {
         ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
         clicked => {
             if (root.item.selected) {
-                Teia.open(root.item.node.id);
+                Cipo.open(root.item.node.id);
             } else {
-                Teia.select(root.item.node.id);
+                Cipo.select(root.item.node.id);
             }
         }
     }
@@ -41,7 +41,7 @@ component Row inherits Rectangle {
                 more: root.item.inside + " inside";
                 border-radius: 8px;
                 clicked => {
-                    Teia.toggle(root.item.node.id);
+                    Cipo.toggle(root.item.node.id);
                 }
 
                 Icon {
@@ -56,7 +56,7 @@ component Row inherits Rectangle {
         KindIcon {
             kind: root.item.node.kind;
             width: 18px;
-            color: root.item.selected ? Theme.ink : Teia.status-color(root.item.node.status, root.item.node.kind);
+            color: root.item.selected ? Theme.ink : Cipo.status-color(root.item.node.status, root.item.node.kind);
         }
 
         Rectangle {
@@ -125,7 +125,7 @@ export component Sidebar inherits Rectangle {
 
         kind := Press {
             height: 40px;
-            label: "Edges: " + Teia.followed.label;
+            label: "Edges: " + Cipo.followed.label;
             more: "The kind that the tree and the map follow";
             border-radius: 20px;
             border-width: 1.5px;
@@ -140,7 +140,7 @@ export component Sidebar inherits Rectangle {
                 padding-right: 14px;
 
                 Text {
-                    text: Teia.followed.label;
+                    text: Cipo.followed.label;
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                     overflow: elide;
@@ -191,14 +191,14 @@ export component Sidebar inherits Rectangle {
             VerticalLayout {
                 alignment: start;
 
-                for item in Teia.rows: Row {
+                for item in Cipo.rows: Row {
                     item: item;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }
                 }
 
-                if Teia.loose.length > 0: HorizontalLayout {
+                if Cipo.loose.length > 0: HorizontalLayout {
                     height: 36px;
                     padding-left: 10px;
 
@@ -212,7 +212,7 @@ export component Sidebar inherits Rectangle {
                     }
                 }
 
-                for item in Teia.loose: Row {
+                for item in Cipo.loose: Row {
                     item: item;
                     add(x, y) => {
                         root.add(item.node.id, x, y);

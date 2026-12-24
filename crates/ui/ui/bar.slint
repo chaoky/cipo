@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Cipo } from "types.slint";
 import { IconButton, KindIcon, Press } from "parts.slint";
 import { Meter } from "meter.slint";
 
@@ -12,14 +12,14 @@ export component Bar inherits Rectangle {
         padding-left: 14px;
         spacing: 8px;
 
-        if Teia.has-selection: KindIcon {
-            kind: Teia.selected.kind;
+        if Cipo.has-selection: KindIcon {
+            kind: Cipo.selected.kind;
             width: 18px;
-            color: Teia.status-color(Teia.selected.status, Teia.selected.kind);
+            color: Cipo.status-color(Cipo.selected.status, Cipo.selected.kind);
         }
 
         title := Text {
-            text: Teia.has-selection ? Teia.selected.title : "";
+            text: Cipo.has-selection ? Cipo.selected.title : "";
             horizontal-stretch: 1;
             vertical-alignment: center;
             overflow: elide;
@@ -30,8 +30,8 @@ export component Bar inherits Rectangle {
             accessible-label: self.text;
         }
 
-        if Teia.problem != "": Text {
-            text: Teia.problem;
+        if Cipo.problem != "": Text {
+            text: Cipo.problem;
             vertical-alignment: center;
             horizontal-alignment: right;
             overflow: elide;
@@ -48,8 +48,8 @@ export component Bar inherits Rectangle {
             Meter { }
         }
 
-        if Teia.needing > 0: Press {
-            property <string> words: Teia.needing + (Teia.needing == 1 ? " needs you" : " need you");
+        if Cipo.needing > 0: Press {
+            property <string> words: Cipo.needing + (Cipo.needing == 1 ? " needs you" : " need you");
             label: self.words;
             more: "Go to the next one";
             width: count.preferred-width + 28px;
@@ -58,7 +58,7 @@ export component Bar inherits Rectangle {
             border-color: Theme.yellow;
             background: self.hovered ? Theme.hover : transparent;
             clicked => {
-                Teia.next-needing();
+                Cipo.next-needing();
             }
 
             count := Text {
@@ -70,22 +70,22 @@ export component Bar inherits Rectangle {
         }
 
         IconButton {
-            label: Teia.sidebar ? "Hide tree" : "Show tree";
+            label: Cipo.sidebar ? "Hide tree" : "Show tree";
             icon: @image-url("icons/sidebar.svg");
-            on: Teia.sidebar;
+            on: Cipo.sidebar;
             clicked => {
-                Teia.sidebar = !Teia.sidebar;
+                Cipo.sidebar = !Cipo.sidebar;
             }
         }
 
         IconButton {
-            label: !Teia.has-selection ? "Select a node first" : Teia.focus ? "Back to the map" : "Focus on this node";
+            label: !Cipo.has-selection ? "Select a node first" : Cipo.focus ? "Back to the map" : "Focus on this node";
             more: "Ctrl+Shift+Space";
             icon: @image-url("icons/map.svg");
-            enabled: Teia.has-selection;
-            on: !Teia.focus;
+            enabled: Cipo.has-selection;
+            on: !Cipo.focus;
             clicked => {
-                Teia.switch-view();
+                Cipo.switch-view();
             }
         }
     }

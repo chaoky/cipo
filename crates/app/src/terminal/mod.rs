@@ -9,6 +9,7 @@ use crate::{
     ui::AppWindow,
     view::Focus,
 };
+use cipo_core::Node;
 use input::{Act, Mode, Pointer, Wheel};
 use rex::{Input, Place, Size};
 use slint::{
@@ -16,7 +17,6 @@ use slint::{
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use teia_core::Node;
 use term::{Event, Frame, Screen};
 use tokio::sync::mpsc::UnboundedSender;
 

@@ -16,13 +16,13 @@ pub use stop::stop;
 
 use crate::Config;
 use anyhow::{Result, bail};
+use cipo_core::{Kind, Local, Running, Terminal};
 use claude::Conversation;
 use rex::{Block, Client, Event, Input, Session, Size, Spawn, Stream, Theme};
 use std::{collections::BTreeMap, time::Duration};
-use teia_core::{Kind, Local, Running, Terminal};
 
-/// Rex's name for the group of teia's terminals.
-const SESSION: &str = "teia";
+/// Rex's name for the group of Cipó's terminals.
+const SESSION: &str = "cipo";
 const ENDED: &[u8] = b"\r\n\x1b[0;2mEnded. Press Enter to start again.\x1b[0m\x1b[?25l";
 
 /// For as long as one connection to Rex lasts.
@@ -94,7 +94,7 @@ impl<'a> Programs<'a> {
             None => self.start(view).await?,
         };
         self.client.resize(&block, view.size).await?;
-        // An agent that `teia mcp` started doesn't have them yet.
+        // An agent that `cipo mcp` started doesn't have them yet.
         self.client.set_theme(&block, self.theme).await?;
         let stream = Stream::open(&self.client, &block).await?;
         view.screen.start(view.number, stream.nonce);
@@ -170,7 +170,7 @@ impl<'a> Programs<'a> {
     async fn follow(&mut self, event: &Event, view: Option<&View>) -> Result<()> {
         let (Event::Changed(block) | Event::Closed(block)) = event;
         if node_of(&self.local, block).is_none() {
-            // It may be an agent that `teia mcp` has started.
+            // It may be an agent that `cipo mcp` has started.
             self.reload()?;
         }
         let Some(node) = node_of(&self.local, block) else {

@@ -1,10 +1,11 @@
-//! Claude's tools: the MCP server behind `teia mcp`. Claude Code starts one for each agent and talks
+//! Claude's tools: the MCP server behind `cipo mcp`. Claude Code starts one for each agent and talks
 //! to it over standard input and output.
 //!
 //! It reads and writes the project's files. The app watches them and shows the change. Starting
 //! and stopping programs is left to functions it's given, so it knows nothing of Rex.
 
 use anyhow::Result;
+use cipo_core::{DEFAULT_EDGE, Edge, Kind, NewNode, Node, Project, Source};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::wrapper::Parameters,
@@ -15,7 +16,6 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::PathBuf, pin::Pin};
-use teia_core::{DEFAULT_EDGE, Edge, Kind, NewNode, Node, Project, Source};
 
 pub struct Tools {
     pub project: PathBuf,
@@ -252,9 +252,9 @@ fn end(edge: &Edge, node: &Node) -> Value {
 impl ServerHandler for Tools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("teia", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("cipo", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "You are a node on the user's map in teia, beside other agents, notes and \
+                "You are a node on the user's map in Cipó, beside other agents, notes and \
                  terminals. read_node without an ID shows your own. Change the map with these tools, \
                  not by editing its files. A tool that answers without an error has worked, so don't \
                  check it. You can change any node, so there's no need to ask its agent. \
@@ -283,7 +283,7 @@ mod tests {
 
     fn tools() -> (tempfile::TempDir, Tools) {
         let folder = tempfile::tempdir().unwrap();
-        let nodes = folder.path().join(".teia/nodes");
+        let nodes = folder.path().join(".cipo/nodes");
         std::fs::create_dir_all(&nodes).unwrap();
         for (id, rest, body) in [
             (

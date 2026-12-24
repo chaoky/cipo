@@ -3,9 +3,9 @@
 use super::{Doing, Programs};
 use crate::Config;
 use anyhow::{Context, Result};
+use cipo_core::Node;
 use rex::{Client, Input, Size, Stream, Theme};
 use std::{collections::BTreeMap, future, path::PathBuf, sync::Arc, time::Duration};
-use teia_core::Node;
 use term::Screen;
 use tokio::sync::mpsc;
 

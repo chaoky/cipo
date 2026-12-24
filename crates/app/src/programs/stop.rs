@@ -1,10 +1,10 @@
-//! Stops a node's program without the window, for `teia mcp`.
+//! Stops a node's program without the window, for `cipo mcp`.
 
 use super::{Doing, SESSION, from_saved};
 use crate::Config;
 use anyhow::{Result, ensure};
+use cipo_core::Local;
 use rex::Client;
-use teia_core::Local;
 
 /// Closes a node's terminal, if it has one. A program that's busy isn't stopped.
 pub async fn stop(config: &Config, id: &str) -> Result<()> {

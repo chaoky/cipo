@@ -34,8 +34,8 @@ async fn type_line(client: &Client, block: &Block, line: &str) -> Result<()> {
 async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     let server = Server::start().await?;
     let (client, mut events) = Client::connect(&server.socket()).await?;
-    let session = client.open_session("teia").await?;
-    let again = client.open_session("teia").await?;
+    let session = client.open_session("cipo").await?;
+    let again = client.open_session("cipo").await?;
     assert_eq!(session, again, "the session is reused");
 
     let block = client.spawn(&session, &plain_shell()).await?;
@@ -100,7 +100,7 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     let server = Server::start().await?;
     let relay = server.relay()?;
     let (client, mut events) = Client::connect(&relay.path).await?;
-    let session = client.open_session("teia").await?;
+    let session = client.open_session("cipo").await?;
     let block = client.spawn(&session, &plain_shell()).await?;
     let mut stream = Stream::open(&client, &block).await?;
     assert!(stream.next().await.unwrap().starts_with(b"GHOSTSNP"));
@@ -114,7 +114,7 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     assert!(client.blocks(&session).await.is_err());
 
     let (client, _events) = Client::connect(&relay.path).await?;
-    let same = client.open_session("teia").await?;
+    let same = client.open_session("cipo").await?;
     assert_eq!(same, session);
     assert_eq!(client.blocks(&session).await?, std::slice::from_ref(&block));
     text_when(&client, &block, |t| t.contains("still-2")).await?;
@@ -126,11 +126,11 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
 async fn a_restarted_server_has_a_new_name() -> Result<()> {
     let mut server = Server::start().await?;
     let (client, _events) = Client::connect(&server.socket()).await?;
-    let before = client.open_session("teia").await?.server;
+    let before = client.open_session("cipo").await?.server;
     drop(client);
     server.restart().await?;
     let (client, _events) = Client::connect(&server.socket()).await?;
-    let after = client.open_session("teia").await?.server;
+    let after = client.open_session("cipo").await?.server;
     assert_ne!(before, after);
     Ok(())
 }
@@ -143,7 +143,7 @@ async fn programs_that_connect_at_once_share_a_session() -> Result<()> {
         let socket = server.socket();
         programs.spawn(async move {
             let (client, _events) = Client::connect(&socket).await?;
-            client.open_session("teia").await
+            client.open_session("cipo").await
         });
     }
     let sessions = programs.join_all().await;

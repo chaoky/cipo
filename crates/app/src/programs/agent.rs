@@ -1,13 +1,13 @@
-//! Starts an agent without the window, for `teia mcp`. Rex keeps it running.
+//! Starts an agent without the window, for `cipo mcp`. Rex keeps it running.
 
 use super::{SESSION, settle, start, to_saved};
 use crate::Config;
 use anyhow::{Context, Result, bail};
+use cipo_core::{Local, Project, Running};
 use claude::Conversation;
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
 use std::{path::Path, time::Duration};
-use teia_core::{Local, Project, Running};
 
 /// Claude Code takes a few seconds to start.
 const PATIENCE: Duration = Duration::from_secs(30);

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Card, Teia } from "types.slint";
+import { Card, Cipo } from "types.slint";
 import { Press } from "parts.slint";
 import { CardView } from "card.slint";
 
@@ -8,21 +8,21 @@ component Lines inherits Rectangle {
     in property <float> zoom;
 
     for line in [
-        { path: Teia.faint, arrows: Teia.faint-arrows, opacity: 0.3 },
-        { path: Teia.strong, arrows: Teia.strong-arrows, opacity: 1 },
+        { path: Cipo.faint, arrows: Cipo.faint-arrows, opacity: 0.3 },
+        { path: Cipo.strong, arrows: Cipo.strong-arrows, opacity: 1 },
     ]: Rectangle {
         Path {
             commands: line.path;
-            viewbox-width: Teia.map-width / 1px;
-            viewbox-height: Teia.map-height / 1px;
+            viewbox-width: Cipo.map-width / 1px;
+            viewbox-height: Cipo.map-height / 1px;
             stroke: Theme.edge.with-alpha(line.opacity);
             stroke-width: max(1px, 2.5px * root.zoom);
         }
 
         Path {
             commands: line.arrows;
-            viewbox-width: Teia.map-width / 1px;
-            viewbox-height: Teia.map-height / 1px;
+            viewbox-width: Cipo.map-width / 1px;
+            viewbox-height: Cipo.map-height / 1px;
             fill: Theme.edge.with-alpha(line.opacity);
         }
     }
@@ -68,16 +68,16 @@ export component Map inherits Rectangle {
     // Moves the map only if the card isn't fully in view.
     public function reveal(card: Card) {
         if (!root.sees-across(card) || !root.sees-down(card)) {
-            root.centre(card.x + Teia.card-width / 2, card.y + Teia.card-height / 2);
+            root.centre(card.x + Cipo.card-width / 2, card.y + Cipo.card-height / 2);
         }
     }
 
     pure function sees-across(card: Card) -> bool {
-        return root.pan-x + card.x * root.zoom >= 0 && root.pan-x + (card.x + Teia.card-width) * root.zoom <= root.width;
+        return root.pan-x + card.x * root.zoom >= 0 && root.pan-x + (card.x + Cipo.card-width) * root.zoom <= root.width;
     }
 
     pure function sees-down(card: Card) -> bool {
-        return root.pan-y + card.y * root.zoom >= 0 && root.pan-y + (card.y + Teia.card-height) * root.zoom <= root.height;
+        return root.pan-y + card.y * root.zoom >= 0 && root.pan-y + (card.y + Cipo.card-height) * root.zoom <= root.height;
     }
 
     // Until the user moves it, the whole map stays in view.
@@ -89,24 +89,24 @@ export component Map inherits Rectangle {
         root.refit();
     }
     // Another kind of edge makes another map.
-    private property <string> followed: Teia.followed.name;
+    private property <string> followed: Cipo.followed.name;
     changed followed => {
         root.touched = false;
         root.refit();
     }
     function refit() {
-        if (!root.touched && root.width > 0 && Teia.map-width > 0) {
+        if (!root.touched && root.width > 0 && Cipo.map-width > 0) {
             root.fit();
         }
     }
 
     function fit() {
         root.gliding = false;
-        let across = root.width / max(1px, Teia.map-width);
-        let down = root.height / max(1px, Teia.map-height);
+        let across = root.width / max(1px, Cipo.map-width);
+        let down = root.height / max(1px, Cipo.map-height);
         root.zoom = clamp(min(across, down), 0.25, 1);
-        root.pan-x = (root.width - Teia.map-width * root.zoom) / 2;
-        root.pan-y = (root.height - Teia.map-height * root.zoom) / 2;
+        root.pan-x = (root.width - Cipo.map-width * root.zoom) / 2;
+        root.pan-y = (root.height - Cipo.map-height * root.zoom) / 2;
     }
 
     // Zooms and keeps the place under (x, y) where it is.
@@ -159,7 +159,7 @@ export component Map inherits Rectangle {
         }
         clicked => {
             if (!self.dragged) {
-                Teia.deselect();
+                Cipo.deselect();
             }
         }
         scroll-event(event) => {
@@ -177,14 +177,14 @@ export component Map inherits Rectangle {
         world := Rectangle {
             x: root.pan-x;
             y: root.pan-y;
-            width: Teia.map-width * root.zoom;
-            height: Teia.map-height * root.zoom;
+            width: Cipo.map-width * root.zoom;
+            height: Cipo.map-height * root.zoom;
 
             Lines {
                 zoom: root.zoom;
             }
 
-            for card in Teia.cards: CardView {
+            for card in Cipo.cards: CardView {
                 card: card;
                 zoom: root.zoom;
             }

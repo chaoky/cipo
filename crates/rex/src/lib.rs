@@ -1,4 +1,4 @@
-//! A client for Rex, which keeps shells and agents running while teia is closed.
+//! A client for Rex, which keeps shells and agents running while Cipó is closed.
 //!
 //! [`Client`] is one control connection: requests, answers and [`Event`]s. A terminal's output comes
 //! over a second connection, a [`Stream`], as bytes for the `term` crate. Rex speaks JSON, and that

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Card, Kind, Status, Teia } from "types.slint";
+import { Card, Kind, Status, Cipo } from "types.slint";
 import { KindIcon, Press } from "parts.slint";
 
 // Slint's own borders can't be dashed.
@@ -36,7 +36,7 @@ component Badge inherits Press {
     border-radius: self.size / 2;
     background: Theme.pink;
     clicked => {
-        Teia.toggle(root.card.node.id);
+        Cipo.toggle(root.card.node.id);
     }
 
     count := Text {
@@ -53,7 +53,7 @@ export component CardView inherits Rectangle {
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
     private property <bool> resting: root.card.node.status == Status.resting;
-    private property <color> status: Teia.status-color(root.card.node.status, root.card.node.kind);
+    private property <color> status: Cipo.status-color(root.card.node.status, root.card.node.kind);
     private property <color> outline: root.card.node.attention != "" ? Theme.yellow : root.status;
     private property <color> ink: root.card.selected ? Theme.ink : root.resting ? Theme.text : Theme.bright;
     private property <length> radius: root.corner(root.card.node.kind) * root.zoom;
@@ -86,8 +86,8 @@ export component CardView inherits Rectangle {
 
     x: root.card.x * root.zoom;
     y: root.card.y * root.zoom;
-    width: Teia.card-width * root.zoom;
-    height: Teia.card-height * root.zoom;
+    width: Cipo.card-width * root.zoom;
+    height: Cipo.card-height * root.zoom;
 
     face := Press {
         label: root.card.node.title;
@@ -99,9 +99,9 @@ export component CardView inherits Rectangle {
         background: root.surface(self.hovered);
         clicked => {
             if (root.card.selected) {
-                Teia.open(root.card.node.id);
+                Cipo.open(root.card.node.id);
             } else {
-                Teia.select(root.card.node.id);
+                Cipo.select(root.card.node.id);
             }
         }
 

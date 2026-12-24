@@ -77,7 +77,7 @@ in
   # app, so `crates/ui/ui` must stay out of the watch list: watching it would restart the app
   # through a Cargo build on every save.
   # Left out of `devenv test`, which would otherwise start it and open a window.
-  processes.teia = lib.mkIf (!config.devenv.isTesting) {
+  processes.cipo = lib.mkIf (!config.devenv.isTesting) {
     # Opens a copy of the sample, so that trying things out doesn't change the original. Delete the
     # copy to start over.
     exec = ''
@@ -117,14 +117,14 @@ in
   env.LD_LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;
   env.GHOSTTY_RELEASE_DIR = ghosttyRelease;
 
-  # Moves the shell itself into the capped `teia.slice`, so everything started from it shares the
+  # Moves the shell itself into the capped `cipo.slice`, so everything started from it shares the
   # limits (see `scripts/capped.sh`). Under bash the hook runs in the shell itself; under fish it
   # runs in a bash that fish or devenv spawned, so the shell to move is its parent. There is no
   # `.envrc` on purpose: direnv would hand out the tools without the cap.
   enterShell = ''
-    if [[ $- == *i* ]]; then _teia_shell=$$; else _teia_shell=$PPID; fi
-    "$DEVENV_ROOT/scripts/capped.sh" --join "$_teia_shell" || true
-    unset _teia_shell
+    if [[ $- == *i* ]]; then _cipo_shell=$$; else _cipo_shell=$PPID; fi
+    "$DEVENV_ROOT/scripts/capped.sh" --join "$_cipo_shell" || true
+    unset _cipo_shell
   '';
 
   # What `devenv test` runs.

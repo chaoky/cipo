@@ -2,14 +2,14 @@
 
 use crate::{
     terminal::Pane,
-    ui::{self, AppWindow, Teia, Theme},
+    ui::{self, AppWindow, Cipo, Theme},
     update::Message,
     view::{Focus, Map, Shown},
 };
 use anyhow::Result;
+use cipo_core::{Kind, layout};
 use slint::{Color, Global, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
-use teia_core::{Kind, layout};
 
 pub struct Window {
     pub ui: AppWindow,
@@ -30,38 +30,38 @@ impl Window {
             cards: Rc::default(),
             text: Rc::default(),
         };
-        window.ui.set_name(format!("{project} - teia").into());
-        let teia = window.teia();
-        teia.set_card_width(layout::CARD.width);
-        teia.set_card_height(layout::CARD.height);
-        teia.set_kinds(ModelRc::from(window.kinds.clone()));
-        teia.set_rows(ModelRc::from(window.rows.clone()));
-        teia.set_loose(ModelRc::from(window.loose.clone()));
-        teia.set_cards(ModelRc::from(window.cards.clone()));
-        teia.set_text(ModelRc::from(window.text.clone()));
+        window.ui.set_name(format!("{project} - Cipó").into());
+        let cipo = window.cipo();
+        cipo.set_card_width(layout::CARD.width);
+        cipo.set_card_height(layout::CARD.height);
+        cipo.set_kinds(ModelRc::from(window.kinds.clone()));
+        cipo.set_rows(ModelRc::from(window.rows.clone()));
+        cipo.set_loose(ModelRc::from(window.loose.clone()));
+        cipo.set_cards(ModelRc::from(window.cards.clone()));
+        cipo.set_text(ModelRc::from(window.text.clone()));
         Ok(window)
     }
 
-    fn teia(&self) -> Teia<'_> {
-        Teia::get(&self.ui)
+    fn cipo(&self) -> Cipo<'_> {
+        Cipo::get(&self.ui)
     }
 
     pub fn show(&self, shown: Shown) {
-        let teia = self.teia();
+        let cipo = self.cipo();
         replace(&self.kinds, shown.kinds);
-        teia.set_followed(shown.followed);
+        cipo.set_followed(shown.followed);
         replace(&self.rows, shown.rows);
         replace(&self.loose, shown.loose);
         self.show_map(shown.map);
-        teia.set_needing(shown.needing as i32);
-        teia.set_working(shown.working as i32);
-        teia.set_max_working(shown.max_working as i32);
-        teia.set_problem(shown.problem.into());
-        teia.set_has_selection(shown.selected.is_some());
-        teia.set_selected(shown.selected.unwrap_or_default());
+        cipo.set_needing(shown.needing as i32);
+        cipo.set_working(shown.working as i32);
+        cipo.set_max_working(shown.max_working as i32);
+        cipo.set_problem(shown.problem.into());
+        cipo.set_has_selection(shown.selected.is_some());
+        cipo.set_selected(shown.selected.unwrap_or_default());
 
-        teia.set_focus(shown.focus.is_some());
-        teia.set_terminal(matches!(shown.focus, Some(Focus::Terminal { .. })));
+        cipo.set_focus(shown.focus.is_some());
+        cipo.set_terminal(matches!(shown.focus, Some(Focus::Terminal { .. })));
         let text = match shown.focus {
             Some(Focus::Text(blocks)) => blocks,
             _ => vec![],
@@ -70,13 +70,13 @@ impl Window {
     }
 
     fn show_map(&self, map: Map) {
-        let teia = self.teia();
-        teia.set_map_width(map.width);
-        teia.set_map_height(map.height);
-        teia.set_strong(map.lines.strong.lines.into());
-        teia.set_strong_arrows(map.lines.strong.arrows.into());
-        teia.set_faint(map.lines.faint.lines.into());
-        teia.set_faint_arrows(map.lines.faint.arrows.into());
+        let cipo = self.cipo();
+        cipo.set_map_width(map.width);
+        cipo.set_map_height(map.height);
+        cipo.set_strong(map.lines.strong.lines.into());
+        cipo.set_strong_arrows(map.lines.strong.arrows.into());
+        cipo.set_faint(map.lines.faint.lines.into());
+        cipo.set_faint_arrows(map.lines.faint.arrows.into());
         replace(&self.cards, map.cards);
     }
 
@@ -98,7 +98,7 @@ impl Window {
     }
 
     pub fn on_message(&self, send: impl Fn(Message) + Clone + 'static) {
-        let teia = self.teia();
+        let cipo = self.cipo();
         let with_id = |message: fn(String) -> Message| {
             let send = send.clone();
             move |id: SharedString| send(message(id.into()))
@@ -107,15 +107,15 @@ impl Window {
             let send = send.clone();
             move || send(message())
         };
-        teia.on_select(with_id(Message::Select));
-        teia.on_open(with_id(Message::Open));
-        teia.on_toggle(with_id(Message::Toggle));
-        teia.on_go_to(with_id(Message::GoTo));
-        teia.on_follow(with_id(Message::Follow));
-        teia.on_deselect(alone(|| Message::Deselect));
-        teia.on_switch_view(alone(|| Message::SwitchView));
-        teia.on_next_needing(alone(|| Message::NextNeeding));
-        teia.on_create(move |new, from| {
+        cipo.on_select(with_id(Message::Select));
+        cipo.on_open(with_id(Message::Open));
+        cipo.on_toggle(with_id(Message::Toggle));
+        cipo.on_go_to(with_id(Message::GoTo));
+        cipo.on_follow(with_id(Message::Follow));
+        cipo.on_deselect(alone(|| Message::Deselect));
+        cipo.on_switch_view(alone(|| Message::SwitchView));
+        cipo.on_next_needing(alone(|| Message::NextNeeding));
+        cipo.on_create(move |new, from| {
             send(Message::Create {
                 kind: kind(new),
                 from: (!from.is_empty()).then(|| from.into()),
@@ -125,25 +125,25 @@ impl Window {
 
     /// `with` runs something with the terminal in Focus.
     pub fn on_terminal(&self, with: impl Fn(&dyn Fn(&Pane)) + Clone + 'static) {
-        let teia = self.teia();
-        with(&|pane| teia.set_screen(ModelRc::from(pane.rows.clone())));
-        teia.on_screen_resized({
+        let cipo = self.cipo();
+        with(&|pane| cipo.set_screen(ModelRc::from(pane.rows.clone())));
+        cipo.on_screen_resized({
             let with = with.clone();
             move |width, height, scale| with(&|pane| pane.resized((width, height), scale))
         });
-        teia.on_screen_focus({
+        cipo.on_screen_focus({
             let with = with.clone();
             move |focused| with(&|pane| pane.focus(focused))
         });
-        teia.on_screen_key({
+        cipo.on_screen_key({
             let with = with.clone();
             move |event, down| with(&|pane| pane.key(&event, down))
         });
-        teia.on_screen_mouse({
+        cipo.on_screen_mouse({
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.mouse(&event, (x, y)))
         });
-        teia.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
+        cipo.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
     }
 }
 

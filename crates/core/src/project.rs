@@ -1,6 +1,6 @@
 use crate::{
     Edge, Kind, Node, Settings,
-    files::{lock, lock_for_reading, teia_folder, trash, write},
+    files::{cipo_folder, lock, lock_for_reading, trash, write},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -106,11 +106,11 @@ impl Project {
 
     /// The folders whose files make up a project.
     pub fn folders(folder: &Path) -> [PathBuf; 2] {
-        [teia_folder(folder), Self::nodes_folder(folder)]
+        [cipo_folder(folder), Self::nodes_folder(folder)]
     }
 
     pub fn nodes_folder(folder: &Path) -> PathBuf {
-        teia_folder(folder).join("nodes")
+        cipo_folder(folder).join("nodes")
     }
 
     /// Like `get`, with a reason when there is none.
@@ -215,7 +215,7 @@ impl Project {
 
 fn node_files(project: &Path) -> Result<Vec<PathBuf>> {
     let entries = fs::read_dir(Project::nodes_folder(project))
-        .with_context(|| format!("{} isn't a teia project", project.display()))?;
+        .with_context(|| format!("{} isn't a Cipó project", project.display()))?;
     let paths = entries
         .map(|entry| Ok(entry?.path()))
         .collect::<Result<Vec<_>>>()?;
@@ -275,7 +275,7 @@ mod tests {
     /// Notes, each with the edges it has: "a needs, b needs".
     fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
-        fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+        fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
         for (id, edges) in files {
             let edges: String = edges
                 .split(", ")
@@ -283,7 +283,7 @@ mod tests {
                 .map(|(to, kind)| format!("{{ to = \"{to}\", kind = \"{kind}\" }}, "))
                 .collect();
             let text = format!("+++\nkind = \"note\"\ntitle = \"{id}\"\nedges = [{edges}]\n+++\n");
-            fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+            fs::write(folder.path().join(format!(".cipo/nodes/{id}.md")), text).unwrap();
         }
         folder
     }

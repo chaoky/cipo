@@ -217,6 +217,8 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cipo-core",
+ "cipo-ui",
  "claude",
  "i-slint-backend-testing",
  "mcp-client",
@@ -224,8 +226,6 @@ dependencies = [
  "rex",
  "serde_json",
  "slint",
- "teia-core",
- "teia-ui",
  "tempfile",
  "term",
  "tokio",
@@ -777,6 +777,24 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "cipo-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "cipo-ui"
+version = "0.1.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -3102,11 +3120,11 @@ name = "mcp-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cipo-core",
  "rmcp",
  "schemars",
  "serde",
  "serde_json",
- "teia-core",
  "tempfile",
  "tokio",
 ]
@@ -5317,24 +5335,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2972044a9e5e448a506a7ff6f0d03b566d8ef4cd6918a58fc59835a0f8666626"
 dependencies = [
  "pin-project-lite",
-]
-
-[[package]]
-name = "teia-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "tempfile",
- "toml",
-]
-
-[[package]]
-name = "teia-ui"
-version = "0.1.0"
-dependencies = [
- "slint",
- "slint-build",
 ]
 
 [[package]]

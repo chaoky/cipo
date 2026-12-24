@@ -1,7 +1,7 @@
-# teia agent notes
+# Cipó agent notes
 
 `idea.md` is the design; `ux-overview.html` is the mock-up. Read `idea.md` before changing behaviour.
-A project's data is in its `.teia/` folder: `nodes/`, and `.local/` for this computer only.
+A project's data is in its `.cipo/` folder: `nodes/`, and `.local/` for this computer only.
 
 ## Commands
 
@@ -35,7 +35,7 @@ Write for the reader: the flow of data should be clear at a glance.
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
   what to run for a node, `doing.rs` works out its status.
-- `teia mcp`, `teia session` and `teia message` are started by Claude Code, not by the window: its
+- `cipo mcp`, `cipo session` and `cipo message` are started by Claude Code, not by the window: its
   tools, and the hooks in the plugin that `claude::plugin` writes. They use `programs/agent.rs`,
   `stop.rs` and `limit.rs`. They run beside the window, so change `running.toml` only with
   `Local::update`.
@@ -43,9 +43,9 @@ Write for the reader: the flow of data should be clear at a glance.
 ## Resource limits
 
 Builds of the Slint stack, and rust-analyzer on generated UI code, have frozen this machine.
-Entering the shell moves it, and everything started from it, into the systemd slice `teia.slice`
+Entering the shell moves it, and everything started from it, into the systemd slice `cipo.slice`
 (50% of RAM, idle CPU priority). `scripts/capped.sh <tool>` does the same outside the shell, and
-`TEIA_NO_CAP=1` skips it.
+`CIPO_NO_CAP=1` skips it.
 
 - Exit 137 means the memory limit was hit. Lower `-j` or `--test-threads`; don't raise the limit.
 - Separate slices don't share a limit, so avoid heavy builds here and in gymini-slint at once.
@@ -55,8 +55,8 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 ## Trying the app out
 
-- It uses the normal Rex server, in a session named `teia`. To stay away from that, run
-  `rex server run` with its own `--state-dir` and `--listen`, and set `TEIA_REX_SOCKET`. Its
+- It uses the normal Rex server, in a session named `cipo`. To stay away from that, run
+  `rex server run` with its own `--state-dir` and `--listen`, and set `CIPO_REX_SOCKET`. Its
   `XDG_RUNTIME_DIR` must have mode 0700, or Rex falls back to the default path. Use a new state
   folder each time: a restarted server reopens its old terminals as plain shells, and those can join
   the user's tmux.
@@ -73,7 +73,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 - `slint`, `slint-build` and `i-slint-backend-testing` must be the same version; bump them together.
 - UI files live in `crates/ui/ui`. `slint-project.json` there sets the main file and the edition.
-- `teia-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
+- `cipo-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
   those types. `cargo check` does.
 - Tests find elements by `accessible-label` and activate them with `accessible-action-default`. Give
   every interactive element both; screen readers need them too.

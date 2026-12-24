@@ -6,11 +6,11 @@ use crate::{
     text,
     ui::{self, Card, EdgeKind, NodeInfo, Status, TextBlock, TreeRow},
 };
-use std::path::PathBuf;
-use teia_core::{
+use cipo_core::{
     Graph, Kind, Node,
     layout::{self, Lines, Row},
 };
+use std::path::PathBuf;
 
 pub struct Shown {
     /// The kinds of edge to choose from, and the one that's followed.

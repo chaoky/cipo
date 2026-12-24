@@ -1,9 +1,9 @@
 # The Slint-generated code, and nothing else, so that editing `app` never recompiles it.
 [package]
-name = "teia-ui"
+name = "cipo-ui"
 version.workspace = true
 edition.workspace = true
-description = "The Rust code generated from teia's Slint files"
+description = "The Rust code generated from cipo's Slint files"
 
 [lib]
 # No tests here, and a test build would compile the generated file a second time.

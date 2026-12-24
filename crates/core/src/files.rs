@@ -8,9 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Everything teia keeps is in here, so the rest of the project's folder is the user's.
-pub fn teia_folder(project: &Path) -> PathBuf {
-    project.join(".teia")
+/// Everything Cipó keeps is in here, so the rest of the project's folder is the user's.
+pub fn cipo_folder(project: &Path) -> PathBuf {
+    project.join(".cipo")
 }
 
 /// Held while changing the project's files. Released when dropped.
@@ -23,7 +23,7 @@ pub fn lock(project: &Path) -> Result<File> {
 /// Waits for a change that's being made, and holds off the next one. Without a lock file, nothing has
 /// ever changed the project.
 pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
-    let Ok(file) = File::open(teia_folder(project).join(".local/lock")) else {
+    let Ok(file) = File::open(cipo_folder(project).join(".local/lock")) else {
         return Ok(None);
     };
     file.lock_shared()?;
@@ -57,7 +57,7 @@ pub fn trash(project: &Path, file: &Path) -> Result<PathBuf> {
 /// The folder for what only means something on this computer. It keeps itself out of git, whatever
 /// the project's own rules say.
 pub fn local_folder(project: &Path) -> Result<PathBuf> {
-    let local = teia_folder(project).join(".local");
+    let local = cipo_folder(project).join(".local");
     fs::create_dir_all(&local)?;
     let ignore = local.join(".gitignore");
     if !ignore.exists() {

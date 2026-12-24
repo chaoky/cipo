@@ -1,9 +1,9 @@
-use crate::files::{local_folder, lock, teia_folder, write};
+use crate::files::{cipo_folder, local_folder, lock, write};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
-/// What only means something on this computer, in `.teia/.local/running.toml`: which Rex terminal and
+/// What only means something on this computer, in `.cipo/.local/running.toml`: which Rex terminal and
 /// Claude session belong to a node.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {
@@ -57,7 +57,7 @@ pub fn write_local(folder: &Path, name: &str, text: &str) -> Result<()> {
 
 impl Local {
     pub fn load(folder: &Path) -> Result<Self> {
-        let path = teia_folder(folder).join(".local/running.toml");
+        let path = cipo_folder(folder).join(".local/running.toml");
         match fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text).with_context(|| path.display().to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -65,7 +65,7 @@ impl Local {
         }
     }
 
-    /// Changes the file as it is now, because the window and every `teia mcp` write to it. Returns
+    /// Changes the file as it is now, because the window and every `cipo mcp` write to it. Returns
     /// what it says afterwards.
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
         let path = local_folder(folder)?.join("running.toml");
@@ -93,12 +93,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(Local::load(folder.path()).unwrap(), local);
-        let text = fs::read_to_string(folder.path().join(".teia/.local/running.toml")).unwrap();
+        let text = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
         assert!(text.contains(r#"terminal = ["s", "b"]"#), "{text}");
-        let ignore = fs::read_to_string(folder.path().join(".teia/.local/.gitignore")).unwrap();
+        let ignore = fs::read_to_string(folder.path().join(".cipo/.local/.gitignore")).unwrap();
         assert_eq!(ignore, "*\n");
         write_local(folder.path(), "a/b.json", "{}").unwrap();
-        let written = fs::read_to_string(folder.path().join(".teia/.local/a/b.json"));
+        let written = fs::read_to_string(folder.path().join(".cipo/.local/a/b.json"));
         assert_eq!(written.unwrap(), "{}");
         // A later change keeps the ones before it.
         let both = Local::update(folder.path(), |local| {

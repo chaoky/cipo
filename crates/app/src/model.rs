@@ -1,6 +1,6 @@
 use crate::programs::Doing;
+use cipo_core::{Collapsed, DEFAULT_EDGE, Graph, Kind, Node, Project};
 use std::collections::BTreeMap;
-use teia_core::{Collapsed, DEFAULT_EDGE, Graph, Kind, Node, Project};
 
 /// Everything the window depends on.
 pub struct Model {

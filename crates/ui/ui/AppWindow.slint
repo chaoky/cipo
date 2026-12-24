@@ -7,7 +7,7 @@ import {
     Kind,
     NodeInfo,
     Status,
-    Teia,
+    Cipo,
     TextBlock,
     TreeRow,
 } from "types.slint";
@@ -24,7 +24,7 @@ export {
     Kind,
     NodeInfo,
     Status,
-    Teia,
+    Cipo,
     TextBlock,
     Theme,
     TreeRow,
@@ -32,7 +32,7 @@ export {
 enum Open { nothing, new-node, edge-kinds }
 
 export component AppWindow inherits Window {
-    in property <string> name: "teia";
+    in property <string> name: "cipo";
     title: root.name;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -75,7 +75,7 @@ export component AppWindow inherits Window {
 
     // The shortcuts only work while something here has the keyboard. A terminal takes it when it
     // opens, and nothing has it once that closes.
-    private property <bool> typing: Teia.focus && Teia.terminal;
+    private property <bool> typing: Cipo.focus && Cipo.terminal;
     changed typing => {
         if (!root.typing) {
             shortcuts.focus();
@@ -96,7 +96,7 @@ export component AppWindow inherits Window {
     shortcuts := FocusScope {
         capture-key-pressed(event) => {
             if (event.modifiers.control && event.modifiers.shift && event.text == " ") {
-                Teia.switch-view();
+                Cipo.switch-view();
                 return accept;
             }
             if (root.menu != Open.nothing && event.text == Key.Escape) {
@@ -107,7 +107,7 @@ export component AppWindow inherits Window {
         }
 
         HorizontalLayout {
-            if Teia.sidebar: Sidebar {
+            if Cipo.sidebar: Sidebar {
                 width: 264px;
                 add(from, x, y) => {
                     root.menu-from = from;
@@ -127,10 +127,10 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
 
                     map := Map {
-                        visible: !Teia.focus;
+                        visible: !Cipo.focus;
                     }
 
-                    if Teia.focus: Focus { }
+                    if Cipo.focus: Focus { }
                 }
             }
         }
@@ -151,7 +151,7 @@ export component AppWindow inherits Window {
                 label: item.name;
                 clicked => {
                     root.menu = Open.nothing;
-                    Teia.create(item.kind, root.menu-from);
+                    Cipo.create(item.kind, root.menu-from);
                 }
             }
         }
@@ -163,12 +163,12 @@ export component AppWindow inherits Window {
                 root.menu = Open.nothing;
             }
 
-            for kind in Teia.kinds: MenuItem {
-                icon: kind.name == Teia.followed.name ? @image-url("icons/check.svg") : @image-url("");
+            for kind in Cipo.kinds: MenuItem {
+                icon: kind.name == Cipo.followed.name ? @image-url("icons/check.svg") : @image-url("");
                 label: kind.label;
                 clicked => {
                     root.menu = Open.nothing;
-                    Teia.follow(kind.name);
+                    Cipo.follow(kind.name);
                 }
             }
         }

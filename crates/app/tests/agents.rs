@@ -1,12 +1,12 @@
-//! Agents that `teia mcp` starts while the window is open.
+//! Agents that `cipo mcp` starts while the window is open.
 
-use app::{App, Config, Message, check_message, start_agent, stop, ui::Teia};
+use app::{App, Config, Message, check_message, start_agent, stop, ui::Cipo};
+use cipo_core::Local;
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use mcp_client::Readiness;
 use rex::testing::Server;
 use slint::ComponentHandle;
 use std::{fs, time::Duration};
-use teia_core::Local;
 
 /// Reports a status as Claude Code does, and stays.
 fn agent_that_says(status: &str) -> Option<Vec<String>> {
@@ -27,11 +27,11 @@ async fn until(app: &App, what: &str, test: impl Fn() -> bool) {
         });
         let _ = wait.await;
     }
-    let teia = app.window().global::<Teia>();
+    let cipo = app.window().global::<Cipo>();
     panic!(
         "never happened: {what}. It says \"{}\" and \"{}\"",
-        teia.get_selected().tip,
-        teia.get_problem()
+        cipo.get_selected().tip,
+        cipo.get_problem()
     );
 }
 
@@ -41,7 +41,7 @@ fn the_window_follows_an_agent_it_did_not_start() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(Server::start()).unwrap();
     let folder = tempfile::tempdir().unwrap();
-    fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
     for (id, kind) in [
         ("dev", "terminal"),
         ("ready", "agent"),
@@ -50,7 +50,7 @@ fn the_window_follows_an_agent_it_did_not_start() {
         ("works", "agent"),
     ] {
         let text = format!("+++\nkind = \"{kind}\"\ntitle = \"The {id}\"\n+++\n");
-        fs::write(folder.path().join(format!(".teia/nodes/{id}.md")), text).unwrap();
+        fs::write(folder.path().join(format!(".cipo/nodes/{id}.md")), text).unwrap();
     }
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = server.socket();
@@ -78,7 +78,7 @@ fn the_window_follows_an_agent_it_did_not_start() {
     start("works", agent_that_says("state=working")).unwrap();
     let message = |to, limit| {
         let settings = format!("max_working_agents = {limit}");
-        fs::write(folder.path().join(".teia/teia.toml"), settings).unwrap();
+        fs::write(folder.path().join(".cipo/cipo.toml"), settings).unwrap();
         runtime
             .block_on(check_message(&config, to))
             .unwrap()
@@ -114,15 +114,15 @@ fn the_window_follows_an_agent_it_did_not_start() {
     let test = {
         let app = app.clone();
         async move {
-            let teia = app.window().global::<Teia>();
-            let tip = || teia.get_selected().tip.to_string();
-            until(&app, "Rex is there", || teia.get_problem().is_empty()).await;
+            let cipo = app.window().global::<Cipo>();
+            let tip = || cipo.get_selected().tip.to_string();
+            until(&app, "Rex is there", || cipo.get_problem().is_empty()).await;
             app.send(Message::Open("asks".into()));
             until(&app, "its question", || tip().contains("pick one")).await;
             app.send(Message::Open("ready".into()));
             until(&app, "the other agent", || tip().starts_with("Idle")).await;
 
-            // The window's own changes keep what `teia mcp` wrote, and opening started nothing new.
+            // The window's own changes keep what `cipo mcp` wrote, and opening started nothing new.
             app.send(Message::Open("dev".into()));
             until(&app, "a terminal", || local().nodes.contains_key("dev")).await;
             assert_eq!(local().nodes["ready"], started);

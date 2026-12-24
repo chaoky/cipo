@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Cipo } from "types.slint";
 import { Document } from "document.slint";
 import { Terminal } from "terminal.slint";
 
@@ -10,8 +10,8 @@ export component Focus inherits Rectangle {
     VerticalLayout {
         padding: 8px;
 
-        if Teia.terminal: Terminal { }
+        if Cipo.terminal: Terminal { }
 
-        if !Teia.terminal: Document { }
+        if !Cipo.terminal: Document { }
     }
 }

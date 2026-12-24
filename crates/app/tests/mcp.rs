@@ -1,4 +1,4 @@
-//! Claude's tools as Claude Code uses them: a `teia mcp` process, over standard input and output.
+//! Claude's tools as Claude Code uses them: a `cipo mcp` process, over standard input and output.
 
 use serde_json::{Value, json};
 use std::{
@@ -10,7 +10,7 @@ use std::{
 fn a_cleared_conversation_is_followed() {
     let folder = tempfile::tempdir().unwrap();
     for id in ["first", "after-clear"] {
-        let mut hook = Command::new(env!("CARGO_BIN_EXE_teia"))
+        let mut hook = Command::new(env!("CARGO_BIN_EXE_cipo"))
             .arg("session")
             .env(claude::PROJECT, folder.path())
             .env(claude::NODE, "root")
@@ -23,7 +23,7 @@ fn a_cleared_conversation_is_followed() {
         let output = hook.wait_with_output().unwrap();
         assert!(output.status.success());
         assert!(output.stdout.is_empty(), "Claude would read it");
-        let local = teia_core::Local::load(folder.path()).unwrap();
+        let local = cipo_core::Local::load(folder.path()).unwrap();
         assert_eq!(local.nodes["root"].claude_session.as_deref(), Some(id));
     }
 }
@@ -31,13 +31,13 @@ fn a_cleared_conversation_is_followed() {
 #[test]
 fn an_agent_can_look_around_and_leave_a_note() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(folder.path().join(".teia/nodes")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
     std::fs::write(
-        folder.path().join(".teia/nodes/root.md"),
+        folder.path().join(".cipo/nodes/root.md"),
         "+++\nkind = \"agent\"\ntitle = \"Shop\"\n+++\nSell bikes\n",
     )
     .unwrap();
-    let mut server = Command::new(env!("CARGO_BIN_EXE_teia"))
+    let mut server = Command::new(env!("CARGO_BIN_EXE_cipo"))
         .arg("mcp")
         .env(claude::PROJECT, folder.path())
         .env(claude::NODE, "root")
@@ -65,7 +65,7 @@ fn an_agent_can_look_around_and_leave_a_note() {
             "clientInfo": {"name": "test", "version": "0"},
         }}),
     );
-    assert_eq!(answer(1)["serverInfo"]["name"], "teia");
+    assert_eq!(answer(1)["serverInfo"]["name"], "cipo");
     send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
 
     send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
@@ -95,13 +95,13 @@ fn an_agent_can_look_around_and_leave_a_note() {
         json!({"kind": "note", "title": "Prices", "text": "From 5"}),
     );
     assert_ne!(made["isError"], true, "{made}");
-    let project = teia_core::Project::load(folder.path()).unwrap();
+    let project = cipo_core::Project::load(folder.path()).unwrap();
     let edge = &project.get("root").unwrap().edges[0];
     assert_eq!(project.get(&edge.to).unwrap().title, "Prices");
     assert_eq!(edge.kind, "branches");
     let deleted = call(6, "delete_node", json!({"id": edge.to}));
     assert_ne!(deleted["isError"], true, "{deleted}");
-    let project = teia_core::Project::load(folder.path()).unwrap();
+    let project = cipo_core::Project::load(folder.path()).unwrap();
     assert!(project.get("root").unwrap().edges.is_empty());
     let refused = call(5, "read_node", json!({"id": "nobody"}));
     assert_eq!(refused["isError"], true);

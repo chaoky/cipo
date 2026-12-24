@@ -23,7 +23,7 @@ pub struct Server {
 impl Server {
     /// Needs `rex` on the `PATH`.
     pub async fn start() -> Result<Self> {
-        let folder = tempfile::Builder::new().prefix("teia-rex-").tempdir()?;
+        let folder = tempfile::Builder::new().prefix("cipo-rex-").tempdir()?;
         let at = |name: &str| folder.path().join(name);
         for name in ["run", "state", "home"] {
             // Rex passes over a runtime folder that others can read, and would use the real one.

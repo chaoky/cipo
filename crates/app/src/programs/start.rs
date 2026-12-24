@@ -2,10 +2,10 @@
 
 use crate::{Config, config::PLUGIN};
 use anyhow::Result;
+use cipo_core::{Node, write_local};
 use claude::{Agent, Conversation};
 use rex::{Program, Spawn};
 use std::path::PathBuf;
-use teia_core::{Node, write_local};
 
 /// `conversation` is the agent's. A terminal has none.
 pub fn spawn(
@@ -30,14 +30,14 @@ pub fn spawn(
 type Env = Vec<(String, String)>;
 
 fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(Program, Env)> {
-    for (name, text) in claude::plugin(&config.teia) {
+    for (name, text) in claude::plugin(&config.cipo) {
         write_local(&config.project, &format!("{PLUGIN}/{name}"), &text)?;
     }
     let agent = Agent {
         node: &node.id,
         title: &node.title,
         project: &config.project,
-        teia: &config.teia,
+        cipo: &config.cipo,
         socket: &config.socket,
         plugin: &config.plugin(),
         conversation,

@@ -1,13 +1,13 @@
-use crate::files::teia_folder;
+use crate::files::cipo_folder;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{fs, io::ErrorKind, path::Path};
 
-/// What the user can choose for a project, in `.teia/teia.toml`. Everything has a default.
+/// What the user can choose for a project, in `.cipo/cipo.toml`. Everything has a default.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// How many agents should work at the same time, at most. teia helps to stay within it, but
+    /// How many agents should work at the same time, at most. Cipó helps to stay within it, but
     /// doesn't stop the user from going over.
     pub max_working_agents: usize,
 }
@@ -22,7 +22,7 @@ impl Default for Settings {
 
 impl Settings {
     pub(crate) fn load(project: &Path) -> Result<Self> {
-        let path = teia_folder(project).join("teia.toml");
+        let path = cipo_folder(project).join("cipo.toml");
         match fs::read_to_string(&path) {
             Ok(text) => Self::parse(&text).with_context(|| path.display().to_string()),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),

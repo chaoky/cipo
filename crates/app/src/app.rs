@@ -9,12 +9,12 @@ use crate::{
     window::Window,
 };
 use anyhow::Result;
+use cipo_core::{NewNode, Project};
 use slint::ComponentHandle;
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
 };
-use teia_core::{NewNode, Project};
 
 thread_local! {
     /// Other threads can only reach the app through the event loop, which passes nothing along.

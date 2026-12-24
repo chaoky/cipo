@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Teia, TextBlock } from "types.slint";
+import { BlockKind, Cipo, TextBlock } from "types.slint";
 import { Icon } from "parts.slint";
 
 component Code inherits Rectangle {
@@ -84,7 +84,7 @@ component Block inherits VerticalLayout {
             default-color: Theme.terminal-text;
             link-color: Theme.accent;
             link-clicked(link) => {
-                Teia.go-to(link);
+                Cipo.go-to(link);
             }
         }
     }
@@ -103,11 +103,11 @@ export component Document inherits ScrollView {
             spacing: 7px;
             alignment: start;
 
-            for block in Teia.text: Block {
+            for block in Cipo.text: Block {
                 block: block;
             }
 
-            if Teia.text.length == 0: Text {
+            if Cipo.text.length == 0: Text {
                 text: "Nothing here yet";
                 font-size: 16px;
                 color: Theme.resting;

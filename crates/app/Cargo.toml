@@ -2,10 +2,10 @@
 name = "app"
 version.workspace = true
 edition.workspace = true
-description = "The teia window: a mind map of Claude Code agents, notes and terminals"
+description = "The cipo window: a mind map of Claude Code agents, notes and terminals"
 
 [[bin]]
-name = "teia"
+name = "cipo"
 path = "src/main.rs"
 
 [features]
@@ -21,8 +21,8 @@ notify = { workspace = true }
 rex = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
-teia-core = { workspace = true }
-teia-ui = { workspace = true }
+cipo-core = { workspace = true }
+cipo-ui = { workspace = true }
 term = { workspace = true }
 tokio = { workspace = true }
 

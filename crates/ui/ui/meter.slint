@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Cipo } from "types.slint";
 
 component Count inherits Text {
-    text: Teia.working + "/" + Teia.max-working;
+    text: Cipo.working + "/" + Cipo.max-working;
     horizontal-alignment: center;
     vertical-alignment: center;
     font-size: 12px;
@@ -11,8 +11,8 @@ component Count inherits Text {
 
 // A pill that fills up as more agents work. It turns yellow past the user's limit.
 export component Meter inherits Rectangle {
-    private property <bool> over: Teia.working > Teia.max-working;
-    private property <float> part: min(1, Teia.working / max(1, Teia.max-working));
+    private property <bool> over: Cipo.working > Cipo.max-working;
+    private property <float> part: min(1, Cipo.working / max(1, Cipo.max-working));
 
     width: 84px;
     height: 16px;
@@ -22,7 +22,7 @@ export component Meter inherits Rectangle {
 
     accessible-role: progress-indicator;
     accessible-label: "Working agents";
-    accessible-value: Teia.working + "/" + Teia.max-working;
+    accessible-value: Cipo.working + "/" + Cipo.max-working;
 
     Count {
         width: root.width;

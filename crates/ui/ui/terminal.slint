@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Teia } from "types.slint";
+import { Cipo } from "types.slint";
 
 // The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse.
 export component Terminal inherits Rectangle {
@@ -14,17 +14,17 @@ export component Terminal inherits Rectangle {
             self.focus();
         }
         focus-gained(reason) => {
-            Teia.screen-focus(true);
+            Cipo.screen-focus(true);
         }
         focus-lost(reason) => {
-            Teia.screen-focus(false);
+            Cipo.screen-focus(false);
         }
         key-pressed(event) => {
-            Teia.screen-key(event, true);
+            Cipo.screen-key(event, true);
             return accept;
         }
         key-released(event) => {
-            Teia.screen-key(event, false);
+            Cipo.screen-key(event, false);
             return accept;
         }
 
@@ -38,10 +38,10 @@ export component Terminal inherits Rectangle {
             width: parent.width - 2 * 18px;
             height: parent.height - 2 * 16px;
             accessible-role: text;
-            accessible-label: "Terminal of " + Teia.selected.title;
+            accessible-label: "Terminal of " + Cipo.selected.title;
 
             function report() {
-                Teia.screen-resized(self.width / 1phx, self.height / 1phx, self.scale);
+                Cipo.screen-resized(self.width / 1phx, self.height / 1phx, self.scale);
             }
 
             init => {
@@ -63,15 +63,15 @@ export component Terminal inherits Rectangle {
                     if (event.kind == PointerEventKind.down) {
                         keys.focus();
                     }
-                    Teia.screen-mouse(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
+                    Cipo.screen-mouse(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
                 }
                 scroll-event(event) => {
-                    Teia.screen-wheel(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
+                    Cipo.screen-wheel(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
                     return accept;
                 }
             }
 
-            for row[i] in Teia.screen: line := Image {
+            for row[i] in Cipo.screen: line := Image {
                 x: 0;
                 y: i * row.height * 1phx;
                 width: row.width * 1phx;

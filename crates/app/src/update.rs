@@ -1,7 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{model::Model, programs::News};
-use teia_core::{Collapsed, Graph, Kind, NewNode, Project, Source};
+use cipo_core::{Collapsed, Graph, Kind, NewNode, Project, Source};
 
 pub enum Message {
     Select(String),

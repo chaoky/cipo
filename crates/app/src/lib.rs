@@ -1,4 +1,4 @@
-//! The window and its wiring. The `teia` binary is a thin wrapper, so tests can drive the same code.
+//! The window and its wiring. The `cipo` binary is a thin wrapper, so tests can drive the same code.
 //!
 //! Data goes round in one direction. A click, a changed file or news from Rex is a [`Message`].
 //! `update` changes the model with it, `view` works out what to show from the model, and `window`
@@ -17,14 +17,14 @@ mod watch;
 mod window;
 
 use anyhow::Result;
+use cipo_core::Project;
 use slint::ComponentHandle;
 use std::path::PathBuf;
-use teia_core::Project;
 
 pub use app::App;
+pub use cipo_ui as ui;
 pub use config::Config;
 pub use programs::{check_message, follow_session, start_agent, stop};
-pub use teia_ui as ui;
 pub use update::Message;
 
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.
