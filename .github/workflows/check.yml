@@ -91,4 +91,8 @@ jobs:
 
       - name: Formatting
         if: ${{ !cancelled() && steps.cache.outcome == 'success' }}
-        run: treefmt --fail-on-change
+        # Entering the devenv shell already runs treefmt and writes what it changes, so treefmt
+        # alone would find nothing left to fix. git sees what the earlier steps' shells changed.
+        run: |
+          treefmt --fail-on-change
+          git diff --exit-code
