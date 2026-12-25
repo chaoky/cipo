@@ -23,14 +23,25 @@ Cipó writes only what Rex doesn't do:
 
 ## State
 
-Version 1, steps 1 to 4 of `idea.md`, is in: the map and tree of nodes, editing notes, edges of any
-kind, delete and archive with Undo, search, agents and terminals in Focus with sleep, resume and
-recap, and Claude's tools through `cipo mcp`. The decisions taken along the way are in
-`docs/ledger.md`.
-
-Not yet: automatic sleep, git worktrees for parallel edits, a settings screen, free placement of
-nodes, Fork, dragging and pins. Dead keys and input methods haven't been tried with a real
-keyboard.
+- [x] Nodes in markdown files, a map and tree of them, and edges of any kind
+- [x] Writing notes, and renaming nodes
+- [x] Delete and archive, with Undo
+- [x] Search
+- [x] Agents and terminals in Focus: open, sleep, resume, recap and status
+- [x] A limit on working agents
+- [x] Claude's tools, through `cipo mcp`
+- [ ] Fork, in the `…` menu
+- [ ] Pins
+- [ ] Dragging, and Alt with the arrow keys
+- [ ] Name syncing between a title and Claude's session name
+- [ ] Unique session names for agents with the same title
+- [ ] Links in terminals, with Ctrl+Shift+O to list them
+- [ ] Search in a terminal, with Ctrl+Shift+F
+- [ ] Offering the map above, for a folder inside a project
+- [ ] Automatic sleep
+- [ ] Git worktrees for parallel edits
+- [ ] A settings screen
+- [ ] Free placement of nodes
 
 ## Build, run and test
 
