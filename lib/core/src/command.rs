@@ -28,6 +28,8 @@ pub enum Command {
     },
     AddEdge(NewEdge),
     RemoveEdge(Link),
+    /// Moves an edge to another source, or to another place among its source's edges.
+    MoveEdge(crate::edges::moves::EdgeMove),
     /// Changes a kind of edge everywhere it's used.
     EditKind {
         kind: String,
@@ -123,6 +125,8 @@ pub enum Verb {
     Delete,
     AddEdge,
     RemoveEdge,
+    /// What dragging a row does.
+    MoveEdge,
     /// Of an edge, whatever nodes have it.
     EditKind,
     /// Of an earlier change, whatever node it was about.
@@ -131,6 +135,10 @@ pub enum Verb {
     Resume,
     /// Asks an agent to write a recap into its node. No [`Command`] either.
     Recap,
+    /// Starts a new agent with a copy of this one's conversation. It's a [`Command::Create`] of the copy.
+    Fork,
+    /// Gives an agent or a terminal a git worktree of its own. It's a [`Command::Edit`] of its folder.
+    Worktree,
     Sleep,
     Archive,
     Restore,
@@ -152,10 +160,12 @@ pub enum Detail {
 
 impl Verb {
     /// What can be done to a node, but for its edges. In the order of its menu.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Create,
         Self::Edit,
         Self::Resume,
+        Self::Fork,
+        Self::Worktree,
         Self::Sleep,
         Self::Recap,
         Self::Archive,
@@ -167,10 +177,14 @@ impl Verb {
     /// something isn't, nor is the user's own typing.
     pub fn is_destructive(self, by: &Actor) -> bool {
         match self {
-            Self::Delete | Self::Archive | Self::RemoveEdge | Self::EditKind => true,
+            Self::Delete | Self::Archive | Self::RemoveEdge | Self::MoveEdge | Self::EditKind => {
+                true
+            }
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
-            Self::Resume | Self::Recap | Self::Sleep | Self::Restore => false,
+            Self::Resume | Self::Fork | Self::Recap | Self::Sleep | Self::Restore => false,
+            // Its folder can be changed back by hand, and the worktree stays.
+            Self::Worktree => false,
         }
     }
 
@@ -203,7 +217,7 @@ pub struct Now<'a> {
     pub project: &'a Project,
     pub local: &'a Local,
     pub programs: &'a Programs,
-    /// Only Resume and Recap need these two.
+    /// Only Resume, Fork and Recap need these two.
     pub talks: &'a Talks,
     pub has_rex: bool,
 }
@@ -277,6 +291,10 @@ pub enum Refusal {
     SameEdge(Link),
     NoEdge(Link),
     OwnEdge,
+    /// A node can't be moved into something inside it. With its title.
+    IntoItself {
+        title: String,
+    },
     /// With the name that no kind of edge has.
     NoKind(String),
     /// Two kinds can't share a name. With the label of the one that has it.
@@ -345,6 +363,10 @@ impl fmt::Display for Refusal {
                 )
             }
             Self::OwnEdge => f.write_str("An edge can't lead to its own node."),
+            Self::IntoItself { title } => write!(
+                f,
+                "\"{title}\" can't go inside something that's inside it. Hold Ctrl to add an edge instead."
+            ),
             Self::NoKind(kind) => write!(f, "There is no kind of edge called \"{kind}\"."),
             Self::KindExists(kind) => write!(f, "\"{kind}\" already exists."),
             Self::Settings(problem) => write!(f, "Kinds can't be changed: {problem}"),
@@ -436,6 +458,9 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
             let has_session = running(now, node).is_some_and(|r| r.claude_session.is_some());
             is_agent && !is_on && (has_session || !node.body.is_empty())
         }
+        // Only a conversation that's on this computer can be copied.
+        Verb::Fork => is_agent && talk(now, node) == Talk::Here,
+        Verb::Worktree => node.kind != Kind::Note,
         _ => true,
     }
 }
@@ -456,6 +481,7 @@ pub(crate) fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change
         Command::Delete { node, seen } => delete(now, &node, seen, actor),
         Command::AddEdge(new) => edges::add(now, new, actor),
         Command::RemoveEdge(link) => edges::remove(now, &link, actor),
+        Command::MoveEdge(moving) => edges::moves::move_edge(now, &moving, actor),
         Command::EditKind { kind, name, line } => {
             edges::edit_kind(now, &kind, name.as_deref(), line)
         }
@@ -482,6 +508,7 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         | Verb::Edit
         | Verb::AddEdge
         | Verb::RemoveEdge
+        | Verb::MoveEdge
         | Verb::EditKind
         | Verb::Undo => None,
         Verb::Restore => file_in_the_way(now, verb, node),
@@ -497,6 +524,11 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
             .or_else(|| busy(now, node))
             .or_else(|| unsent(now, node)),
         Verb::Resume => cannot_resume(now, node),
+        Verb::Fork => (!now.has_rex).then_some(Refusal::NoRex),
+        // Its program would go on in the old folder.
+        Verb::Worktree => terminal(now, node).map(|_| {
+            Refusal::Wrong("Put it to sleep first, so it starts in its new folder.".into())
+        }),
         // Claude Code takes a message at any time, and the user has asked for it, whatever the limit.
         Verb::Recap => (!now.has_rex).then_some(Refusal::NoRex),
     }
@@ -796,3 +828,17 @@ fn without_edges_to(node: &Node, id: &str) -> Node {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// The node for a copy of an agent's conversation, under it by this kind of edge. Its program copies the
+/// conversation when it first starts.
+pub fn fork(node: &Node, kind: &str) -> NewNode {
+    NewNode {
+        kind: Kind::Agent,
+        title: format!("{} fork", node.title),
+        text: String::new(),
+        from: Some(Source {
+            node: node.id.clone(),
+            kind: kind.into(),
+        }),
+    }
+}

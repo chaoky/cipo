@@ -53,6 +53,11 @@ pub struct Agent<'a> {
 pub enum Conversation {
     New(String),
     Old(String),
+    /// A copy of the conversation `from`, with an ID of its own.
+    Fork {
+        from: String,
+        id: String,
+    },
 }
 
 /// A file that the harness reads as it starts, by its place in [`Agent::setup`].
@@ -60,6 +65,13 @@ pub enum Conversation {
 pub struct SetupFile {
     pub path: &'static str,
     pub text: String,
+}
+
+/// The hook that's answering: the one run by `cipo session` or by `cipo turn`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hook {
+    Session,
+    Turn,
 }
 
 /// A conversation that has just been opened, from what the harness tells a hook.
@@ -104,6 +116,20 @@ impl Harness {
     pub fn session_of(self, hook_input: &str) -> Option<String> {
         match self {
             Self::ClaudeCode => claude_code::session_of(hook_input),
+        }
+    }
+
+    /// The session's name, as the user or the harness itself left it.
+    pub fn title_of(self, hook_input: &str) -> Option<String> {
+        match self {
+            Self::ClaudeCode => claude_code::title_of(hook_input),
+        }
+    }
+
+    /// What `hook` answers to give the session this name, as the user could rename it.
+    pub fn renamed(self, hook: Hook, title: &str) -> String {
+        match self {
+            Self::ClaudeCode => claude_code::renamed(hook, title),
         }
     }
 
@@ -178,7 +204,7 @@ impl Conversation {
 
     pub fn id(&self) -> &str {
         match self {
-            Self::New(id) | Self::Old(id) => id,
+            Self::New(id) | Self::Old(id) | Self::Fork { id, .. } => id,
         }
     }
 }

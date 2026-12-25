@@ -30,6 +30,7 @@ import { Map } from "map.slint";
 import { Menu } from "menu.slint";
 import { OfferList } from "offers.slint";
 import { Problems } from "problems.slint";
+import { Settings } from "settings.slint";
 import { Sidebar } from "sidebar.slint";
 import { ToastButton, ToastView } from "toast.slint";
 
@@ -57,7 +58,7 @@ export {
     TreeRow,
     Verb,
 }
-enum Open { nothing, new-node, edge-kinds, actions, problems, patterns }
+enum Open { nothing, new-node, edge-kinds, actions, problems, patterns, settings }
 
 export component AppWindow inherits Window {
     in property <string> name: "cipo";
@@ -226,6 +227,10 @@ export component AppWindow inherits Window {
                 if (!event.repeat) {
                     root.enter-search();
                 }
+                return accept;
+            }
+            if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
+                root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
                 return accept;
             }
             if (root.menu != Open.nothing && event.text == Key.Escape) {
@@ -451,6 +456,12 @@ export component AppWindow inherits Window {
                 if (is-same) {
                     Cipo.act(verb, root.menu-node);
                 }
+            }
+        }
+
+        if root.menu == Open.settings: Settings {
+            dismissed => {
+                root.close-menu();
             }
         }
 

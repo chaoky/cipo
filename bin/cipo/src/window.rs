@@ -1,11 +1,13 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
+use crate::dragging::{Drop, Step};
 use crate::{
     edges::Field, edges::TableMessage, editing::source, terminal::Pane, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
     view::Name, view::NewLink, view::Shown, view::Table,
 };
 use anyhow::Result;
+use cipo_core::Chosen;
 use cipo_core::{Kind, Pattern, Verb, layout};
 use slint::{Color, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -114,6 +116,7 @@ impl Window {
         cipo.set_needing(shown.needing as i32);
         cipo.set_working(shown.working as i32);
         cipo.set_max_working(shown.max_working as i32);
+        cipo.set_sleep_after(shown.sleep_after.map_or(0, |minutes| minutes as i32));
         cipo.set_problem(shown.problem.into());
         cipo.set_problems(shown.problems.into());
         cipo.set_has_selection(shown.selected.is_some());
@@ -287,11 +290,14 @@ impl Window {
         cipo.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
             Some(Focus::Text {
+                block,
                 blocks,
                 editable,
                 about,
             }) => {
                 cipo.set_editable(editable);
+                cipo.set_block_line(block.as_ref().map_or(-1, |(line, _)| *line as i32));
+                cipo.set_block_text(block.map(|(_, text)| text).unwrap_or_default().into());
                 cipo.set_about_text(about.into());
                 blocks
             }
@@ -374,6 +380,42 @@ impl Window {
         });
         cipo.on_open(with_text(Message::Open));
         cipo.on_toggle(with_text(Message::Toggle));
+        cipo.on_pin(with_text(Message::Pin));
+        cipo.on_place_card({
+            let send = send.clone();
+            move |node, dx, dy| {
+                send(Message::PlaceCard {
+                    node: node.into(),
+                    dx,
+                    dy,
+                })
+            }
+        });
+        cipo.on_save_settings({
+            let send = send.clone();
+            move |max, sleep| {
+                send(Message::SaveSettings(Chosen {
+                    max_working_agents: max.max(1) as usize,
+                    sleep_after_minutes: u32::try_from(sleep).ok().filter(|minutes| *minutes > 0),
+                }))
+            }
+        });
+        cipo.on_move_row({
+            let send = send.clone();
+            move |key, way| {
+                let step = match way.as_str() {
+                    "up" => Step::Up,
+                    "down" => Step::Down,
+                    "in" => Step::In,
+                    _ => Step::Out,
+                };
+                send(Message::MoveRow(key.into(), step));
+            }
+        });
+        cipo.on_drop_row({
+            let send = send.clone();
+            move |key, at, ctrl| send(Message::DropRow(key.into(), Drop { at, ctrl }))
+        });
         cipo.on_go_to_main(with_text(Message::GoToMain));
         cipo.on_go_to(with_text(Message::GoTo));
         cipo.on_follow(with_text(Message::Follow));
@@ -414,6 +456,15 @@ impl Window {
                 send(Message::Rename { node, row });
             }
         });
+        cipo.on_edit_block({
+            let send = send.clone();
+            move |line, lines| {
+                let (line, lines) = (line as usize, lines as usize);
+                send(Message::EditBlock { line, lines });
+            }
+        });
+        cipo.on_block_done(with_text(Message::BlockDone));
+        cipo.on_block_cancelled(alone(|| Message::BlockCancelled));
         cipo.on_edit_text_at({
             let send = send.clone();
             move |line, lines, share| {
@@ -453,7 +504,11 @@ impl Window {
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.mouse(&event, (x, y)))
         });
-        cipo.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
+        cipo.on_screen_wheel({
+            let with = with.clone();
+            move |event, x, y| with(&|pane| pane.wheel(&event, (x, y)))
+        });
+        cipo.on_open_link(move |number| with(&|pane| pane.open_link(number as usize)));
     }
 }
 
@@ -541,6 +596,8 @@ fn kind(kind: ui::Kind) -> Kind {
 fn verb(verb: ui::Verb) -> Verb {
     match verb {
         ui::Verb::Resume => Verb::Resume,
+        ui::Verb::Fork => Verb::Fork,
+        ui::Verb::Worktree => Verb::Worktree,
         ui::Verb::Sleep => Verb::Sleep,
         ui::Verb::Recap => Verb::Recap,
         ui::Verb::Archive => Verb::Archive,

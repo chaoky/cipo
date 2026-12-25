@@ -7,7 +7,7 @@ pub(crate) use message::message_line;
 pub(crate) use screen::has_unsent_text;
 
 use crate::{
-    Agent, Conversation, MESSAGE_COMMAND, Opened, SESSION_COMMAND, SetupFile, TURN_COMMAND,
+    Agent, Conversation, Hook, MESSAGE_COMMAND, Opened, SESSION_COMMAND, SetupFile, TURN_COMMAND,
 };
 use serde_json::{Value, json};
 use std::{
@@ -22,25 +22,29 @@ pub(crate) const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 pub(crate) const SETUP_FOLDER: &str = "claude-plugin";
 
 pub(crate) fn command(agent: &Agent) -> Vec<String> {
-    [
-        "claude",
-        option(agent.conversation),
-        agent.conversation.id(),
+    let tools = tools(agent);
+    let setup = agent.setup.to_string_lossy();
+    let rest = [
         "--name",
         agent.title,
         "--mcp-config",
-        &tools(agent),
+        &tools,
         "--plugin-dir",
-        &agent.setup.to_string_lossy(),
-    ]
-    .map(str::to_owned)
-    .into()
+        &setup,
+    ];
+    let options = options(agent.conversation);
+    let all = ["claude"].into_iter().chain(options).chain(rest);
+    all.map(str::to_owned).collect()
 }
 
-fn option(conversation: &Conversation) -> &'static str {
+/// How Claude Code is told which conversation it is.
+fn options(conversation: &Conversation) -> Vec<&str> {
     match conversation {
-        Conversation::New(_) => "--session-id",
-        Conversation::Old(_) => "--resume",
+        Conversation::New(id) => vec!["--session-id", id],
+        Conversation::Old(id) => vec!["--resume", id],
+        Conversation::Fork { from, id } => {
+            vec!["--resume", from, "--fork-session", "--session-id", id]
+        }
     }
 }
 
@@ -100,6 +104,28 @@ pub(crate) fn session_of(hook_input: &str) -> Option<String> {
     Some(input["session_id"].as_str()?.to_owned())
 }
 
+pub(crate) fn title_of(hook_input: &str) -> Option<String> {
+    let input: Value = serde_json::from_str(hook_input).ok()?;
+    Some(input["session_title"].as_str()?.to_owned())
+}
+
+/// A hook's answer that gives the session this name, as `/rename` would.
+pub(crate) fn renamed(hook: Hook, title: &str) -> String {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": event(hook),
+        "sessionTitle": title,
+    }})
+    .to_string()
+}
+
+/// Claude Code's name for the event that runs the hook.
+fn event(hook: Hook) -> &'static str {
+    match hook {
+        Hook::Session => "SessionStart",
+        Hook::Turn => "UserPromptSubmit",
+    }
+}
+
 pub(crate) fn receiver_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(input["tool_input"]["to"].as_str()?.to_owned())
@@ -148,6 +174,27 @@ mod tests {
             conversation,
         };
         Harness::ClaudeCode.command(&agent)
+    }
+
+    #[test]
+    fn a_fork_copies_the_conversation_into_a_new_one() {
+        let fork = Conversation::Fork {
+            from: "old".into(),
+            id: "new".into(),
+        };
+        let command = command(&fork);
+        assert_eq!(
+            command[..6],
+            [
+                "claude",
+                "--resume",
+                "old",
+                "--fork-session",
+                "--session-id",
+                "new"
+            ]
+        );
+        assert_eq!(command[6..8], ["--name", "Email \"receipts\""]);
     }
 
     #[test]
@@ -221,5 +268,17 @@ mod tests {
         fs::write(folder.join("abc.json"), "").unwrap();
         fs::create_dir_all(config.path().join("projects/-home/memory")).unwrap();
         assert_eq!(transcripts(config.path()), ["abc".to_owned()].into());
+    }
+
+    #[test]
+    fn a_hook_reads_the_session_name_and_can_give_it_another() {
+        assert_eq!(title_of(r#"{"session_title":"Pay"}"#), Some("Pay".into()));
+        assert_eq!(title_of("{}"), None);
+        let answer: Value = serde_json::from_str(&renamed(Hook::Turn, "Card")).unwrap();
+        assert_eq!(answer["hookSpecificOutput"]["sessionTitle"], "Card");
+        assert_eq!(
+            answer["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
     }
 }

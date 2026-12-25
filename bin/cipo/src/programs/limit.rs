@@ -5,7 +5,7 @@
 use super::{Doing, SESSION, from_saved};
 use crate::Config;
 use anyhow::Result;
-use cipo_core::{Kind, Local, Project};
+use cipo_core::{Kind, Local, Node, Project, session_name};
 use rex::Client;
 use std::{
     collections::BTreeSet,
@@ -41,9 +41,11 @@ pub async fn check_message(config: &Config, name: &str) -> Result<Result<(), Str
 fn agent_named(project: &Project, name: &str) -> Option<String> {
     let bare = name.rsplit_once(" [").map_or(name, |(bare, _)| bare);
     let mut agents = project.nodes.iter().filter(|n| n.kind == Kind::Agent);
-    agents
-        .find(|node| node.title == name || node.title == bare)
-        .map(|node| node.id.clone())
+    let named = |node: &&Node| {
+        let own = session_name(project, node);
+        own == name || own == bare
+    };
+    agents.find(named).map(|node| node.id.clone())
 }
 
 /// The agents that are at work now. Idle ones and those that wait for the user aren't.
@@ -115,5 +117,31 @@ mod tests {
         assert!(admit(&mut local, &working, "b", 100, 2));
         // By then b would be working if it had anything to do.
         assert!(admit(&mut local, &working, "c", 110, 2));
+    }
+
+    #[test]
+    fn a_message_finds_its_agent_by_the_session_name() {
+        let shop =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
+        let mut project = Project::load(&shop).unwrap();
+        let agent = project
+            .nodes
+            .iter()
+            .find(|n| n.kind == Kind::Agent)
+            .unwrap()
+            .clone();
+        assert_eq!(agent_named(&project, &agent.title), Some(agent.id.clone()));
+        let mut twin = agent.clone();
+        twin.id = "twin".into();
+        project.nodes.push(twin);
+        let own = format!("{} ({})", agent.title, agent.id);
+        assert_eq!(agent_named(&project, &own), Some(agent.id.clone()));
+        let other = format!("{} (twin) [4e194b]", agent.title);
+        assert_eq!(agent_named(&project, &other), Some("twin".into()));
+        assert_eq!(
+            agent_named(&project, &agent.title),
+            None,
+            "it could be either"
+        );
     }
 }

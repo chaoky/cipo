@@ -65,9 +65,13 @@ impl Shop {
         });
     }
 
+    /// Without Fork and Own worktree, which these tests aren't about.
     fn menu(&self) -> Vec<String> {
         let actions = self.app.window().global::<Cipo>().get_actions();
-        actions.iter().map(|action| action.label.into()).collect()
+        let labels = actions.iter().map(|action| action.label.to_string());
+        labels
+            .filter(|label| !matches!(&label[..], "Fork" | "Own worktree"))
+            .collect()
     }
 
     fn is_on(&self, id: &str) -> bool {

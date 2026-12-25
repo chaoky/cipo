@@ -263,7 +263,7 @@ mod tests {
                 error,
                 format!(
                     "cipo.toml, line 1: there is no field \"{shown}\"\n\
-                     Possible: max_working_agents, edges"
+                     Possible: max_working_agents, sleep_after_minutes, edges"
                 )
             );
         }

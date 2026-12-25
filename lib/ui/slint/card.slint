@@ -109,6 +109,11 @@ export component CardView inherits Rectangle {
         clicked => {
             Cipo.clicked-card(root.card.node.id, root.card.selected);
         }
+        // Free placement: it stays where it's let go.
+        draggable: true;
+        dropped(dx, dy, ctrl) => {
+            Cipo.place-card(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px);
+        }
         key-pressed(event) => {
             if (event.text == Key.F2) {
                 Cipo.rename(root.card.node.id, "");

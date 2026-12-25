@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use cipo_core::{
     Kind, Loaded, Local, Node, Project, Refusal, Running, Talk, Terminal,
     locks::{Held, try_hold},
+    session_name,
     store::{self, Started},
     talk, write_local,
 };
@@ -178,6 +179,14 @@ fn conversation(
             .transcripts(&config.harness_folder)
             .contains(id)
     });
+    if let Some(from) = saved.and_then(|saved| saved.fork_of.clone())
+        && !has_transcript
+    {
+        let id = id
+            .cloned()
+            .unwrap_or_else(|| Conversation::fresh().id().to_owned());
+        return Ok(Some(Conversation::Fork { from, id }));
+    }
     let title = node.title.clone();
     match (talk(node, saved, has_transcript), id) {
         (Talk::Here, Some(id)) => Ok(Some(Conversation::Old(id.clone()))),
@@ -258,9 +267,14 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
             &file.text,
         )?;
     }
+    // The project may not be readable now. Then the title will do until the next start.
+    let name = Project::load(&config.project).map_or_else(
+        |_| node.title.clone(),
+        |project| session_name(&project, node),
+    );
     let agent = Agent {
         node: &node.id,
-        title: &node.title,
+        title: &name,
         project: &config.project,
         cipo: &config.cipo,
         socket: &config.socket,

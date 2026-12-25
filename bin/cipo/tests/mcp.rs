@@ -145,13 +145,15 @@ fn an_agent_can_look_around_and_leave_a_note() {
             "delete_node",
             "edit_edge_kind",
             "edit_node",
+            "pin_node",
             "read_node",
             "remove_edge",
             "restore_node",
             "search_nodes",
             "start_node",
             "stop_node",
-            "undo"
+            "undo",
+            "unpin_node"
         ]
     );
 
