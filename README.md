@@ -1,0 +1,87 @@
+# Cipó
+
+A desktop frontend for Rex. Rex runs the shells and Claude Code agents and keeps them going while
+Cipó is closed. Cipó shows them as nodes on a mind map, beside markdown notes, and lets you connect,
+search, open, sleep and resume them.
+
+Cipó writes only what Rex doesn't do:
+
+| Rex | Cipó |
+|---|---|
+| Runs agents and terminals, also while Cipó is closed | The map and tree of nodes, notes and edges |
+| Reports each agent's status and each terminal's command, title and exit | Shows that status on the node, and the questions that need you |
+| Encodes keys, paste and mouse for the running program | Turns the window's key events into Rex's |
+| Keeps scrollback, about 64 MiB per terminal | Draws the terminal in Focus with `ghostty-vt` |
+| | One set of rules for changes, from the window and from Claude's tools |
+
+- **Everything is a node, and a node is a markdown file**, in the project's `.cipo/nodes/`. The
+  project is plain text and works with git.
+- **Resting is free.** Only running nodes use a process. Opening a project or reading a recap starts
+  no program.
+
+`idea.md` is the design, and `ux-overview.html` is the mock-up of what you see.
+
+## State
+
+- [x] Nodes in markdown files, a map and tree of them, and edges of any kind
+- [x] Writing notes, and renaming nodes
+- [x] Delete and archive, with Undo
+- [x] Search
+- [x] Agents and terminals in Focus: open, sleep, resume, recap and status
+- [x] A limit on working agents
+- [x] Claude's tools, through `cipo mcp`
+- [ ] Fork, in the `…` menu
+- [ ] Pins
+- [ ] Dragging, and Alt with the arrow keys
+- [ ] Name syncing between a title and Claude's session name
+- [ ] Unique session names for agents with the same title
+- [ ] Links in terminals, with Ctrl+Shift+O to list them
+- [ ] Search in a terminal, with Ctrl+Shift+F
+- [ ] Offering the map above, for a folder inside a project
+- [ ] Automatic sleep
+- [ ] Git worktrees for parallel edits
+- [ ] A settings screen
+- [ ] Free placement of nodes
+
+## Build, run and test
+
+Everything goes through [devenv](https://devenv.sh), which brings Rust, Zig 0.17 for `ghostty-vt`,
+the Slint tools and the libraries the window opens at run time.
+
+```sh
+devenv shell   # the only way in: it also puts builds under memory and CPU limits
+devenv up      # runs Cipó on a copy of examples/bike-shop
+devenv test    # clippy, tests and formatting
+```
+
+`devenv up` keeps its copy in `.devenv/state/bike-shop`; delete it to start over. Saved `.slint`
+files reload without a rebuild.
+
+To open a project of your own, run `cipo [project folder]` (the current folder by default). The
+other subcommands, `cipo mcp`, `session`, `turn` and `message`, are started by Claude Code.
+
+### Rex
+
+Cipó needs a running Rex server, tested against rex 1.0.1. It connects to the user's own one at
+`$XDG_RUNTIME_DIR/rex/server.sock`, or to the socket in `CIPO_REX_SOCKET`, and keeps a map's
+programs in one Rex session. Start the server outside `devenv shell`, so that its agents and
+terminals aren't under the build limits.
+
+The tests that start a Rex server of their own need `rex` on the `PATH`.
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `bin/cipo` | The program: the window, and the subcommands that Claude Code starts |
+| `lib/core` | Nodes, the rules for changing them, storage and undo |
+| `lib/rex` | The Rex client |
+| `lib/claude` | Starting Claude Code, its hooks, and the message for a recap |
+| `lib/mcp-client` | Claude's tools: the MCP server behind `cipo mcp` |
+| `lib/term` | Terminal state from `ghostty-vt`, drawn to images |
+| `lib/ui` | Generated Slint code, from the files in `lib/ui/slint` |
+| `examples/bike-shop` | A sample project |
+| `scripts/capped.sh` | The memory and CPU limits, for use outside `devenv shell` |
+
+Inside a crate, code is grouped by feature rather than by layer. `CLAUDE.md` describes each
+folder, how data flows through the program, and the code style.
