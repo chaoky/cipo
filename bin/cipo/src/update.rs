@@ -46,6 +46,12 @@ pub enum Message {
     DropRow(String, Drop),
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
+    /// A card was dragged this far on the map, in the map's own pixels.
+    PlaceCard {
+        node: String,
+        dx: f32,
+        dy: f32,
+    },
     /// What the settings screen chose.
     SaveSettings(cipo_core::Chosen),
     SwitchView,
@@ -174,6 +180,8 @@ pub(crate) enum Effect {
     Close(Terminal),
     /// Change the pins, as the model has them now.
     SavePins,
+    /// The same for the places of cards.
+    SavePlaces,
     /// Write these into `cipo.toml`.
     SaveSettings(cipo_core::Chosen),
     /// Make a git worktree for the node, and move its folder there.
@@ -350,6 +358,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::MoveRow(key, way) => return dragging::step(model, &key, way),
         Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
         Message::Minute(now) => return dozing::tick(model, now),
+        Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
@@ -405,6 +414,7 @@ impl Message {
             // The user can go on typing after it.
             | Self::Undo
             | Self::Minute(_)
+            | Self::PlaceCard { .. }
             | Self::SaveSettings(_)
             | Self::HideNotice
             | Self::Settled
@@ -458,6 +468,18 @@ impl Message {
         );
         answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
+}
+
+/// It stays where it was let go, on this computer, whatever the map's layout does around it.
+fn place_card(model: &mut Model, node: String, dx: f32, dy: f32) -> Vec<Effect> {
+    let map = layout::map(&model.graph(), &model.collapsed);
+    let map = layout::placed(map, &model.local.places);
+    let Some(card) = map.cards.iter().find(|card| card.id == node) else {
+        return vec![];
+    };
+    let place = [(card.x + dx).max(0.) as i32, (card.y + dy).max(0.) as i32];
+    model.local.places.insert(node, place);
+    vec![Effect::SavePlaces]
 }
 
 /// Only the order of rows changes.

@@ -378,6 +378,16 @@ impl Window {
         cipo.on_open(with_text(Message::Open));
         cipo.on_toggle(with_text(Message::Toggle));
         cipo.on_pin(with_text(Message::Pin));
+        cipo.on_place_card({
+            let send = send.clone();
+            move |node, dx, dy| {
+                send(Message::PlaceCard {
+                    node: node.into(),
+                    dx,
+                    dy,
+                })
+            }
+        });
         cipo.on_save_settings({
             let send = send.clone();
             move |max, sleep| {

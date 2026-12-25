@@ -23,6 +23,9 @@ pub struct Local {
     pub closing: Vec<Terminal>,
     #[serde(default)]
     pub nodes: BTreeMap<String, Running>,
+    /// Cards that the user has put on the map themselves, by node, in the map's own whole pixels.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, [i32; 2]>,
     /// Nodes that lead the tree.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<crate::pins::Pin>,

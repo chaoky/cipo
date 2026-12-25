@@ -170,6 +170,13 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::SavePlaces => {
+                let places = self.model.borrow().local.places.clone();
+                let saved = Local::update(&self.config.project, |local| local.places = places);
+                if let Ok(local) = saved {
+                    self.send(Message::Local(local));
+                }
+            }
             Effect::SavePins => {
                 let pins = self.model.borrow().local.pins.clone();
                 if let Ok(local) = Local::update(&self.config.project, |local| local.pins = pins) {

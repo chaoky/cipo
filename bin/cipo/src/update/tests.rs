@@ -965,3 +965,36 @@ fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
     model.focus = false;
     assert!(dozes(&mut model, 99 * 60));
 }
+
+#[test]
+fn a_card_that_is_dragged_stays_where_it_was_let_go() {
+    let mut model = sample();
+    let card = |model: &Model, id: &str| {
+        let map = layout::map(&model.graph(), &model.collapsed);
+        let map = layout::placed(map, &model.local.places);
+        let card = map.cards.into_iter().find(|card| card.id == id).unwrap();
+        (card.x, card.y, map.width)
+    };
+    let (x, y, width) = card(&model, "mail");
+    let moved = Message::PlaceCard {
+        node: "mail".into(),
+        dx: 40.,
+        dy: -20.,
+    };
+    assert!(matches!(
+        update(&mut model, moved)[..],
+        [Effect::SavePlaces]
+    ));
+    let (new_x, new_y, _) = card(&model, "mail");
+    assert_eq!(
+        (new_x, new_y),
+        ((x + 40.).floor(), (y - 20.).max(0.).floor())
+    );
+    let far = Message::PlaceCard {
+        node: "mail".into(),
+        dx: 5000.,
+        dy: 0.,
+    };
+    update(&mut model, far);
+    assert!(card(&model, "mail").2 > width, "the map grows to hold it");
+}

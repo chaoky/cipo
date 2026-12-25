@@ -160,7 +160,7 @@ pub(crate) fn view(model: &Model) -> Shown {
     let rows = layout::rows(&tree, &model.collapsed);
     let loose = layout::loose_rows(&tree);
     let selected = selected_row(model, rows.iter().chain(&loose));
-    let map = layout::map(&graph, &model.collapsed);
+    let map = layout::placed(layout::map(&graph, &model.collapsed), &model.local.places);
     let kinds = kinds(model);
     let followed = kinds
         .iter()

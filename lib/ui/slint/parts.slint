@@ -64,7 +64,7 @@ export component Press inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     // It can be dragged, and tells how far it went when it's let go.
     in property <bool> draggable;
-    callback dropped(dy: length, ctrl: bool);
+    callback dropped(dx: length, dy: length, ctrl: bool);
     // Also called for each click of a double click.
     callback clicked();
     callback double-clicked();
@@ -151,8 +151,8 @@ export component Press inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : not-allowed;
         pointer-event(event) => {
             // Further than a slip of the hand.
-            if (root.draggable && event.kind == PointerEventKind.up && event.button == PointerEventButton.left && abs(self.mouse-y - self.pressed-y) > 12px) {
-                root.dropped(self.mouse-y - self.pressed-y, event.modifiers.control);
+            if (root.draggable && event.kind == PointerEventKind.up && event.button == PointerEventButton.left && max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 12px) {
+                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
             }
         }
         clicked => {
