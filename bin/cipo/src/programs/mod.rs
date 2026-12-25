@@ -9,6 +9,7 @@ mod limit;
 mod recap;
 mod sleep;
 mod start;
+pub(crate) mod worktree;
 
 pub use agent::{agree_on_name, follow_session, note_turn, start_agent};
 pub use close::{ask_programs, close_terminal};

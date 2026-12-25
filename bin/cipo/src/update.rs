@@ -172,6 +172,8 @@ pub(crate) enum Effect {
     Close(Terminal),
     /// Change the pins, as the model has them now.
     SavePins,
+    /// Make a git worktree for the node, and move its folder there.
+    Worktree(String),
     /// Make the node for a fork. Its program copies this conversation when it first starts.
     Fork {
         command: Command,
@@ -491,6 +493,7 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
             vec![Effect::Apply(Command::Restore { node, kind })]
         }
         Verb::Resume => if_possible(model, verb, node, Effect::Start),
+        Verb::Worktree => if_possible(model, verb, node, Effect::Worktree),
         Verb::Fork => {
             let running = model.local.nodes.get(&node);
             let from = running.and_then(|running| running.claude_session.clone());
@@ -591,7 +594,13 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
         }
         Verb::RemoveEdge | Verb::MoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
-        Verb::Undo | Verb::Edit | Verb::Resume | Verb::Fork | Verb::Recap | Verb::Sleep => {}
+        Verb::Undo
+        | Verb::Edit
+        | Verb::Resume
+        | Verb::Fork
+        | Verb::Worktree
+        | Verb::Recap
+        | Verb::Sleep => {}
     }
     effects
 }

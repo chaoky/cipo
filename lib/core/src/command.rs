@@ -137,6 +137,8 @@ pub enum Verb {
     Recap,
     /// Starts a new agent with a copy of this one's conversation. It's a [`Command::Create`] of the copy.
     Fork,
+    /// Gives an agent or a terminal a git worktree of its own. It's a [`Command::Edit`] of its folder.
+    Worktree,
     Sleep,
     Archive,
     Restore,
@@ -158,11 +160,12 @@ pub enum Detail {
 
 impl Verb {
     /// What can be done to a node, but for its edges. In the order of its menu.
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Create,
         Self::Edit,
         Self::Resume,
         Self::Fork,
+        Self::Worktree,
         Self::Sleep,
         Self::Recap,
         Self::Archive,
@@ -180,6 +183,8 @@ impl Verb {
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
             Self::Resume | Self::Fork | Self::Recap | Self::Sleep | Self::Restore => false,
+            // Its folder can be changed back by hand, and the worktree stays.
+            Self::Worktree => false,
         }
     }
 
@@ -455,6 +460,7 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
         }
         // Only a conversation that's on this computer can be copied.
         Verb::Fork => is_agent && talk(now, node) == Talk::Here,
+        Verb::Worktree => node.kind != Kind::Note,
         _ => true,
     }
 }
@@ -519,6 +525,10 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
             .or_else(|| unsent(now, node)),
         Verb::Resume => cannot_resume(now, node),
         Verb::Fork => (!now.has_rex).then_some(Refusal::NoRex),
+        // Its program would go on in the old folder.
+        Verb::Worktree => terminal(now, node).map(|_| {
+            Refusal::Wrong("Put it to sleep first, so it starts in its new folder.".into())
+        }),
         // Claude Code takes a message at any time, and the user has asked for it, whatever the limit.
         Verb::Recap => (!now.has_rex).then_some(Refusal::NoRex),
     }

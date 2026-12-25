@@ -4,7 +4,7 @@ use crate::{
     update::Message, update::update, view::view, watch::watch, window::Window,
 };
 use anyhow::Result;
-use cipo_core::{Actor, Command, Done, Local, Programs, Refusal, store};
+use cipo_core::{Actor, Command, Done, Edit, Local, Programs, Refusal, store};
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
@@ -176,6 +176,10 @@ impl App {
                     self.send(Message::Local(local));
                 }
             }
+            Effect::Worktree(node) => {
+                let applied = self.worktree(&node);
+                self.send(Message::Applied(applied));
+            }
             Effect::Fork { command, from } => {
                 let applied = self.apply(command).and_then(|done| {
                     self.note_fork(&done.node, from)
@@ -294,6 +298,27 @@ impl App {
         let shown = view(&self.model.borrow());
         self.pane.follow(shown.focus.as_ref());
         self.window.show(shown);
+    }
+
+    /// Makes it, and then moves the node there.
+    fn worktree(&self, id: &str) -> Result<Done, Failed> {
+        let broken = |error: anyhow::Error| Failed::Broken(format!("No worktree: {error:#}"));
+        let model = self.model.borrow();
+        let node = model
+            .project
+            .get(id)
+            .ok_or_else(|| Failed::Refused(Refusal::NoNode(id.into())))?;
+        let (dir, seen) = (model.project.dir_of(node), node.version());
+        drop(model);
+        let new = programs::worktree::make(&self.config.project, &dir, id).map_err(broken)?;
+        let edit = Edit {
+            node: id.into(),
+            seen,
+            title: None,
+            text: None,
+            dir: Some(new),
+        };
+        self.apply(Command::Edit(edit))
     }
 
     /// Before anybody can open the fork.

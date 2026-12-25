@@ -564,6 +564,7 @@ fn verb(verb: ui::Verb) -> Verb {
     match verb {
         ui::Verb::Resume => Verb::Resume,
         ui::Verb::Fork => Verb::Fork,
+        ui::Verb::Worktree => Verb::Worktree,
         ui::Verb::Sleep => Verb::Sleep,
         ui::Verb::Recap => Verb::Recap,
         ui::Verb::Archive => Verb::Archive,
