@@ -1,11 +1,14 @@
-//! How to start Claude Code for a node, and to talk with it. Only builds the texts for that.
+//! Claude Code: how to start it for a node, what its hooks are told, and how to talk with it.
 
-mod recap;
+mod message;
 mod screen;
 
-pub use recap::{RECAP, message_line};
-pub use screen::has_unsent_text;
+pub(crate) use message::message_line;
+pub(crate) use screen::has_unsent_text;
 
+use crate::{
+    Agent, Conversation, Hook, MESSAGE_COMMAND, Opened, SESSION_COMMAND, SetupFile, TURN_COMMAND,
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,116 +16,55 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Environment variables that tell `cipo mcp` which project and node it's for.
-pub const PROJECT: &str = "CIPO_PROJECT";
-pub const NODE: &str = "CIPO_NODE";
-/// Where Rex listens, if not in its usual place.
-pub const SOCKET: &str = "CIPO_REX_SOCKET";
-
-/// The subcommand of `cipo` that takes in what Claude Code says as a conversation starts.
-pub const SESSION_COMMAND: &str = "session";
-/// The one that notes that something was said in a conversation.
-pub const TURN_COMMAND: &str = "turn";
-/// The one that's asked before an agent sends a message.
-pub const MESSAGE_COMMAND: &str = "message";
 /// The environment variable that tells a hook where its Claude Code takes messages.
-pub const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
+pub(crate) const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
+/// Where its plugin is written.
+pub(crate) const SETUP_FOLDER: &str = "claude-plugin";
 
-/// Everything needed to start an agent.
-pub struct Agent<'a> {
-    pub node: &'a str,
-    pub title: &'a str,
-    pub project: &'a Path,
-    /// The `cipo` program, which is also the MCP server.
-    pub cipo: &'a Path,
-    /// Where Rex listens, so that the MCP server can start agents too.
-    pub socket: &'a Path,
-    /// The folder with [`plugin`] in it.
-    pub plugin: &'a Path,
-    pub conversation: &'a Conversation,
+pub(crate) fn command(agent: &Agent) -> Vec<String> {
+    let tools = tools(agent);
+    let setup = agent.setup.to_string_lossy();
+    let rest = [
+        "--name",
+        agent.title,
+        "--mcp-config",
+        &tools,
+        "--plugin-dir",
+        &setup,
+    ];
+    let options = options(agent.conversation);
+    let all = ["claude"].into_iter().chain(options).chain(rest);
+    all.map(str::to_owned).collect()
 }
 
-/// Claude Code's own ID for a conversation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Conversation {
-    New(String),
-    Old(String),
-    /// A copy of the conversation `from`, with an ID of its own.
-    Fork {
-        from: String,
-        id: String,
-    },
-}
-
-impl Conversation {
-    pub fn fresh() -> Self {
-        Self::New(uuid::Uuid::new_v4().to_string())
-    }
-
-    pub fn id(&self) -> &str {
-        match self {
-            Self::New(id) | Self::Old(id) | Self::Fork { id, .. } => id,
-        }
-    }
-
-    /// How Claude Code is told which conversation it is.
-    fn options(&self) -> Vec<&str> {
-        match self {
-            Self::New(id) => vec!["--session-id", id],
-            Self::Old(id) => vec!["--resume", id],
-            Self::Fork { from, id } => vec!["--resume", from, "--fork-session", "--session-id", id],
+/// How Claude Code is told which conversation it is.
+fn options(conversation: &Conversation) -> Vec<&str> {
+    match conversation {
+        Conversation::New(id) => vec!["--session-id", id],
+        Conversation::Old(id) => vec!["--resume", id],
+        Conversation::Fork { from, id } => {
+            vec!["--resume", from, "--fork-session", "--session-id", id]
         }
     }
 }
 
-impl Agent<'_> {
-    pub fn command(&self) -> Vec<String> {
-        let tools = self.tools();
-        let plugin = self.plugin.to_string_lossy();
-        let rest = [
-            "--name",
-            self.title,
-            "--mcp-config",
-            &tools,
-            "--plugin-dir",
-            &plugin,
-        ];
-        let options = self.conversation.options();
-        let all = ["claude"].into_iter().chain(options).chain(rest);
-        all.map(str::to_owned).collect()
-    }
-
-    /// Which node this is, for the programs that Claude Code starts.
-    pub fn env(&self) -> Vec<(String, String)> {
-        [
-            (PROJECT, self.project.to_string_lossy()),
-            (NODE, self.node.into()),
-            (SOCKET, self.socket.to_string_lossy()),
-        ]
-        .map(|(name, value)| (name.into(), value.into_owned()))
-        .into()
-    }
-
-    /// Tells Claude Code to start `cipo mcp` for this node, and to have its tools at hand without
-    /// searching for them.
-    fn tools(&self) -> String {
-        let env: BTreeMap<_, _> = self.env().into_iter().collect();
-        json!({ "mcpServers": { "cipo": {
-            "command": self.cipo,
-            "args": ["mcp"],
-            "env": env,
-            "alwaysLoad": true,
-        }}})
-        .to_string()
-    }
+/// Tells Claude Code to start `cipo mcp` for this node, and to have its tools at hand without searching for
+/// them.
+fn tools(agent: &Agent) -> String {
+    let env: BTreeMap<_, _> = agent.env().into_iter().collect();
+    json!({ "mcpServers": { "cipo": {
+        "command": agent.cipo,
+        "args": ["mcp"],
+        "env": env,
+        "alwaysLoad": true,
+    }}})
+    .to_string()
 }
 
-/// The files of a Claude Code plugin, by their place in its folder. Its hooks run `cipo session` when a
-/// conversation starts, as `/clear` does with another ID, `cipo turn` when it gets a prompt, and `cipo message`
-/// before a message is sent.
+/// A Claude Code plugin. Its `SessionStart` hook also runs when `/clear` starts a conversation with another ID.
 ///
 /// A plugin, because the user's own `claude` may already be given a `--settings`.
-pub fn plugin(cipo: &Path) -> [(&'static str, String); 2] {
+pub(crate) fn setup_files(cipo: &Path) -> Vec<SetupFile> {
     let cipo = quoted(&cipo.to_string_lossy());
     let run = |command| {
         let command = format!("{cipo} {command}");
@@ -134,9 +76,13 @@ pub fn plugin(cipo: &Path) -> [(&'static str, String); 2] {
         "PreToolUse": [{ "matcher": "SendMessage", "hooks": run(MESSAGE_COMMAND) }],
     }});
     let about = json!({ "name": "cipo", "description": "Keeps Cipó's map up to date" });
-    [
-        (".claude-plugin/plugin.json", about.to_string()),
-        ("hooks/hooks.json", hooks.to_string()),
+    let file = |path, text: Value| SetupFile {
+        path,
+        text: text.to_string(),
+    };
+    vec![
+        file(".claude-plugin/plugin.json", about),
+        file("hooks/hooks.json", hooks),
     ]
 }
 
@@ -145,15 +91,7 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// A conversation that has just been opened, from what Claude Code tells a hook.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Opened {
-    pub session: String,
-    /// It was just made, also by `/clear`, so nothing was said there yet.
-    pub is_new: bool,
-}
-
-pub fn opened(hook_input: &str) -> Option<Opened> {
+pub(crate) fn opened(hook_input: &str) -> Option<Opened> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(Opened {
         session: session_of(hook_input)?,
@@ -161,35 +99,40 @@ pub fn opened(hook_input: &str) -> Option<Opened> {
     })
 }
 
-/// The conversation that a hook is about.
-pub fn session_of(hook_input: &str) -> Option<String> {
+pub(crate) fn session_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(input["session_id"].as_str()?.to_owned())
 }
 
-/// The session's name, as `/rename` or Claude Code itself left it.
-pub fn title_of(hook_input: &str) -> Option<String> {
+pub(crate) fn title_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(input["session_title"].as_str()?.to_owned())
 }
 
-/// A hook's answer that gives the session this name, as `/rename` would. `event` is the hook's own.
-pub fn renamed(event: &str, title: &str) -> String {
+/// A hook's answer that gives the session this name, as `/rename` would.
+pub(crate) fn renamed(hook: Hook, title: &str) -> String {
     json!({ "hookSpecificOutput": {
-        "hookEventName": event,
+        "hookEventName": event(hook),
         "sessionTitle": title,
     }})
     .to_string()
 }
 
-/// The name that a message is about to go to, from the same.
-pub fn receiver_of(hook_input: &str) -> Option<String> {
+/// Claude Code's name for the event that runs the hook.
+fn event(hook: Hook) -> &'static str {
+    match hook {
+        Hook::Session => "SessionStart",
+        Hook::Turn => "UserPromptSubmit",
+    }
+}
+
+pub(crate) fn receiver_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
     Some(input["tool_input"]["to"].as_str()?.to_owned())
 }
 
-/// A hook's answer that stops a tool. Claude reads the reason.
-pub fn refusal(reason: &str) -> String {
+/// A hook's answer that stops a tool.
+pub(crate) fn refusal(reason: &str) -> String {
     json!({ "hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
@@ -198,15 +141,14 @@ pub fn refusal(reason: &str) -> String {
     .to_string()
 }
 
-/// Where Claude Code keeps what it knows, transcripts among them.
-pub fn config_folder() -> PathBuf {
+pub(crate) fn folder() -> PathBuf {
     let own = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     own.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".claude"))
 }
 
-/// The conversations that can go on. Their transcripts are in one folder per working directory, whose name
-/// Claude Code makes up, so this looks in all of them.
-pub fn transcripts(config: &Path) -> BTreeSet<String> {
+/// Transcripts are in one folder per working directory, whose name Claude Code makes up, so this looks in all
+/// of them.
+pub(crate) fn transcripts(config: &Path) -> BTreeSet<String> {
     let folders = fs::read_dir(config.join("projects"));
     let folders = folders.into_iter().flatten().flatten();
     let files = folders.filter_map(|folder| fs::read_dir(folder.path()).ok());
@@ -219,18 +161,19 @@ pub fn transcripts(config: &Path) -> BTreeSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Harness, NODE, PROJECT, SOCKET};
 
     fn command(conversation: &Conversation) -> Vec<String> {
-        Agent {
+        let agent = Agent {
             node: "7f3a",
             title: "Email \"receipts\"",
             project: Path::new("/home/me/my shop"),
             cipo: Path::new("/bin/cipo"),
             socket: Path::new("/run/rex.sock"),
-            plugin: Path::new("/plugin"),
+            setup: Path::new("/plugin"),
             conversation,
-        }
-        .command()
+        };
+        Harness::ClaudeCode.command(&agent)
     }
 
     #[test]
@@ -267,7 +210,7 @@ mod tests {
                 "Email \"receipts\""
             ]
         );
-        let tools: serde_json::Value = serde_json::from_str(&command[6]).unwrap();
+        let tools: Value = serde_json::from_str(&command[6]).unwrap();
         let server = &tools["mcpServers"]["cipo"];
         assert_eq!(server["alwaysLoad"], true);
         assert_eq!(command[7..], ["--plugin-dir", "/plugin"]);
@@ -286,8 +229,9 @@ mod tests {
 
     #[test]
     fn a_hook_reports_each_conversation() {
-        let [_, (_, hooks)] = plugin(Path::new("/it's here/cipo"));
-        let hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
+        let files = Harness::ClaudeCode.setup_files(Path::new("/it's here/cipo"));
+        let hooks = files.iter().find(|file| file.path == "hooks/hooks.json");
+        let hooks: Value = serde_json::from_str(&hooks.unwrap().text).unwrap();
         let hook = &hooks["hooks"]["SessionStart"][0]["hooks"][0];
         assert_eq!(hook["command"], r"'/it'\''s here/cipo' session");
         let hook = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0];
@@ -330,7 +274,7 @@ mod tests {
     fn a_hook_reads_the_session_name_and_can_give_it_another() {
         assert_eq!(title_of(r#"{"session_title":"Pay"}"#), Some("Pay".into()));
         assert_eq!(title_of("{}"), None);
-        let answer: Value = serde_json::from_str(&renamed("UserPromptSubmit", "Card")).unwrap();
+        let answer: Value = serde_json::from_str(&renamed(Hook::Turn, "Card")).unwrap();
         assert_eq!(answer["hookSpecificOutput"]["sessionTitle"], "Card");
         assert_eq!(
             answer["hookSpecificOutput"]["hookEventName"],

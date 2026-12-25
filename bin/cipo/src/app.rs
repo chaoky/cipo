@@ -143,7 +143,8 @@ impl App {
     }
 
     fn look_for_transcripts(&self) {
-        let transcripts = claude::transcripts(&self.config.claude_folder);
+        let config = &self.config;
+        let transcripts = config.harness.transcripts(&config.harness_folder);
         self.take(Message::Transcripts(transcripts));
     }
 

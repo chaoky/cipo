@@ -90,7 +90,7 @@ in
         ./Cargo.toml
         ./lib/core
         ./lib/rex
-        ./lib/claude
+        ./lib/harness
         ./lib/mcp-client
         ./lib/term
         ./lib/ui/build.rs

@@ -18,7 +18,7 @@ i-slint-backend-testing = "=1.19.1"
 
 # `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
-claude = { path = "lib/claude" }
+harness = { path = "lib/harness" }
 mcp-client = { path = "lib/mcp-client" }
 rex = { path = "lib/rex" }
 cipo-core = { path = "lib/core" }
