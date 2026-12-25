@@ -3,6 +3,7 @@
 mod grid;
 mod input;
 mod keys;
+mod links;
 
 use crate::{
     programs::{Ask, View},
@@ -11,13 +12,15 @@ use crate::{
 };
 use cipo_core::Node;
 use input::{Act, Mode, Pointer, Wheel};
+use links::{Opening, opening};
 use rex::{Input, Place, Size};
+use slint::ComponentHandle;
 use slint::{
-    Image, Model, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
+    Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use term::{Event, Frame, Screen};
+use term::{Event, Frame, Link, Screen};
 use tokio::sync::mpsc::UnboundedSender;
 
 const FONT: &str = "monospace";
@@ -55,6 +58,14 @@ struct State {
     mode: Mode,
     pointer: Pointer,
     wheel: Wheel,
+    /// The links that Ctrl+Shift+O listed, while the list shows.
+    links: Option<Listed>,
+}
+
+struct Listed {
+    links: Vec<Link>,
+    /// The one that waits for Enter, because its text names another site.
+    asking: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -182,6 +193,13 @@ impl Pane {
                     window.invoke_copy(text.into());
                 }
             }
+            Event::Links(links) => {
+                self.state.borrow_mut().links = Some(Listed {
+                    links,
+                    asking: None,
+                });
+                self.show_links("");
+            }
             Event::Unreadable { view, reason } => return self.unreadable(view, reason),
             // The thread is gone, and with it every terminal. That's a bug worth a loud end.
             Event::Broken(reason) => panic!("the terminal can't be drawn: {reason}"),
@@ -238,6 +256,12 @@ impl Pane {
     }
 
     pub(crate) fn key(&self, event: &KeyEvent, down: bool) {
+        if self.state.borrow().links.is_some() {
+            if down {
+                self.link_key(event);
+            }
+            return;
+        }
         let mode = self.state.borrow().mode;
         self.run(input::key(event, down, mode), (0., 0.));
     }
@@ -273,7 +297,118 @@ impl Pane {
             Some(Act::Press) => self.screen.press(x, y),
             Some(Act::Drag) => self.screen.drag(x, y),
             Some(Act::Restart) => self.show_again(true),
+            Some(Act::Links) => self.screen.links(),
         }
+    }
+
+    /// While the list of links shows, the keys are for it.
+    fn link_key(&self, event: &KeyEvent) {
+        let text = event.text.as_str();
+        let asking = self
+            .state
+            .borrow()
+            .links
+            .as_ref()
+            .and_then(|listed| listed.asking);
+        match (text.parse::<usize>(), asking) {
+            (Ok(number), _) => self.open_link(number),
+            (_, Some(number)) if keys::is(text, slint::platform::Key::Return) => {
+                self.open_anyway(number)
+            }
+            _ if keys::is(text, slint::platform::Key::Escape) => self.close_links(),
+            _ => {}
+        }
+    }
+
+    /// By its number in the list, counted from 1.
+    pub(crate) fn open_link(&self, number: usize) {
+        let link = self
+            .state
+            .borrow()
+            .links
+            .as_ref()
+            .and_then(|l| l.links.get(number.wrapping_sub(1)).cloned());
+        let Some(link) = link else {
+            return;
+        };
+        match opening(&link) {
+            Opening::Open(url) => self.open_anyway_url(&url),
+            Opening::Ask { named, goes } => {
+                if let Some(listed) = &mut self.state.borrow_mut().links {
+                    listed.asking = Some(number);
+                }
+                self.show_links(&format!(
+                    "{number} says {named}, but it opens {goes}. Enter opens it anyway."
+                ));
+            }
+            Opening::Refused(why) => self.show_links(&why),
+        }
+    }
+
+    fn open_anyway(&self, number: usize) {
+        let link = self
+            .state
+            .borrow()
+            .links
+            .as_ref()
+            .and_then(|l| l.links.get(number - 1).cloned());
+        if let Some(link) = link {
+            self.open_anyway_url(&link.url);
+        }
+    }
+
+    fn open_anyway_url(&self, url: &str) {
+        match links::open(url) {
+            Ok(()) => self.close_links(),
+            Err(error) => self.show_links(&format!("It didn't open: {error}")),
+        }
+    }
+
+    fn close_links(&self) {
+        self.state.borrow_mut().links = None;
+        self.show_links("");
+    }
+
+    fn show_links(&self, question: &str) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let state = self.state.borrow();
+        let listed = state
+            .links
+            .as_ref()
+            .map_or(&[][..], |listed| &listed.links[..]);
+        let items: Vec<_> = listed
+            .iter()
+            .take(9)
+            .enumerate()
+            .map(|(at, link)| crate::ui::TermLink {
+                number: at as i32 + 1,
+                text: link.text.as_str().into(),
+                site: links::site(&link.url).into(),
+            })
+            .collect();
+        let cipo = window.global::<crate::ui::Cipo>();
+        let none = state
+            .links
+            .as_ref()
+            .is_some_and(|listed| listed.links.is_empty());
+        let question = if none {
+            "No links on the screen."
+        } else {
+            question
+        };
+        let items = if none {
+            vec![crate::ui::TermLink {
+                number: 0,
+                text: question.into(),
+                site: "".into(),
+            }]
+        } else {
+            items
+        };
+        cipo.set_terminal_links(ModelRc::new(VecModel::from(items)));
+        cipo.set_link_question(if none { "".into() } else { question.into() });
     }
 
     fn paste(&self) {

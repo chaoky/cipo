@@ -23,6 +23,8 @@ pub(super) enum Act {
     Drag,
     /// Starts a new program.
     Restart,
+    /// Lists the links on the screen.
+    Links,
 }
 
 /// What the terminal is up to.
@@ -65,6 +67,7 @@ fn shortcut(event: &KeyEvent, mode: Mode) -> Option<Act> {
     match event.text.to_lowercase().as_str() {
         "c" if ctrl && shift => Some(Act::Copy),
         "v" if ctrl && shift => Some(Act::Paste),
+        "o" if ctrl && shift => Some(Act::Links),
         _ if shift && is(Named::Insert) => Some(Act::Paste),
         _ if shift && !mode.alternate && is(Named::PageUp) => Some(Act::Scroll(-page)),
         _ if shift && !mode.alternate && is(Named::PageDown) => Some(Act::Scroll(page)),
@@ -229,6 +232,7 @@ mod tests {
     #[test]
     fn copy_and_paste_leave_ctrl_c_to_the_program() {
         assert_eq!(key(&typed('C', true, true), true, SHELL), Some(Act::Copy));
+        assert_eq!(key(&typed('O', true, true), true, CLAUDE), Some(Act::Links));
         assert_eq!(key(&typed('C', true, true), false, SHELL), None);
         assert_eq!(key(&typed('V', true, true), true, SHELL), Some(Act::Paste));
         let interrupt = key(&typed('c', false, true), true, SHELL);

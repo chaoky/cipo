@@ -127,6 +127,10 @@ impl<'a> Worker<'a> {
                 (self.events)(Event::Copied(text));
                 false
             }
+            Done::Links(links) => {
+                (self.events)(Event::Links(links));
+                false
+            }
         }
     }
 
@@ -205,6 +209,7 @@ enum Done {
     Changed,
     Nothing,
     Copied(String),
+    Links(Vec<crate::Link>),
 }
 
 /// The commands that need a terminal.
@@ -229,6 +234,7 @@ fn use_terminal(
         Command::Copy => {
             return Ok(selected_text(terminal)?.map_or(Done::Nothing, Done::Copied));
         }
+        Command::Links => return Ok(Done::Links(crate::links::links(terminal)?)),
         _ => {}
     }
     Ok(Done::Changed)

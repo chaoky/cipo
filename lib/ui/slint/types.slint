@@ -66,6 +66,14 @@ export struct NodeInfo {
     attention: string,
 }
 
+// A link that the terminal shows, numbered for the keyboard.
+export struct TermLink {
+    number: int,
+    text: string,
+    // Where it goes, as a site.
+    site: string,
+}
+
 export struct TreeRow {
     // A node can have several rows, and each has its own.
     key: string,
@@ -523,6 +531,10 @@ export global Cipo {
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;
+    // The terminal's links after Ctrl+Shift+O, and what to know before one opens.
+    in property <[TermLink]> terminal-links;
+    in property <string> link-question;
+    callback open-link(number: int);
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);

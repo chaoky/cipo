@@ -471,7 +471,11 @@ impl Window {
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.mouse(&event, (x, y)))
         });
-        cipo.on_screen_wheel(move |event, x, y| with(&|pane| pane.wheel(&event, (x, y))));
+        cipo.on_screen_wheel({
+            let with = with.clone();
+            move |event, x, y| with(&|pane| pane.wheel(&event, (x, y)))
+        });
+        cipo.on_open_link(move |number| with(&|pane| pane.open_link(number as usize)));
     }
 }
 

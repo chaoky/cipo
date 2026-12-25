@@ -20,6 +20,8 @@ pub(crate) enum Command {
     Press(f64, f64),
     Drag(f64, f64),
     Copy,
+    /// Answered with [`Event::Links`].
+    Links,
     Stop,
 }
 
@@ -32,6 +34,8 @@ pub enum Event {
     },
     Frame(Frame),
     Copied(String),
+    /// What [`Screen::links`] found on the screen.
+    Links(Vec<crate::Link>),
     /// This stream can't be read any more. Start a new one.
     Unreadable {
         view: u64,
@@ -111,6 +115,10 @@ impl Screen {
     }
     pub fn drag(&self, x: f64, y: f64) {
         self.send(Command::Drag(x, y));
+    }
+    /// Answers with [`Event::Links`]: the links that the screen shows now.
+    pub fn links(&self) {
+        self.send(Command::Links);
     }
     /// Answers with [`Event::Copied`] if something is selected.
     pub fn copy(&self) {
