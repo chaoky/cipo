@@ -233,6 +233,10 @@ export global Cipo {
     callback open(id: string);
     callback toggle(id: string);
     callback pin(id: string);
+    // Alt with an arrow key on a row: "up", "down", "in" or "out".
+    callback move-row(key: string, way: string);
+    // A dragged row was let go this many rows from the top of the tree.
+    callback drop-row(key: string, at: float, ctrl: bool);
     callback switch-view();
     callback next-needing();
     // The node whose edge leads to the new one, or an empty text for none.

@@ -28,6 +28,8 @@ pub enum Command {
     },
     AddEdge(NewEdge),
     RemoveEdge(Link),
+    /// Moves an edge to another source, or to another place among its source's edges.
+    MoveEdge(crate::edges::moves::EdgeMove),
     /// Changes a kind of edge everywhere it's used.
     EditKind {
         kind: String,
@@ -123,6 +125,8 @@ pub enum Verb {
     Delete,
     AddEdge,
     RemoveEdge,
+    /// What dragging a row does.
+    MoveEdge,
     /// Of an edge, whatever nodes have it.
     EditKind,
     /// Of an earlier change, whatever node it was about.
@@ -170,7 +174,9 @@ impl Verb {
     /// something isn't, nor is the user's own typing.
     pub fn is_destructive(self, by: &Actor) -> bool {
         match self {
-            Self::Delete | Self::Archive | Self::RemoveEdge | Self::EditKind => true,
+            Self::Delete | Self::Archive | Self::RemoveEdge | Self::MoveEdge | Self::EditKind => {
+                true
+            }
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
             Self::Resume | Self::Fork | Self::Recap | Self::Sleep | Self::Restore => false,
@@ -280,6 +286,10 @@ pub enum Refusal {
     SameEdge(Link),
     NoEdge(Link),
     OwnEdge,
+    /// A node can't be moved into something inside it. With its title.
+    IntoItself {
+        title: String,
+    },
     /// With the name that no kind of edge has.
     NoKind(String),
     /// Two kinds can't share a name. With the label of the one that has it.
@@ -348,6 +358,10 @@ impl fmt::Display for Refusal {
                 )
             }
             Self::OwnEdge => f.write_str("An edge can't lead to its own node."),
+            Self::IntoItself { title } => write!(
+                f,
+                "\"{title}\" can't go inside something that's inside it. Hold Ctrl to add an edge instead."
+            ),
             Self::NoKind(kind) => write!(f, "There is no kind of edge called \"{kind}\"."),
             Self::KindExists(kind) => write!(f, "\"{kind}\" already exists."),
             Self::Settings(problem) => write!(f, "Kinds can't be changed: {problem}"),
@@ -461,6 +475,7 @@ pub(crate) fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change
         Command::Delete { node, seen } => delete(now, &node, seen, actor),
         Command::AddEdge(new) => edges::add(now, new, actor),
         Command::RemoveEdge(link) => edges::remove(now, &link, actor),
+        Command::MoveEdge(moving) => edges::moves::move_edge(now, &moving, actor),
         Command::EditKind { kind, name, line } => {
             edges::edit_kind(now, &kind, name.as_deref(), line)
         }
@@ -487,6 +502,7 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
         | Verb::Edit
         | Verb::AddEdge
         | Verb::RemoveEdge
+        | Verb::MoveEdge
         | Verb::EditKind
         | Verb::Undo => None,
         Verb::Restore => file_in_the_way(now, verb, node),

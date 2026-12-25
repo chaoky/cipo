@@ -7,6 +7,7 @@
 
 mod app;
 mod config;
+mod dragging;
 mod edges;
 mod editing;
 mod model;

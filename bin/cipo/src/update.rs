@@ -1,5 +1,6 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
+use crate::dragging::{self, Drop, Step};
 use crate::{
     edges,
     edges::Field,
@@ -38,6 +39,10 @@ pub enum Message {
     Toggle(String),
     /// Pins the node, or takes its pin away.
     Pin(String),
+    /// Alt with an arrow key, on the row with this key.
+    MoveRow(String, Step),
+    /// A row with this key was dragged and let go.
+    DropRow(String, Drop),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -331,6 +336,8 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::Local(local) => use_local(model, local),
         Message::Pin(node) => return pin(model, &node),
+        Message::MoveRow(key, way) => return dragging::step(model, &key, way),
+        Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -359,6 +366,8 @@ impl Message {
             | Self::Open(_)
             | Self::Toggle(_)
             | Self::Pin(_)
+            | Self::MoveRow(..)
+            | Self::DropRow(..)
             | Self::SwitchView
             | Self::ToggleArchive
             | Self::NextNeeding
@@ -463,6 +472,7 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
         | Verb::Edit
         | Verb::AddEdge
         | Verb::RemoveEdge
+        | Verb::MoveEdge
         | Verb::EditKind
         | Verb::Undo => vec![],
         Verb::Archive => {
@@ -572,7 +582,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
             search::added(model, &before);
             effects.extend(edges::added(model, &before));
         }
-        Verb::RemoveEdge | Verb::EditKind => {}
+        Verb::RemoveEdge | Verb::MoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
         Verb::Undo | Verb::Edit | Verb::Resume | Verb::Fork | Verb::Recap | Verb::Sleep => {}
     }

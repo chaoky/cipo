@@ -857,3 +857,76 @@ fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
     assert_eq!(first(&model), "fresh");
     assert!(!model.local.is_pinned("root"));
 }
+
+#[test]
+fn alt_and_the_arrow_keys_move_a_row_as_dragging_does() {
+    let mut model = sample();
+    let rows: Vec<_> = layout::rows(&model.tree(), &model.collapsed)
+        .into_iter()
+        .map(|row| row.key)
+        .collect();
+    // A row two levels down, with a sibling above it.
+    let key = rows
+        .iter()
+        .find(|key| {
+            let way: Vec<_> = key.split('/').collect();
+            way.len() == 3
+                && rows.iter().any(|other| {
+                    let o: Vec<_> = other.split('/').collect();
+                    o.len() == 3
+                        && o[1] == way[1]
+                        && rows.iter().position(|r| r == other)
+                            < rows.iter().position(|r| r == *key)
+                })
+        })
+        .expect("bike-shop has one")
+        .clone();
+    let way: Vec<_> = key.split('/').map(String::from).collect();
+    let moved = |effects: Vec<Effect>| match &effects[..] {
+        [Effect::Apply(Command::MoveEdge(moving))] => moving.clone(),
+        other => panic!("{other:?}"),
+    };
+    let up = moved(update(&mut model, Message::MoveRow(key.clone(), Step::Up)));
+    assert_eq!((&up.link.from, &up.link.to), (&way[1], &way[2]));
+    assert!(matches!(up.to, cipo_core::Moved::At(_)));
+    let out = moved(update(&mut model, Message::MoveRow(key.clone(), Step::Out)));
+    assert_eq!(out.to, cipo_core::Moved::Under(way[0].clone()));
+    let into = moved(update(&mut model, Message::MoveRow(key.clone(), Step::In)));
+    assert!(matches!(into.to, cipo_core::Moved::Under(_)));
+
+    // A row at the top has no source to leave.
+    let top = rows.iter().find(|key| key.split('/').count() == 2).unwrap();
+    assert!(update(&mut model, Message::MoveRow(top.clone(), Step::Out)).is_empty());
+    assert!(
+        model
+            .problems
+            .refused
+            .as_ref()
+            .unwrap()
+            .contains("at the top already")
+    );
+
+    // Dropped onto the middle of the root's row: under the root.
+    let dropped = update(
+        &mut model,
+        Message::DropRow(
+            key.clone(),
+            Drop {
+                at: 0.5,
+                ctrl: false,
+            },
+        ),
+    );
+    assert_eq!(moved(dropped).to, cipo_core::Moved::Under(way[0].clone()));
+    let added = update(
+        &mut model,
+        Message::DropRow(
+            key,
+            Drop {
+                at: 0.5,
+                ctrl: true,
+            },
+        ),
+    );
+    assert!(matches!(added[..], [Effect::Apply(Command::AddEdge(_))]));
+}

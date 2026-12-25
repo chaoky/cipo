@@ -5,6 +5,8 @@ import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
+    // Its place in the tree, counted from the top.
+    in property <int> index;
     callback add(x: length, y: length);
     private property <bool> naming: Cipo.naming && Cipo.naming-row == root.item.key;
     private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered || pin.hovered;
@@ -36,6 +38,10 @@ component Row inherits Rectangle {
         double-clicked => {
             root.rename();
         }
+        draggable: !Cipo.archive;
+        dropped(dy, ctrl) => {
+            Cipo.drop-row(root.item.key, root.index + 0.5 + dy / root.height, ctrl);
+        }
         activated => {
             if (root.item.selected) {
                 Cipo.open(root.item.node.id);
@@ -47,6 +53,12 @@ component Row inherits Rectangle {
             if (event.text == Key.F2) {
                 root.rename();
                 return accept;
+            }
+            if (event.modifiers.alt && !Cipo.archive) {
+                if (event.text == Key.UpArrow) { Cipo.move-row(root.item.key, "up"); return accept; }
+                if (event.text == Key.DownArrow) { Cipo.move-row(root.item.key, "down"); return accept; }
+                if (event.text == Key.RightArrow) { Cipo.move-row(root.item.key, "in"); return accept; }
+                if (event.text == Key.LeftArrow) { Cipo.move-row(root.item.key, "out"); return accept; }
             }
             return reject;
         }
@@ -522,8 +534,9 @@ export component Sidebar inherits Rectangle {
             VerticalLayout {
                 alignment: start;
 
-                for item in Cipo.rows: Row {
+                for item[at] in Cipo.rows: Row {
                     item: item;
+                    index: at;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }

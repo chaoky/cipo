@@ -1,5 +1,6 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
+use crate::dragging::{Drop, Step};
 use crate::{
     edges::Field, edges::TableMessage, editing::source, terminal::Pane, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
@@ -375,6 +376,22 @@ impl Window {
         cipo.on_open(with_text(Message::Open));
         cipo.on_toggle(with_text(Message::Toggle));
         cipo.on_pin(with_text(Message::Pin));
+        cipo.on_move_row({
+            let send = send.clone();
+            move |key, way| {
+                let step = match way.as_str() {
+                    "up" => Step::Up,
+                    "down" => Step::Down,
+                    "in" => Step::In,
+                    _ => Step::Out,
+                };
+                send(Message::MoveRow(key.into(), step));
+            }
+        });
+        cipo.on_drop_row({
+            let send = send.clone();
+            move |key, at, ctrl| send(Message::DropRow(key.into(), Drop { at, ctrl }))
+        });
         cipo.on_go_to_main(with_text(Message::GoToMain));
         cipo.on_go_to(with_text(Message::GoTo));
         cipo.on_follow(with_text(Message::Follow));

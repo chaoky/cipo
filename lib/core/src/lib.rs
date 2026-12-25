@@ -20,6 +20,7 @@ pub use command::{
     Programs, Refusal, Source, Verb, Way, available, fork,
 };
 pub use edges::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
+pub use edges::moves::{EdgeMove, Moved};
 pub use edges::offers::offers;
 pub use map::graph::{Collapsed, Graph};
 pub use map::layout;
