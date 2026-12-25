@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the mock into mock/dist: index.html, cipo_mock.js and cipo_mock_bg.wasm.
-# Needs: rustup target add wasm32-unknown-unknown; cargo install wasm-bindgen-cli --version 0.2.130
-# Optional: wasm-opt (binaryen) makes the .wasm smaller.
+# `devenv shell` has what it needs. Elsewhere: rustup target add wasm32-unknown-unknown;
+# cargo install wasm-bindgen-cli --version 0.2.130. Optional: wasm-opt (binaryen) makes the .wasm smaller.
 # See it locally with: python3 -m http.server -d mock/dist
 set -euo pipefail
 cd "$(dirname "$0")"
