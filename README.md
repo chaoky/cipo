@@ -1,0 +1,65 @@
+# Cipó
+
+A native desktop mind map of agents, notes and terminals. Agents are Claude Code sessions, and
+[Rex](#rex) keeps them and the terminals running while Cipó is closed.
+
+- **Everything is a node, and a node is a markdown file**, in the project's `.cipo/nodes/`. The
+  project is plain text and works with git.
+- **Resting is free.** Only running nodes use a process. Opening a project or reading a recap starts
+  no program.
+- **One set of rules.** The window and Claude's tools change nodes through the same commands.
+
+`idea.md` is the design, and `ux-overview.html` is the mock-up of what you see.
+
+## State
+
+Version 1, steps 1 to 4 of `idea.md`, is in: the map and tree of nodes, editing notes, edges of any
+kind, delete and archive with Undo, search, agents and terminals in Focus with sleep, resume and
+recap, and Claude's tools through `cipo mcp`. The decisions taken along the way are in
+`docs/ledger.md`.
+
+Not yet: automatic sleep, git worktrees for parallel edits, a settings screen, free placement of
+nodes, Fork, dragging and pins. Dead keys and input methods haven't been tried with a real
+keyboard.
+
+## Build, run and test
+
+Everything goes through [devenv](https://devenv.sh), which brings Rust, Zig 0.17 for `ghostty-vt`,
+the Slint tools and the libraries the window opens at run time.
+
+```sh
+devenv shell   # the only way in: it also puts builds under memory and CPU limits
+devenv up      # runs Cipó on a copy of examples/bike-shop
+devenv test    # clippy, tests and formatting
+```
+
+`devenv up` keeps its copy in `.devenv/state/bike-shop`; delete it to start over. Saved `.slint`
+files reload without a rebuild.
+
+To open a project of your own, run `cipo [project folder]` (the current folder by default). The
+other subcommands, `cipo mcp`, `session`, `turn` and `message`, are started by Claude Code.
+
+### Rex
+
+Cipó needs a running Rex server, tested against rex 1.0.1. It uses the user's own one at
+`$XDG_RUNTIME_DIR/rex/server.sock`, or the socket in `CIPO_REX_SOCKET`. Start the server outside
+`devenv shell`, so that its agents and terminals aren't under the build limits.
+
+The tests that start a Rex server of their own need `rex` on the `PATH`.
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `bin/cipo` | The program: the window, and the subcommands that Claude Code starts |
+| `lib/core` | Nodes, the rules for changing them, storage and undo |
+| `lib/rex` | The Rex client |
+| `lib/claude` | Starting Claude Code, its hooks, and the message for a recap |
+| `lib/mcp-client` | Claude's tools: the MCP server behind `cipo mcp` |
+| `lib/term` | Terminal state from `ghostty-vt`, drawn to images |
+| `lib/ui` | Generated Slint code, from the files in `lib/ui/slint` |
+| `examples/bike-shop` | A sample project |
+| `scripts/capped.sh` | The memory and CPU limits, for use outside `devenv shell` |
+
+Inside a crate, code is grouped by feature rather than by layer. `CLAUDE.md` describes each
+folder, how data flows through the program, and the code style.
