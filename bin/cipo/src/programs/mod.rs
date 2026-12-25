@@ -93,7 +93,8 @@ impl<'a> Programs<'a> {
         if let Err(error) = &closed
             && !self.client.is_closed()
         {
-            (self.news)(News::StillOpen(format!("{error:#}")));
+            let (terminal, reason) = (terminal.clone(), format!("{error:#}"));
+            (self.news)(News::StillOpen { terminal, reason });
         }
         self.unless_lost(closed).map(drop)
     }

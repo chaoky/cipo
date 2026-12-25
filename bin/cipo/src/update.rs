@@ -320,7 +320,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             let shown = "Showing the last good version.";
             model.problems.files = Some(format!("{reason}\n{shown}"));
         }
-        Message::Local(local) => model.local = local,
+        Message::Local(local) => use_local(model, local),
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -743,7 +743,7 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
 
 pub(crate) fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
     let again = use_project(model, loaded.project);
-    model.local = loaded.local;
+    use_local(model, loaded.local);
     let told = undo::follow(model, loaded.undo, loaded.at);
     again.into_iter().chain(told).collect()
 }
@@ -828,11 +828,19 @@ fn take_in(model: &mut Model, news: News) {
         }
         News::Opened(node) => opened(model, &node),
         News::Failed { node, reason } => unopened(model, node, NotOpen::DidNotStart, &reason),
-        News::StillOpen(reason) => {
-            let problem = format!("A terminal is still open: {reason}");
-            model.problems.refused = Some(problem);
+        News::StillOpen { terminal, reason } => {
+            if model.problems.still_open.insert(terminal) {
+                model.problems.refused = Some(format!("A terminal is still open: {reason}"));
+            }
         }
     }
+}
+
+/// A terminal that's closed since can be told about again, if it's ever back.
+fn use_local(model: &mut Model, local: Local) {
+    let closing = |terminal: &Terminal| local.closing.contains(terminal);
+    model.problems.still_open.retain(closing);
+    model.local = local;
 }
 
 /// Stays until the node opens after all, or is gone.
@@ -1112,7 +1120,7 @@ pub(crate) mod tests {
         refuse(&mut model);
         create(&mut model);
         assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
-        update(&mut model, Message::News(News::StillOpen("no".into())));
+        update(&mut model, still_open("no"));
         let still_open = "A terminal is still open: no";
         assert_eq!(model.problems.all(&[])[0], still_open);
     }
@@ -1485,11 +1493,38 @@ pub(crate) mod tests {
         assert!(matches!(&effects[..], [Effect::Close(t)] if *t == gone));
     }
 
+    fn still_open(reason: &str) -> Message {
+        let (terminal, reason) = (terminal_of("gone"), reason.into());
+        Message::News(News::StillOpen { terminal, reason })
+    }
+
+    #[test]
+    fn a_terminal_that_stays_open_is_told_once_while_it_is_left() {
+        let mut model = sample();
+        let mut left = model.local.clone();
+        left.closing.push(terminal_of("gone"));
+        update(&mut model, Message::Local(left.clone()));
+        update(&mut model, still_open("no"));
+        let told = Some("A terminal is still open: no");
+        assert_eq!(model.problems.refused.as_deref(), told);
+
+        model.problems.refused = None;
+        update(&mut model, Message::Local(left.clone()));
+        update(&mut model, still_open("no"));
+        assert_eq!(model.problems.refused, None, "trying again is no news");
+
+        let mut closed = left;
+        closed.closing.clear();
+        update(&mut model, Message::Local(closed));
+        update(&mut model, still_open("no"));
+        assert_eq!(model.problems.refused.as_deref(), told, "it's a new one");
+    }
+
     #[test]
     fn mending_a_file_leaves_what_it_has_nothing_to_do_with() {
         let mut model = sample();
         update(&mut model, Message::Loaded(Err("pay.md".into())));
-        update(&mut model, Message::News(News::StillOpen("no".into())));
+        update(&mut model, still_open("no"));
         let project = model.project.clone();
         update(&mut model, Message::Loaded(Ok(loaded(project))));
         let [problem] = model.problems.all(&[])[..] else {

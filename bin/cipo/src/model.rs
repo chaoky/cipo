@@ -6,7 +6,8 @@ use crate::{
 };
 use cipo_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,
-    Place, Programs, Project, Running, Settings, Talk, Talks, Undoable, Verb, available, talk,
+    Place, Programs, Project, Running, Settings, Talk, Talks, Terminal, Undoable, Verb, available,
+    talk,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -104,6 +105,9 @@ pub(crate) struct Problems {
     pub unopened: Vec<Unopened>,
     /// What's wrong in the project's files, one for each. Everything else works.
     pub mistakes: Vec<Flaw>,
+    /// Terminals that couldn't be closed, and that the bar has said so about. Closing is tried again with every
+    /// change to the files, and failing again is no news.
+    pub still_open: BTreeSet<Terminal>,
 }
 
 pub(crate) struct Unopened {

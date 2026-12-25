@@ -29,7 +29,10 @@ pub enum News {
         programs: cipo_core::Programs,
     },
     /// The terminal of a deleted or archived node couldn't be closed, for this reason.
-    StillOpen(String),
+    StillOpen {
+        terminal: Terminal,
+        reason: String,
+    },
     /// What the user asked for wasn't done, for this reason.
     Refused(String),
     /// The agent of this node couldn't be given a message.
