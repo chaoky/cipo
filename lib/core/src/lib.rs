@@ -27,6 +27,7 @@ pub use map::layout;
 pub use pins::Pin;
 pub use programs::local::{Local, Running, Terminal, write_local};
 pub use programs::locks;
+pub use programs::names::{Names, agree};
 pub use programs::talk::{Talk, Talks, talk};
 pub use project::node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, Flaw, Project};

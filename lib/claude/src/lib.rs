@@ -167,6 +167,21 @@ pub fn session_of(hook_input: &str) -> Option<String> {
     Some(input["session_id"].as_str()?.to_owned())
 }
 
+/// The session's name, as `/rename` or Claude Code itself left it.
+pub fn title_of(hook_input: &str) -> Option<String> {
+    let input: Value = serde_json::from_str(hook_input).ok()?;
+    Some(input["session_title"].as_str()?.to_owned())
+}
+
+/// A hook's answer that gives the session this name, as `/rename` would. `event` is the hook's own.
+pub fn renamed(event: &str, title: &str) -> String {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": event,
+        "sessionTitle": title,
+    }})
+    .to_string()
+}
+
 /// The name that a message is about to go to, from the same.
 pub fn receiver_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
@@ -309,5 +324,17 @@ mod tests {
         fs::write(folder.join("abc.json"), "").unwrap();
         fs::create_dir_all(config.path().join("projects/-home/memory")).unwrap();
         assert_eq!(transcripts(config.path()), ["abc".to_owned()].into());
+    }
+
+    #[test]
+    fn a_hook_reads_the_session_name_and_can_give_it_another() {
+        assert_eq!(title_of(r#"{"session_title":"Pay"}"#), Some("Pay".into()));
+        assert_eq!(title_of("{}"), None);
+        let answer: Value = serde_json::from_str(&renamed("UserPromptSubmit", "Card")).unwrap();
+        assert_eq!(answer["hookSpecificOutput"]["sessionTitle"], "Card");
+        assert_eq!(
+            answer["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
     }
 }

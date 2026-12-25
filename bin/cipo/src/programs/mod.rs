@@ -10,7 +10,7 @@ mod recap;
 mod sleep;
 mod start;
 
-pub use agent::{follow_session, note_turn, start_agent};
+pub use agent::{agree_on_name, follow_session, note_turn, start_agent};
 pub use close::{ask_programs, close_terminal};
 use close::{close_noted, look_at};
 pub(crate) use connection::{Ask, News, View, start};

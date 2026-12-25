@@ -1,7 +1,11 @@
 use anyhow::{Context, Result, bail};
 use cipo::Config;
 use cipo_core::Actor;
-use std::{env, io, path::PathBuf, sync::Arc};
+use std::{
+    env, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 const USAGE: &str = "usage: cipo [project folder]
        cipo mcp      Claude's tools, started by Claude Code
@@ -64,7 +68,11 @@ fn main() -> Result<()> {
             let input = io::read_to_string(io::stdin())?;
             let opened = claude::opened(&input).context(NOT_CLAUDE)?;
             let socket = env::var_os(claude::INBOX).map(PathBuf::from);
-            cipo::follow_session(&project()?, &read(claude::NODE)?, opened, socket)
+            let (project, node) = (project()?, read(claude::NODE)?);
+            cipo::follow_session(&project, &node, opened, socket)?;
+            // The name can wait for the next prompt.
+            let _ = tell_name(&project, &node, &input, "SessionStart");
+            Ok(())
         }
         Some(arg) if arg == claude::TURN_COMMAND => {
             // An error would stop the prompt.
@@ -94,5 +102,16 @@ fn turn(
 ) -> Result<()> {
     let input = io::read_to_string(io::stdin())?;
     let session = claude::session_of(&input).context(NOT_CLAUDE)?;
-    cipo::note_turn(&project()?, &read(claude::NODE)?, session)
+    let (project, node) = (project()?, read(claude::NODE)?);
+    cipo::note_turn(&project, &node, session)?;
+    tell_name(&project, &node, &input, "UserPromptSubmit")
+}
+
+/// The only thing these hooks print, as JSON that Claude Code reads and the model doesn't.
+fn tell_name(project: &Path, node: &str, input: &str, event: &str) -> Result<()> {
+    let told = claude::title_of(input);
+    if let Some(title) = cipo::agree_on_name(project, node, told.as_deref())? {
+        println!("{}", claude::renamed(event, &title));
+    }
+    Ok(())
 }

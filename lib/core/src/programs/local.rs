@@ -53,6 +53,9 @@ pub struct Running {
     /// the first prompt, so until then each start copies again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_of: Option<String>,
+    /// The last name that the node and its Claude Code session agreed on, to tell which side changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_name: Option<String>,
 }
 
 impl Running {
@@ -71,6 +74,7 @@ impl Running {
             unused: is_new,
             socket: None,
             fork_of: fork_of.flatten(),
+            agreed_name: self.agreed_name.take(),
         };
     }
 
