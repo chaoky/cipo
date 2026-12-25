@@ -1,0 +1,90 @@
+# Runs `devenv test` on every pull request and on main: clippy, the tests and the formatting check.
+# What differs from a run on your own machine:
+#
+# - The tests in `scripts/needs-rex.txt` are skipped, because a runner has no `rex`. Rex is closed
+#   source: CI would have to install it with its vendor's script on every run.
+# - Fewer jobs and test threads: a runner for a private repository has 2 cores and 7 GB of RAM,
+#   and `.cargo/config.toml`'s 8 would run out of memory on the Slint stack.
+# - No debug info in the test binaries and no incremental builds, to fit the runner's disk. A
+#   failing test still says where it panicked; only backtraces lose their line numbers.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same pull request cancels the run that's still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # No systemd user slice on a runner (see `scripts/capped.sh`).
+      CIPO_NO_CAP: "1"
+      CARGO_BUILD_JOBS: "2"
+      RUST_TEST_THREADS: "2"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_STRIP: debuginfo
+      CARGO_TERM_COLOR: always
+    steps:
+      # A full build with its tests takes about 10 GB, besides the Nix store. The runner's image
+      # comes with toolchains this project doesn't use; removing the largest makes room.
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: devenv
+      # From the nixpkgs that devenv.lock pins, whose devenv the caches have built. The newest
+      # nixpkgs can have a devenv that nobody has built yet, and building it can fail.
+      - name: Install devenv
+        run: |
+          nixpkgs=$(jq -r '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)
+          nix profile add "$nixpkgs#devenv"
+
+      # Dependencies and libghostty-vt take most of a cold build. Each run saves its own cache and
+      # starts from the newest one, so the cache keeps up with the code.
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'devenv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'devenv.lock') }}-
+            cargo-${{ runner.os }}-
+
+      # clippy, the tests and treefmt, as `enterTest` in `devenv.nix` has them. There's no `rex` on a
+      # runner, so the tests in `scripts/needs-rex.txt` are skipped.
+      - name: devenv test
+        run: devenv test
+
+      # Saved even when a check fails, so that the next run doesn't build everything again.
+      - uses: actions/cache/save@v6
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # The devenv shell runs treefmt when it starts and writes what it changes, so `treefmt
+      # --fail-on-change` in `devenv test` finds nothing left to fix. git sees those changes.
+      - name: Formatting
+        if: ${{ !cancelled() && steps.cache.outcome == 'success' }}
+        run: git diff --exit-code

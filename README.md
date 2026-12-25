@@ -54,6 +54,9 @@ devenv up      # runs Cipó on a copy of examples/bike-shop
 devenv test    # clippy, tests and formatting
 ```
 
+Without `rex` on the PATH, `devenv test` skips the tests in `scripts/needs-rex.txt`, which start a
+Rex server. CI runs it that way on every pull request.
+
 `devenv up` keeps its copy in `.devenv/state/bike-shop`; delete it to start over. Saved `.slint`
 files reload without a rebuild.
 

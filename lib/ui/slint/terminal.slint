@@ -119,6 +119,7 @@ export component Terminal inherits Rectangle {
                 overflow: elide;
                 color: Cipo.find-text == "" ? Theme.resting : Theme.text;
             }
+
             Text {
                 text: Cipo.find-count;
                 vertical-alignment: center;
@@ -170,6 +171,7 @@ export component Terminal inherits Rectangle {
                         font-weight: 700;
                         color: Theme.resting;
                     }
+
                     Text {
                         text: link.text;
                         horizontal-stretch: 1;
@@ -177,6 +179,7 @@ export component Terminal inherits Rectangle {
                         overflow: elide;
                         color: Theme.text;
                     }
+
                     Text {
                         text: link.site;
                         vertical-alignment: center;
