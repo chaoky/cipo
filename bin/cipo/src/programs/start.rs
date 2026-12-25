@@ -174,6 +174,14 @@ fn conversation(
     let id = saved.and_then(|saved| saved.claude_session.as_ref());
     let has_transcript =
         id.is_some_and(|id| claude::transcripts(&config.claude_folder).contains(id));
+    if let Some(from) = saved.and_then(|saved| saved.fork_of.clone())
+        && !has_transcript
+    {
+        let id = id
+            .cloned()
+            .unwrap_or_else(|| Conversation::fresh().id().to_owned());
+        return Ok(Some(Conversation::Fork { from, id }));
+    }
     let title = node.title.clone();
     match (talk(node, saved, has_transcript), id) {
         (Talk::Here, Some(id)) => Ok(Some(Conversation::Old(id.clone()))),

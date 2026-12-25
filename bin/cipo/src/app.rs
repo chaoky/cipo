@@ -163,6 +163,14 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::Fork { command, from } => {
+                let applied = self.apply(command).and_then(|done| {
+                    self.note_fork(&done.node, from)
+                        .map_err(|error| Failed::Broken(format!("{error:#}")))?;
+                    Ok(done)
+                });
+                self.send(Message::Applied(applied));
+            }
             Effect::ApplyKnowing(command, programs) => {
                 let applied = self.apply_knowing(command, &programs);
                 self.send(Message::Applied(applied));
@@ -272,6 +280,14 @@ impl App {
         let shown = view(&self.model.borrow());
         self.pane.follow(shown.focus.as_ref());
         self.window.show(shown);
+    }
+
+    /// Before anybody can open the fork.
+    fn note_fork(&self, node: &str, from: String) -> Result<()> {
+        Local::update(&self.config.project, |local| {
+            local.nodes.entry(node.into()).or_default().fork_of = Some(from);
+        })
+        .map(drop)
     }
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {

@@ -216,6 +216,7 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
             Verb::Archive => (ui::Verb::Archive, &with_inside("Archive")[..]),
             Verb::Restore => (ui::Verb::Restore, &with_inside("Restore")[..]),
             Verb::Resume => (ui::Verb::Resume, "Resume"),
+            Verb::Fork => (ui::Verb::Fork, "Fork"),
             Verb::Sleep => (ui::Verb::Sleep, "Sleep"),
             Verb::Recap => (ui::Verb::Recap, "Recap"),
             Verb::Delete => (ui::Verb::Delete, "Delete"),

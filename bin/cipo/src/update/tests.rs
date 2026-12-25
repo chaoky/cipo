@@ -94,6 +94,42 @@ fn a_menu_acts_on_its_own_node_and_only_if_that_still_fits() {
 }
 
 #[test]
+fn a_fork_is_a_new_agent_under_its_source_that_copies_the_conversation() {
+    let mut model = asleep();
+    let fork = |model: &mut Model| {
+        let node = "mail".into();
+        update(
+            model,
+            Message::Do {
+                verb: Verb::Fork,
+                node,
+            },
+        )
+    };
+    let effects = fork(&mut model);
+    let [
+        Effect::Fork {
+            command: Command::Create(new),
+            from,
+        },
+    ] = &effects[..]
+    else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(from, "talk");
+    assert_eq!(
+        (new.kind, &new.title[..]),
+        (Kind::Agent, "Email receipts fork")
+    );
+    let source = new.from.as_ref().unwrap();
+    assert_eq!((&source.node[..], &source.kind[..]), ("mail", "branches"));
+
+    // A conversation that's gone can't be copied.
+    update(&mut model, Message::Transcripts(BTreeSet::new()));
+    assert!(fork(&mut model).is_empty());
+}
+
+#[test]
 fn an_agent_that_does_not_hear_is_named_until_the_next_step() {
     let mut model = asleep();
     update(&mut model, Message::News(News::Unreached("mail".into())));

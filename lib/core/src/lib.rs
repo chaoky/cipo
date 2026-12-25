@@ -16,7 +16,7 @@ mod undo;
 
 pub use command::{
     Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
-    Programs, Refusal, Source, Verb, Way, available,
+    Programs, Refusal, Source, Verb, Way, available, fork,
 };
 pub use edges::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
 pub use edges::offers::offers;

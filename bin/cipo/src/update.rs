@@ -20,7 +20,7 @@ use crate::{
 };
 use cipo_core::{
     Collapsed, Command, Done, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode, Node,
-    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, fork, layout, renamed,
 };
 use std::{collections::BTreeSet, fmt, mem};
 
@@ -160,6 +160,11 @@ pub(crate) enum Effect {
     SaveLater,
     /// End the program of a node that was deleted or archived.
     Close(Terminal),
+    /// Make the node for a fork. Its program copies this conversation when it first starts.
+    Fork {
+        command: Command,
+        from: String,
+    },
     /// Start the program of the node with this ID, without opening it.
     Start(String),
     /// End it.
@@ -453,6 +458,18 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
             vec![Effect::Apply(Command::Restore { node, kind })]
         }
         Verb::Resume => if_possible(model, verb, node, Effect::Start),
+        Verb::Fork => {
+            let running = model.local.nodes.get(&node);
+            let from = running.and_then(|running| running.claude_session.clone());
+            let new = model.project.get(&node).map(|it| fork(it, &model.followed));
+            match (new, from) {
+                (Some(new), Some(from)) => if_possible(model, verb, node, |_| Effect::Fork {
+                    command: Command::Create(new),
+                    from,
+                }),
+                _ => vec![],
+            }
+        }
         Verb::Recap => if_possible(model, verb, node, Effect::Recap),
         Verb::Sleep => {
             model.opening = None;
@@ -536,7 +553,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
         }
         Verb::RemoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
-        Verb::Undo | Verb::Edit | Verb::Resume | Verb::Recap | Verb::Sleep => {}
+        Verb::Undo | Verb::Edit | Verb::Resume | Verb::Fork | Verb::Recap | Verb::Sleep => {}
     }
     effects
 }

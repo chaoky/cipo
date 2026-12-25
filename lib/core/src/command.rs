@@ -131,6 +131,8 @@ pub enum Verb {
     Resume,
     /// Asks an agent to write a recap into its node. No [`Command`] either.
     Recap,
+    /// Starts a new agent with a copy of this one's conversation. It's a [`Command::Create`] of the copy.
+    Fork,
     Sleep,
     Archive,
     Restore,
@@ -152,10 +154,11 @@ pub enum Detail {
 
 impl Verb {
     /// What can be done to a node, but for its edges. In the order of its menu.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Create,
         Self::Edit,
         Self::Resume,
+        Self::Fork,
         Self::Sleep,
         Self::Recap,
         Self::Archive,
@@ -170,7 +173,7 @@ impl Verb {
             Self::Delete | Self::Archive | Self::RemoveEdge | Self::EditKind => true,
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
-            Self::Resume | Self::Recap | Self::Sleep | Self::Restore => false,
+            Self::Resume | Self::Fork | Self::Recap | Self::Sleep | Self::Restore => false,
         }
     }
 
@@ -203,7 +206,7 @@ pub struct Now<'a> {
     pub project: &'a Project,
     pub local: &'a Local,
     pub programs: &'a Programs,
-    /// Only Resume and Recap need these two.
+    /// Only Resume, Fork and Recap need these two.
     pub talks: &'a Talks,
     pub has_rex: bool,
 }
@@ -436,6 +439,8 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
             let has_session = running(now, node).is_some_and(|r| r.claude_session.is_some());
             is_agent && !is_on && (has_session || !node.body.is_empty())
         }
+        // Only a conversation that's on this computer can be copied.
+        Verb::Fork => is_agent && talk(now, node) == Talk::Here,
         _ => true,
     }
 }
@@ -497,6 +502,7 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
             .or_else(|| busy(now, node))
             .or_else(|| unsent(now, node)),
         Verb::Resume => cannot_resume(now, node),
+        Verb::Fork => (!now.has_rex).then_some(Refusal::NoRex),
         // Claude Code takes a message at any time, and the user has asked for it, whatever the limit.
         Verb::Recap => (!now.has_rex).then_some(Refusal::NoRex),
     }
@@ -796,3 +802,17 @@ fn without_edges_to(node: &Node, id: &str) -> Node {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// The node for a copy of an agent's conversation, under it by this kind of edge. Its program copies the
+/// conversation when it first starts.
+pub fn fork(node: &Node, kind: &str) -> NewNode {
+    NewNode {
+        kind: Kind::Agent,
+        title: format!("{} fork", node.title),
+        text: String::new(),
+        from: Some(Source {
+            node: node.id.clone(),
+            kind: kind.into(),
+        }),
+    }
+}

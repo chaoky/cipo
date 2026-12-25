@@ -46,6 +46,10 @@ pub struct Running {
     /// only a process number, so it can be somebody else's later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<PathBuf>,
+    /// The conversation it's a copy of, until its own is on this computer. Claude Code only writes that with
+    /// the first prompt, so until then each start copies again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_of: Option<String>,
 }
 
 impl Running {
@@ -55,12 +59,15 @@ impl Running {
         if self.claude_session.as_ref() == Some(&session) {
             return;
         }
+        // The first conversation of a fork is its copy. After /clear, it has another.
+        let fork_of = self.claude_session.is_none().then(|| self.fork_of.take());
         *self = Self {
             claude_session: Some(session),
             terminal: self.terminal.take(),
             messaged: self.messaged,
             unused: is_new,
             socket: None,
+            fork_of: fork_of.flatten(),
         };
     }
 

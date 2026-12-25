@@ -163,7 +163,7 @@ fn told(model: &Model, id: &str) -> (Status, String) {
 }
 
 #[test]
-fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
+fn a_menu_has_fork_sleep_and_recap_or_resume_or_the_reason_against_it() {
     let mut model = sample();
     update(&mut model, Message::Select("mail".into()));
     let pair = |label: &str, refused: &str| (label.to_owned(), refused.to_owned());
@@ -177,9 +177,14 @@ fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
     let expired = pair("Resume", "transcript expired");
     assert_eq!(menu(&model), [expired, archive(), delete()]);
     update(&mut model, Message::Transcripts(["talk".into()].into()));
-    assert_eq!(menu(&model), [pair("Resume", ""), archive(), delete()]);
+    let fork = || pair("Fork", "");
+    assert_eq!(
+        menu(&model),
+        [pair("Resume", ""), fork(), archive(), delete()]
+    );
     update(&mut model, Message::News(News::Offline("gone".into())));
     assert_eq!(menu(&model)[0], pair("Resume", "Rex isn't running"));
+    assert_eq!(menu(&model)[1], pair("Fork", "Rex isn't running"));
     update(&mut model, Message::News(News::Online));
 
     change_running(&mut model, "mail", |mail| {
@@ -190,19 +195,22 @@ fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
     let recap = || pair("Recap", "");
     assert_eq!(
         menu(&model),
-        [pair("Sleep", ""), recap(), archive(), delete()]
+        [fork(), pair("Sleep", ""), recap(), archive(), delete()]
     );
     let on = "1 shell still running".to_owned();
     update(&mut model, says([("mail", Doing::Working(on))]));
     let why = "\"Email receipts\" is working: 1 shell still running.";
-    assert_eq!(menu(&model)[..2], [pair("Sleep", why), recap()]);
+    assert_eq!(menu(&model)[1..3], [pair("Sleep", why), recap()]);
     update(
         &mut model,
         says([("mail", Doing::NeedsYou("Which?".into()))]),
     );
-    assert_eq!(menu(&model)[1], recap());
+    assert_eq!(menu(&model)[2], recap());
     update(&mut model, says([("mail", Doing::Ended)]));
-    assert_eq!(menu(&model), [pair("Sleep", ""), archive(), delete()]);
+    assert_eq!(
+        menu(&model),
+        [fork(), pair("Sleep", ""), archive(), delete()]
+    );
     update(&mut model, Message::Select("dev".into()));
     assert_eq!(
         menu(&model),
