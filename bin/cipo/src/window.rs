@@ -290,11 +290,14 @@ impl Window {
         cipo.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
             Some(Focus::Text {
+                block,
                 blocks,
                 editable,
                 about,
             }) => {
                 cipo.set_editable(editable);
+                cipo.set_block_line(block.as_ref().map_or(-1, |(line, _)| *line as i32));
+                cipo.set_block_text(block.map(|(_, text)| text).unwrap_or_default().into());
                 cipo.set_about_text(about.into());
                 blocks
             }
@@ -453,6 +456,15 @@ impl Window {
                 send(Message::Rename { node, row });
             }
         });
+        cipo.on_edit_block({
+            let send = send.clone();
+            move |line, lines| {
+                let (line, lines) = (line as usize, lines as usize);
+                send(Message::EditBlock { line, lines });
+            }
+        });
+        cipo.on_block_done(with_text(Message::BlockDone));
+        cipo.on_block_cancelled(alone(|| Message::BlockCancelled));
         cipo.on_edit_text_at({
             let send = send.clone();
             move |line, lines, share| {

@@ -520,6 +520,12 @@ export global Cipo {
     in property <string> about-text;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
+    // A block of a note edited where it's shown, as it looks, without its markdown marks.
+    in property <int> block-line: -1;
+    in property <string> block-text;
+    callback edit-block(line: int, lines: int);
+    callback block-done(text: string);
+    callback block-cancelled();
     callback edit-text();
     callback tick(line: int);
     // The source of a note is open for editing.

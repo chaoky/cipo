@@ -134,6 +134,8 @@ pub(crate) enum Focus {
         start: bool,
     },
     Text {
+        /// The block that's edited in place, by its first line, and what it says without its marks.
+        block: Option<(usize, String)>,
         blocks: Vec<TextBlock>,
         /// It's a note's.
         editable: bool,
@@ -448,7 +450,17 @@ fn focus(model: &Model, node: &Node) -> Focus {
         // A text that isn't saved yet is still the user's.
         let draft = model.typing.drafts.get(&node.id);
         let text = draft.map_or(&node.body, |draft| &draft.text);
+        let block = model
+            .typing
+            .block
+            .as_ref()
+            .filter(|block| block.node == node.id);
+        let block = block.and_then(|block| {
+            let inside = crate::editing::text::inside(text, block.line, block.lines)?;
+            Some((block.line, inside))
+        });
         Focus::Text {
+            block,
             blocks: crate::editing::text::blocks(text),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),

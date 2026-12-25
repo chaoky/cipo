@@ -66,6 +66,70 @@ pub(crate) fn ticked(text: &str, line: usize) -> Option<String> {
     Some(format!("{before}{mark}{after}"))
 }
 
+/// What a block says, without the marks around it: a heading without its `#`, a task without its box. It's
+/// what the user edits in place, with what's within a line, such as bold, still written as markdown.
+pub(crate) fn inside(text: &str, line: usize, lines: usize) -> Option<String> {
+    let own: Vec<&str> = text.lines().skip(line).take(lines).collect();
+    let first = own.first()?;
+    if is_fence(first) {
+        return Some(own[1..own.len().saturating_sub(1)].join("\n"));
+    }
+    Some(match marked(first) {
+        Some((_, rest)) => rest.to_owned(),
+        None => own
+            .iter()
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    })
+}
+
+/// The text with this block saying `new` instead, in its own marks. More lines in a list item make more
+/// items, with empty boxes for tasks, and a heading stays on one line.
+pub(crate) fn with_inside(text: &str, line: usize, lines: usize, new: &str) -> Option<String> {
+    let all: Vec<&str> = text.lines().collect();
+    let first = *all.get(line)?;
+    let indent = &first[..first.len() - first.trim_start().len()];
+    let mark = |kind| match kind {
+        BlockKind::Task | BlockKind::Done => "- [ ] ",
+        _ => "- ",
+    };
+    let new_lines: Vec<String> = match marked(first) {
+        _ if is_fence(first) => {
+            let fence = [first.to_owned()];
+            let close = [all.get(line + lines - 1)?.to_string()];
+            fence
+                .into_iter()
+                .chain(new.lines().map(str::to_owned))
+                .chain(close)
+                .collect()
+        }
+        Some((BlockKind::Heading, rest)) => {
+            let mark = &first.trim_start()[..first.trim_start().len() - rest.len()];
+            vec![format!(
+                "{indent}{mark}{}",
+                new.split_whitespace().collect::<Vec<_>>().join(" ")
+            )]
+        }
+        Some((kind, rest)) => {
+            let own = &first.trim_start()[..first.trim_start().len() - rest.len()];
+            let mut items = new.lines().filter(|item| !item.trim().is_empty());
+            let head = items.next().unwrap_or_default();
+            let head = format!("{indent}{own}{head}");
+            let more = items.map(|item| format!("{indent}{}{}", mark(kind), item.trim()));
+            std::iter::once(head).chain(more).collect()
+        }
+        None => new.lines().map(|line| format!("{indent}{line}")).collect(),
+    };
+    let before = all[..line].iter().map(|line| line.to_string());
+    let after = all[(line + lines).min(all.len())..]
+        .iter()
+        .map(|line| line.to_string());
+    let joined: Vec<String> = before.chain(new_lines).chain(after).collect();
+    let end = if text.ends_with('\n') { "\n" } else { "" };
+    Some(joined.join("\n") + end)
+}
+
 fn is_fence(line: &str) -> bool {
     line.trim().starts_with("```")
 }
@@ -118,6 +182,37 @@ fn styled(kind: BlockKind, markdown: &str) -> TextBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_is_edited_without_its_marks_and_gets_them_back() {
+        let text =
+            "## Where it stopped\nThe **template** is\nready.\n\n- [ ] Connect it\n- Plain\n";
+        assert_eq!(inside(text, 0, 1).unwrap(), "Where it stopped");
+        assert_eq!(inside(text, 1, 2).unwrap(), "The **template** is\nready.");
+        assert_eq!(inside(text, 4, 1).unwrap(), "Connect it");
+
+        let heading = with_inside(text, 0, 1, "Where it is\nnow").unwrap();
+        assert!(
+            heading.starts_with("## Where it is now\nThe **template**"),
+            "{heading}"
+        );
+        let task = with_inside(text, 4, 1, "Connect it\nSend it").unwrap();
+        assert!(
+            task.contains("- [ ] Connect it\n- [ ] Send it\n- Plain\n"),
+            "{task}"
+        );
+        let paragraph = with_inside(text, 1, 2, "All **done**.").unwrap();
+        assert_eq!(
+            paragraph,
+            "## Where it stopped\nAll **done**.\n\n- [ ] Connect it\n- Plain\n"
+        );
+        let code = "```rust\nfn a() {}\n```\n";
+        assert_eq!(inside(code, 0, 3).unwrap(), "fn a() {}");
+        assert_eq!(
+            with_inside(code, 0, 3, "fn b() {}").unwrap(),
+            "```rust\nfn b() {}\n```\n"
+        );
+    }
 
     #[test]
     fn splits_a_recap_into_blocks() {

@@ -46,6 +46,14 @@ pub enum Message {
     DropRow(String, Drop),
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
+    /// Edits this block of the selected note where it's shown.
+    EditBlock {
+        line: usize,
+        lines: usize,
+    },
+    /// The block says this now.
+    BlockDone(String),
+    BlockCancelled,
     /// A card was dragged this far on the map, in the map's own pixels.
     PlaceCard {
         node: String,
@@ -359,6 +367,11 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
         Message::Minute(now) => return dozing::tick(model, now),
         Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
+        Message::EditBlock { line, lines } => {
+            return crate::editing::update::edit_block(model, line, lines);
+        }
+        Message::BlockDone(text) => return crate::editing::update::block_done(model, &text),
+        Message::BlockCancelled => model.typing.block = None,
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
@@ -402,6 +415,7 @@ impl Message {
             | Self::Rename { .. }
             | Self::EditText(_)
             | Self::Tick(_)
+            | Self::EditBlock { .. }
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -415,6 +429,8 @@ impl Message {
             | Self::Undo
             | Self::Minute(_)
             | Self::PlaceCard { .. }
+            | Self::BlockDone(_)
+            | Self::BlockCancelled
             | Self::SaveSettings(_)
             | Self::HideNotice
             | Self::Settled
