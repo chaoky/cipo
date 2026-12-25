@@ -5,7 +5,7 @@ use super::{
     close::{close_noted, note_started},
     from_saved, to_saved,
 };
-use crate::{Config, config::PLUGIN};
+use crate::Config;
 use anyhow::{Context, Result, bail, ensure};
 use cipo_core::{
     Kind, Loaded, Local, Node, Project, Refusal, Running, Talk, Terminal,
@@ -14,7 +14,7 @@ use cipo_core::{
     store::{self, Started},
     talk, write_local,
 };
-use claude::{Agent, Conversation};
+use harness::{Agent, Conversation};
 use rex::{Activity, Block, Client, Program, Session, Size, Spawn, Theme};
 use std::{
     path::{Path, PathBuf},
@@ -173,8 +173,12 @@ fn conversation(
         Kind::Note => bail!(Refusal::NothingToStart),
     }
     let id = saved.and_then(|saved| saved.claude_session.as_ref());
-    let has_transcript =
-        id.is_some_and(|id| claude::transcripts(&config.claude_folder).contains(id));
+    let has_transcript = id.is_some_and(|id| {
+        config
+            .harness
+            .transcripts(&config.harness_folder)
+            .contains(id)
+    });
     if let Some(from) = saved.and_then(|saved| saved.fork_of.clone())
         && !has_transcript
     {
@@ -255,8 +259,13 @@ fn spawn(
 type Env = Vec<(String, String)>;
 
 fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(Program, Env)> {
-    for (name, text) in claude::plugin(&config.cipo) {
-        write_local(&config.project, &format!("{PLUGIN}/{name}"), &text)?;
+    let folder = config.harness.setup_folder();
+    for file in config.harness.setup_files(&config.cipo) {
+        write_local(
+            &config.project,
+            &format!("{folder}/{}", file.path),
+            &file.text,
+        )?;
     }
     // The project may not be readable now. Then the title will do until the next start.
     let name = Project::load(&config.project).map_or_else(
@@ -269,10 +278,11 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
         project: &config.project,
         cipo: &config.cipo,
         socket: &config.socket,
-        plugin: &config.plugin(),
+        setup: &config.setup(),
         conversation,
     };
-    Ok((Program::InShell(agent.command()), agent.env()))
+    let command = config.harness.command(&agent);
+    Ok((Program::InShell(command), agent.env()))
 }
 
 /// Many shells join a running tmux as they start, and then every terminal here would show the user's

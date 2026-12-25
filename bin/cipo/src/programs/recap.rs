@@ -1,9 +1,9 @@
-//! Asks a running agent for a recap, over the socket where its Claude Code takes messages. It costs the user a
+//! Asks a running agent for a recap, over the socket where its harness takes messages. It costs the user a
 //! turn, so only their click on Recap leads here.
 
 use crate::Config;
 use anyhow::{Context, Result, ensure};
-use claude::{NODE, PROJECT, RECAP, message_line};
+use harness::{NODE, PROJECT, RECAP};
 use std::{
     fs,
     os::unix::fs::{FileTypeExt, MetadataExt},
@@ -19,7 +19,7 @@ use tokio::{
 /// Keys for the terminal wait meanwhile.
 const PATIENCE: Duration = Duration::from_secs(1);
 
-/// Claude Code doesn't answer, so this only says whether the message was handed over.
+/// The harness doesn't answer, so this only says whether the message was handed over.
 pub(super) async fn ask(config: &Config, node: &str, socket: &Path) -> Result<()> {
     timeout(PATIENCE, send(config, node, socket)).await?
 }
@@ -30,7 +30,8 @@ async fn send(config: &Config, node: &str, socket: &Path) -> Result<()> {
     ensure!(is_own(about.uid()), "it's another user's");
     let mut stream = UnixStream::connect(socket).await?;
     check_listener(config, node, stream.peer_cred()?)?;
-    stream.write_all(message_line(RECAP).as_bytes()).await?;
+    let line = config.harness.message_line(RECAP);
+    stream.write_all(line.as_bytes()).await?;
     Ok(stream.shutdown().await?)
 }
 

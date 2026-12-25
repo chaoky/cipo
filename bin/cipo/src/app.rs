@@ -100,7 +100,9 @@ pub struct App {
 #[cfg(feature = "native")]
 struct Real {
     ask: UnboundedSender<Ask>,
-    claude_folder: PathBuf,
+    harness: harness::Harness,
+    /// Where the harness keeps its transcripts.
+    harness_folder: PathBuf,
 }
 
 #[cfg(feature = "native")]
@@ -111,7 +113,7 @@ impl Rex for Real {
     }
 
     fn transcripts(&self) -> BTreeSet<String> {
-        claude::transcripts(&self.claude_folder)
+        self.harness.transcripts(&self.harness_folder)
     }
 
     fn worktree(&self, project: &Path, dir: &Path, id: &str) -> Result<String> {
@@ -128,9 +130,13 @@ impl App {
             let pane = Rc::new(Pane::new(ui.as_weak(), ask.clone(), |event| {
                 post(|app| app.terminal_event(event));
             }));
-            let claude_folder = config.claude_folder;
+            let (harness, harness_folder) = (config.harness, config.harness_folder);
             Outside {
-                rex: Box::new(Real { ask, claude_folder }),
+                rex: Box::new(Real {
+                    ask,
+                    harness,
+                    harness_folder,
+                }),
                 screen: pane.clone(),
                 pane: Some(pane),
             }

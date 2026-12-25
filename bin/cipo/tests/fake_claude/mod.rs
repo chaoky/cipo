@@ -4,6 +4,7 @@
 
 use cipo::Config;
 use cipo_core::{Local, Running, Terminal};
+use harness::Harness;
 use serde_json::json;
 use std::{
     env,
@@ -42,7 +43,7 @@ impl FakeClaude {
 
     /// Its agents are this very program, which only runs [`plays_an_agent`] then.
     pub(crate) fn give_to(&self, config: &mut Config) {
-        config.claude_folder = self.folder.path().into();
+        config.harness_folder = self.folder.path().into();
         config.cipo = env!("CARGO_BIN_EXE_cipo").into();
         let folder = format!("{PLAYS}={}", self.folder.path().display());
         let own = env::current_exe().unwrap().to_string_lossy().into_owned();
@@ -95,7 +96,7 @@ fn plays_an_agent() {
     let Some(folder) = env::var_os(PLAYS).map(PathBuf::from) else {
         return;
     };
-    let node = env::var(claude::NODE).unwrap();
+    let node = env::var(harness::NODE).unwrap();
     let socket = folder.join(format!("{node}.sock"));
     let _ = fs::remove_file(&socket);
     let inbox = UnixListener::bind(&socket).unwrap();
@@ -109,7 +110,10 @@ fn plays_an_agent() {
     }
     let start = json!({ "session_id": format!("talk-of-{node}"), "source": "resume" });
     let mut hook = cipo("session");
-    run_hook(hook.env(claude::INBOX, &socket), &start.to_string());
+    run_hook(
+        hook.env(Harness::ClaudeCode.inbox_variable(), &socket),
+        &start.to_string(),
+    );
     say_idle();
     for sender in inbox.incoming() {
         let mut message = String::new();
@@ -133,7 +137,8 @@ fn add_line(file: &Path, line: &str) {
 /// One of Claude Code's hooks. The caller says for which node, unless this is its agent.
 pub(crate) fn cipo(hook: &str) -> Command {
     let mut cipo = Command::new(env!("CARGO_BIN_EXE_cipo"));
-    cipo.arg(hook).env_remove(claude::INBOX);
+    cipo.arg(hook)
+        .env_remove(Harness::ClaudeCode.inbox_variable());
     cipo
 }
 

@@ -39,7 +39,7 @@ pub(super) async fn look_at(
             .node(id)
             .is_some_and(|node| node.kind == Kind::Agent);
         let program = match Program::from(&doing) {
-            Program::Resting if is_agent && has_unsent_text(client, &terminal).await? => {
+            Program::Resting if is_agent && has_unsent_text(config, client, &terminal).await? => {
                 Program::Unsent
             }
             program => program,
@@ -49,9 +49,9 @@ pub(super) async fn look_at(
     Ok(programs)
 }
 
-async fn has_unsent_text(client: &Client, terminal: &Terminal) -> Result<bool> {
+async fn has_unsent_text(config: &Config, client: &Client, terminal: &Terminal) -> Result<bool> {
     let screen = client.screen(&from_saved(terminal)).await?;
-    Ok(claude::has_unsent_text(&screen))
+    Ok(config.harness.has_unsent_text(&screen))
 }
 
 /// What the program in a node's terminal is doing. One that's gone counts as ended.

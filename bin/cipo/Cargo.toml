@@ -14,7 +14,7 @@ default = ["native"]
 # Rex, Claude Code, the terminal's screen and watching files. Without it the window builds for a
 # browser too, and runs with a stand-in for Rex (see `backend`).
 native = [
-    "dep:claude",
+    "dep:harness",
     "dep:mcp-client",
     "dep:notify",
     "dep:rustix",
@@ -28,7 +28,7 @@ live-preview = ["slint/live-preview"]
 
 [dependencies]
 anyhow = { workspace = true }
-claude = { workspace = true, optional = true }
+harness = { workspace = true, optional = true }
 mcp-client = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 rex = { workspace = true }

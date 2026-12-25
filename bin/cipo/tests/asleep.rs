@@ -5,8 +5,8 @@ mod fake_claude;
 
 use cipo::{App, Config, Message, stop, ui::Cipo};
 use cipo_core::{Actor, Command, Edit, Local, Programs, Project, Verb, store};
-use claude::{RECAP, message_line};
 use fake_claude::{FakeClaude, terminal, write_agent};
+use harness::{Harness, RECAP};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex::{Client, testing::Server};
 use slint::{
@@ -195,7 +195,10 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
     shop.choose("Recap").await;
     shop.until("it's asked", |_| !shop.claude.messages("a").is_empty())
         .await;
-    assert_eq!(shop.claude.messages("a"), [message_line(RECAP)]);
+    assert_eq!(
+        shop.claude.messages("a"),
+        [Harness::ClaudeCode.message_line(RECAP)]
+    );
     let cipo = shop.app.window().global::<Cipo>();
     assert_eq!(
         (cipo.get_problem(), cipo.get_toast().text),

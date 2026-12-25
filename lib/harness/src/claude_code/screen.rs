@@ -12,7 +12,7 @@ const ESCAPE: char = '\u{1b}';
 
 /// Whether the user has typed something in the prompt and not sent it. Without a prompt, as while it asks a
 /// question, there's nothing. If another version of Claude Code looks different, this says no.
-pub fn has_unsent_text(screen: &str) -> bool {
+pub(crate) fn has_unsent_text(screen: &str) -> bool {
     let lines: Vec<_> = screen.lines().map(letters).collect();
     let Some(start) = lines.iter().rposition(|line| is_prompt(line)) else {
         return false;

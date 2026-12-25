@@ -767,7 +767,7 @@ dependencies = [
  "anyhow",
  "cipo-core",
  "cipo-ui",
- "claude",
+ "harness",
  "i-slint-backend-testing",
  "mcp-client",
  "notify",
@@ -811,15 +811,6 @@ dependencies = [
  "glob",
  "libc",
  "libloading",
-]
-
-[[package]]
-name = "claude"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "tempfile",
- "uuid",
 ]
 
 [[package]]
@@ -2016,6 +2007,15 @@ dependencies = [
  "bytemuck",
  "read-fonts 0.41.0",
  "smallvec",
+]
+
+[[package]]
+name = "harness"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]

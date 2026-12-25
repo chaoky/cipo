@@ -1,8 +1,6 @@
 use anyhow::{Context, Result};
+use harness::Harness;
 use std::{env, fs, path::PathBuf};
-
-/// Its folder, among the files for this computer.
-pub(crate) const PLUGIN: &str = "claude-plugin";
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -12,28 +10,34 @@ pub struct Config {
     pub cipo: PathBuf,
     /// The user's own.
     pub shell: String,
-    /// Runs in place of `claude` and the shell, for tests.
+    /// Runs in place of the harness and the shell, for tests.
     pub stand_in: Option<Vec<String>>,
-    /// Where Claude Code keeps its transcripts.
-    pub claude_folder: PathBuf,
+    /// The program that agents run in.
+    pub harness: Harness,
+    /// Where the harness keeps its transcripts.
+    pub harness_folder: PathBuf,
 }
 
 impl Config {
-    /// Where the plugin for Claude Code is written.
-    pub fn plugin(&self) -> PathBuf {
-        self.project.join(".cipo/.local").join(PLUGIN)
+    /// Where the files that the harness reads as it starts are written.
+    pub fn setup(&self) -> PathBuf {
+        self.project
+            .join(".cipo/.local")
+            .join(self.harness.setup_folder())
     }
 
     pub fn new(folder: PathBuf) -> Result<Self> {
+        let harness = Harness::default();
         Ok(Self {
             project: folder
                 .canonicalize()
                 .with_context(|| format!("{} can't be opened", folder.display()))?,
-            socket: env::var_os(claude::SOCKET).map_or_else(rex::socket_path, Into::into),
+            socket: env::var_os(harness::SOCKET).map_or_else(rex::socket_path, Into::into),
             cipo: this_program()?,
             shell: user_shell(),
             stand_in: None,
-            claude_folder: claude::config_folder(),
+            harness,
+            harness_folder: harness.folder(),
         })
     }
 }

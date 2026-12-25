@@ -308,8 +308,8 @@ Crates are split so that an edit rebuilds as little as possible. The libraries a
 |---|---|---|
 | `core` | Nodes, rules, storage | |
 | `rex` | Rex client | |
-| `claude` | Starting Claude Code, hooks, the message for a recap | `core` |
-| `mcp-client` | Claude's tools: the MCP server behind `cipo mcp` | `core`, `rex`, `claude` |
+| `harness` | The program an agent runs in (Claude Code for now): starting it, its hooks, the message for a recap | |
+| `mcp-client` | Claude's tools: the MCP server behind `cipo mcp` | `core` |
 | `term` | Terminal state from `ghostty-vt`, drawn to images | |
 | `ui` | Generated Slint code, from the files in `lib/ui/slint` | |
 | `cipo` | The window, and the `cipo` binary with its subcommands | All of them |
