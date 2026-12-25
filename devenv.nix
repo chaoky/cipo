@@ -46,6 +46,8 @@ in
       "rustfmt"
       "rust-analyzer"
     ];
+    # For the browser mock in `mock/`, which builds the window for WebAssembly.
+    targets = [ "wasm32-unknown-unknown" ];
     # Each file in a `tests/` folder links the whole Slint stack; mold is fast and light at that.
     # Set here rather than in RUSTFLAGS, where devenv's own linker wrapper silently wins.
     mold.enable = true;
@@ -111,6 +113,10 @@ in
       slint-viewer
       # Builds libghostty-vt from source, for `lib/term`. It needs exactly this Zig version.
       zig_0_17
+      # `mock/build.sh`. wasm-bindgen has to be the version that `mock/Cargo.toml` pins, and
+      # binaryen's wasm-opt makes the .wasm about half as big.
+      wasm-bindgen-cli_0_2_130
+      binaryen
     ]
     ++ runtimeLibs;
 
@@ -139,6 +145,10 @@ in
       done < <(grep -v '^\s*\(#\|$\)' scripts/needs-rex.txt)
     fi
     cargo test --workspace -- --exact "''${skip[@]}"
+    # The mock is a workspace of its own, so the lines above leave it out. Its browser build is what
+    # breaks when the window needs something new from Rex or the terminal.
+    cargo clippy --manifest-path mock/Cargo.toml --all-targets -- -D warnings
+    cargo clippy --manifest-path mock/Cargo.toml --lib --target wasm32-unknown-unknown -- -D warnings
     treefmt --fail-on-change
   '';
 }

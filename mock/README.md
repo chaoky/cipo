@@ -19,5 +19,7 @@ model, view, rules, undo and files, with a stand-in for Rex and the programs it 
 3. `mock/build.sh` builds `mock/dist` (index.html, JS, .wasm). Open it with
    `python3 -m http.server -d mock/dist`, or publish the three files as a page.
 
-Needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version
-0.2.130` (the same version as the `wasm-bindgen` crate). `wasm-opt`, if found, makes the .wasm smaller.
+`devenv shell` has the WebAssembly target, `wasm-bindgen` and `wasm-opt`, and `devenv test` checks that
+the mock still builds, for a computer and for a browser. Outside it, `mock/build.sh` needs `rustup target
+add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130` (the same version as
+the `wasm-bindgen` crate). `wasm-opt`, if found, makes the .wasm smaller.
