@@ -1,5 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
+use crate::dozing;
+use crate::dragging::{self, Drop, Step};
 use crate::{
     edges,
     edges::Field,
@@ -20,7 +22,7 @@ use crate::{
 };
 use cipo_core::{
     Collapsed, Command, Done, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode, Node,
-    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, clock, fork, layout, renamed,
 };
 use std::{collections::BTreeSet, fmt, mem};
 
@@ -36,6 +38,30 @@ pub enum Message {
     Open(String),
     /// Hides or shows what's inside a node.
     Toggle(String),
+    /// Pins the node, or takes its pin away.
+    Pin(String),
+    /// Alt with an arrow key, on the row with this key.
+    MoveRow(String, Step),
+    /// A row with this key was dragged and let go.
+    DropRow(String, Drop),
+    /// Once a minute, with the time in seconds since 1970.
+    Minute(u64),
+    /// Edits this block of the selected note where it's shown.
+    EditBlock {
+        line: usize,
+        lines: usize,
+    },
+    /// The block says this now.
+    BlockDone(String),
+    BlockCancelled,
+    /// A card was dragged this far on the map, in the map's own pixels.
+    PlaceCard {
+        node: String,
+        dx: f32,
+        dy: f32,
+    },
+    /// What the settings screen chose.
+    SaveSettings(cipo_core::Chosen),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -160,10 +186,25 @@ pub(crate) enum Effect {
     SaveLater,
     /// End the program of a node that was deleted or archived.
     Close(Terminal),
+    /// Change the pins, as the model has them now.
+    SavePins,
+    /// The same for the places of cards.
+    SavePlaces,
+    /// Write these into `cipo.toml`.
+    SaveSettings(cipo_core::Chosen),
+    /// Make a git worktree for the node, and move its folder there.
+    Worktree(String),
+    /// Make the node for a fork. Its program copies this conversation when it first starts.
+    Fork {
+        command: Command,
+        from: String,
+    },
     /// Start the program of the node with this ID, without opening it.
     Start(String),
     /// End it.
     Sleep(String),
+    /// End it, if nothing would be lost, and say nothing if it isn't.
+    Doze(String),
     /// Ask its agent to write a recap.
     Recap(String),
     /// Bring the selected node into view on the map.
@@ -321,6 +362,17 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             model.problems.files = Some(format!("{reason}\n{shown}"));
         }
         Message::Local(local) => use_local(model, local),
+        Message::Pin(node) => return pin(model, &node),
+        Message::MoveRow(key, way) => return dragging::step(model, &key, way),
+        Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
+        Message::Minute(now) => return dozing::tick(model, now),
+        Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
+        Message::EditBlock { line, lines } => {
+            return crate::editing::update::edit_block(model, line, lines);
+        }
+        Message::BlockDone(text) => return crate::editing::update::block_done(model, &text),
+        Message::BlockCancelled => model.typing.block = None,
+        Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -348,6 +400,9 @@ impl Message {
             | Self::Deselect
             | Self::Open(_)
             | Self::Toggle(_)
+            | Self::Pin(_)
+            | Self::MoveRow(..)
+            | Self::DropRow(..)
             | Self::SwitchView
             | Self::ToggleArchive
             | Self::NextNeeding
@@ -360,6 +415,7 @@ impl Message {
             | Self::Rename { .. }
             | Self::EditText(_)
             | Self::Tick(_)
+            | Self::EditBlock { .. }
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -371,6 +427,11 @@ impl Message {
             | Self::StopTyping
             // The user can go on typing after it.
             | Self::Undo
+            | Self::Minute(_)
+            | Self::PlaceCard { .. }
+            | Self::BlockDone(_)
+            | Self::BlockCancelled
+            | Self::SaveSettings(_)
             | Self::HideNotice
             | Self::Settled
             | Self::FilesSettled
@@ -425,6 +486,28 @@ impl Message {
     }
 }
 
+/// It stays where it was let go, on this computer, whatever the map's layout does around it.
+fn place_card(model: &mut Model, node: String, dx: f32, dy: f32) -> Vec<Effect> {
+    let map = layout::map(&model.graph(), &model.collapsed);
+    let map = layout::placed(map, &model.local.places);
+    let Some(card) = map.cards.iter().find(|card| card.id == node) else {
+        return vec![];
+    };
+    let place = [(card.x + dx).max(0.) as i32, (card.y + dy).max(0.) as i32];
+    model.local.places.insert(node, place);
+    vec![Effect::SavePlaces]
+}
+
+/// Only the order of rows changes.
+fn pin(model: &mut Model, node: &str) -> Vec<Effect> {
+    if model.local.is_pinned(node) {
+        model.local.unpin(node);
+    } else {
+        model.local.pin(node, clock::seconds(), false);
+    }
+    vec![Effect::SavePins]
+}
+
 /// What a menu does with a node.
 fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
     match verb {
@@ -442,6 +525,7 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
         | Verb::Edit
         | Verb::AddEdge
         | Verb::RemoveEdge
+        | Verb::MoveEdge
         | Verb::EditKind
         | Verb::Undo => vec![],
         Verb::Archive => {
@@ -453,6 +537,19 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
             vec![Effect::Apply(Command::Restore { node, kind })]
         }
         Verb::Resume => if_possible(model, verb, node, Effect::Start),
+        Verb::Worktree => if_possible(model, verb, node, Effect::Worktree),
+        Verb::Fork => {
+            let running = model.local.nodes.get(&node);
+            let from = running.and_then(|running| running.claude_session.clone());
+            let new = model.project.get(&node).map(|it| fork(it, &model.followed));
+            match (new, from) {
+                (Some(new), Some(from)) => if_possible(model, verb, node, |_| Effect::Fork {
+                    command: Command::Create(new),
+                    from,
+                }),
+                _ => vec![],
+            }
+        }
         Verb::Recap => if_possible(model, verb, node, Effect::Recap),
         Verb::Sleep => {
             model.opening = None;
@@ -527,6 +624,11 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
             if let Some(naming) = &mut model.typing.naming {
                 naming.alone = model.project.incoming(&node).next().is_none();
             }
+            // Made with `New node`, so it would be lost among the loose ones.
+            if model.project.incoming(&node).next().is_none() {
+                model.local.pin(&node, clock::seconds(), true);
+                effects.push(Effect::SavePins);
+            }
         }
         Verb::Delete | Verb::Archive => effects.extend(show_on_map(model, source.as_deref())),
         Verb::Restore => effects.extend(show_back(model, &node)),
@@ -534,9 +636,15 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
             search::added(model, &before);
             effects.extend(edges::added(model, &before));
         }
-        Verb::RemoveEdge | Verb::EditKind => {}
+        Verb::RemoveEdge | Verb::MoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
-        Verb::Undo | Verb::Edit | Verb::Resume | Verb::Recap | Verb::Sleep => {}
+        Verb::Undo
+        | Verb::Edit
+        | Verb::Resume
+        | Verb::Fork
+        | Verb::Worktree
+        | Verb::Recap
+        | Verb::Sleep => {}
     }
     effects
 }

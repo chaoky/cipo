@@ -356,3 +356,30 @@ fn shortcuts_work_after_a_terminal_and_with_a_menu_open() {
     keys(window, &[Key::Escape.into()]);
     assert_eq!(menu(), 0);
 }
+
+#[test]
+fn the_settings_screen_saves_into_cipo_toml() {
+    let (folder, app) = open();
+    let window = app.window();
+    let file = folder.path().join(".cipo/cipo.toml");
+    fs::write(&file, "# Ours\nmax_working_agents = 3\n").unwrap();
+    app.reload();
+    mock_elapsed_time(Duration::from_millis(16));
+    let has = |label: &str| {
+        ElementHandle::find_by_accessible_label(window, label)
+            .next()
+            .is_some()
+    };
+    assert!(!has("Working agents, at most"));
+    keys(window, &[Key::Control.into(), ',']);
+    assert!(has("Working agents, at most"), "Ctrl+comma opens it");
+    window.global::<Cipo>().invoke_save_settings(4, 45);
+    mock_elapsed_time(Duration::from_millis(16));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("# Ours") && text.contains("max_working_agents = 4"),
+        "{text}"
+    );
+    assert!(text.contains("sleep_after_minutes = 45"), "{text}");
+    assert_eq!(window.global::<Cipo>().get_sleep_after(), 45);
+}

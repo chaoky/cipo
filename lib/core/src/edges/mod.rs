@@ -1,6 +1,7 @@
 //! What the commands about edges and their kinds change. Every kind works alike: none has rules of its own.
 
 pub(crate) mod kinds;
+pub(crate) mod moves;
 pub(crate) mod offers;
 pub(crate) mod sections;
 

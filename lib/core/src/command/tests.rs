@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Flaw, Place, Running, map::graph::tests::project};
+use crate::{Flaw, Moved, Place, Running, map::graph::tests::project};
 
 pub(crate) fn terminal_of(id: &str) -> Terminal {
     ("s".to_owned(), format!("of {id}")).into()
@@ -94,6 +94,8 @@ fn refused(local: &Local, programs: &Programs, kind: Kind, actor: &Actor) -> Opt
             Verb::Archive => archive("a"),
             // It's no command, and never refused while Rex is there.
             Verb::Recap => continue,
+            // An edit of the folder, once git has made the worktree.
+            Verb::Worktree => continue,
             _ => unreachable!("menus don't have it"),
         };
         assert_eq!(apply(&now, command, actor).err(), refused);
@@ -542,4 +544,59 @@ fn an_agent_cannot_put_itself_to_sleep_but_can_close_a_terminal() {
     );
     let own = sleep("a").unwrap_err();
     assert!(own.to_string().ends_with("The user can put it to sleep."));
+}
+
+#[test]
+fn an_edge_moves_to_another_source_or_place_but_never_into_its_own_inside() {
+    let project = project(&[("a", "b c d"), ("b", "e"), ("c", ""), ("d", ""), ("e", "")]);
+    let (local, programs) = (Local::default(), Programs::new());
+    let now = Now {
+        project: &project,
+        local: &local,
+        programs: &programs,
+        talks: &NO_TALKS,
+        has_rex: true,
+    };
+    let moving = |from: &str, to: &str, moved| {
+        let link = Link {
+            from: from.into(),
+            to: to.into(),
+            kind: "leads to".into(),
+        };
+        let command = Command::MoveEdge(crate::EdgeMove { link, to: moved });
+        apply(&now, command, &Actor::User)
+    };
+    let targets = |node: &Node| node.edges.iter().map(|e| e.to.clone()).collect::<Vec<_>>();
+
+    let change = moving("a", "d", Moved::At(0)).unwrap();
+    assert_eq!(targets(saved(&change)[0]), ["d", "b", "c"]);
+    let change = moving("a", "b", Moved::At(9)).unwrap();
+    assert_eq!(
+        targets(saved(&change)[0]),
+        ["c", "d", "b"],
+        "past the end is last"
+    );
+
+    let change = moving("a", "c", Moved::Under("b".into())).unwrap();
+    let [old, new] = saved(&change)[..] else {
+        panic!()
+    };
+    assert_eq!(
+        (targets(old), targets(new)),
+        (vec!["b".into(), "d".into()], vec!["e".into(), "c".into()])
+    );
+    assert!(Verb::MoveEdge.is_destructive(&Actor::User));
+
+    assert_eq!(
+        moving("a", "b", Moved::Under("e".into())).err(),
+        Some(Refusal::IntoItself { title: "b".into() })
+    );
+    assert_eq!(
+        moving("a", "b", Moved::Under("b".into())).err(),
+        Some(Refusal::OwnEdge)
+    );
+    assert!(matches!(
+        moving("c", "a", Moved::At(0)),
+        Err(Refusal::NoEdge(_))
+    ));
 }

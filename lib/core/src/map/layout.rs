@@ -132,6 +132,27 @@ pub fn map(graph: &Graph, collapsed: &Collapsed) -> Map {
     }
 }
 
+/// With the cards that the user has put somewhere themselves, as in `places`, there instead. The map
+/// grows to hold them. What's left where it was laid out stays there.
+pub fn placed(mut map: Map, places: &std::collections::BTreeMap<String, [i32; 2]>) -> Map {
+    for card in &mut map.cards {
+        if let Some([x, y]) = places.get(&card.id) {
+            (card.x, card.y) = ((*x).max(0) as f32, (*y).max(0) as f32);
+        }
+    }
+    let right = map
+        .cards
+        .iter()
+        .map(|card| card.x + CARD.width + MARGIN.width);
+    let bottom = map
+        .cards
+        .iter()
+        .map(|card| card.y + CARD.height + MARGIN.height);
+    map.width = right.fold(map.width, f32::max);
+    map.height = bottom.fold(map.height, f32::max);
+    map
+}
+
 /// Every tree, before the map has a size to place them in.
 struct Forest<'a> {
     trees: Vec<TwoSided<'a>>,

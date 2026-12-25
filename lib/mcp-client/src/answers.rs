@@ -95,6 +95,7 @@ pub(crate) fn explain_refusal(refusal: Refusal) -> String {
         | Refusal::SameEdge(_)
         | Refusal::NoEdge(_)
         | Refusal::OwnEdge
+        | Refusal::IntoItself { .. }
         | Refusal::NoKind(_)
         | Refusal::KindExists(_)
         | Refusal::Settings(_)

@@ -131,8 +131,64 @@ component Twice inherits TouchArea {
     }
 }
 
+// A block of a note while it's edited where it's shown: in its own size and colour, without the marks that
+// make it a heading or a task. What's within a line, such as bold, is still written as markdown. Enter or
+// a click elsewhere keeps it, Shift+Enter starts a new line, and Escape leaves it as it was.
+component InPlace inherits Rectangle {
+    in property <TextBlock> block;
+    private property <bool> done;
+    border-radius: 4px;
+    background: Theme.hover;
+
+    function finish() {
+        if (!root.done) {
+            root.done = true;
+            Cipo.block-done(input.text);
+        }
+    }
+
+    input := TextInput {
+        text: Cipo.block-text;
+        single-line: false;
+        wrap: word-wrap;
+        font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
+        font-weight: root.block.kind == BlockKind.heading ? 700 : 400;
+        color: Theme.terminal-text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.ink;
+        accessible-role: text-input;
+        accessible-label: "Block of the note";
+        accessible-value: self.text;
+        // Only if the double click gave the text the keyboard, as it does unless something else must keep it.
+        init => {
+            if (Cipo.keyboard == Keyboard.content) {
+                self.focus();
+                self.set-selection-offsets(self.text.character-count, self.text.character-count);
+            }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.done = true;
+                Cipo.block-cancelled();
+                return accept;
+            }
+            if (event.text == Key.Return && !event.modifiers.shift) {
+                root.finish();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.finish();
+            }
+        }
+    }
+}
+
 component Block inherits VerticalLayout {
     in property <TextBlock> block;
+    private property <bool> in-place: Cipo.editable && Cipo.block-line == root.block.line && root.block.kind != BlockKind.code;
     padding-top: root.block.kind == BlockKind.heading ? 14px : 0px;
     padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
 
@@ -159,10 +215,20 @@ component Block inherits VerticalLayout {
             block: root.block;
         }
 
-        Twice {
+        if root.in-place: InPlace {
             horizontal-stretch: 1;
+            block: root.block;
+        }
+
+        if !root.in-place: Twice {
+            horizontal-stretch: 1;
+            // In a note, the block itself is edited, as it looks. Its source is a press of F2 or Enter away.
             twice(share) => {
-                root.edit(share);
+                if (Cipo.editable) {
+                    Cipo.edit-block(root.block.line, root.block.lines);
+                } else {
+                    root.edit(share);
+                }
             }
 
             StyledText {

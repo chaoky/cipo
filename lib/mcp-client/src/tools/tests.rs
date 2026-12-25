@@ -552,3 +552,15 @@ fn renames_and_restyles_a_kind() {
     assert_eq!(json(tools.undo())["undone"], "edit_kind");
     assert!(tools.load().unwrap().find_kind("branches").is_some());
 }
+
+#[test]
+fn pins_a_node_for_the_tree() {
+    let (_folder, tools) = tools();
+    let pin = |id: &str| Parameters(Program { id: id.into() });
+    tools.pin_node(pin("root")).unwrap();
+    assert!(tools.pin_node(pin("gone")).is_err());
+    let local = Local::load(&tools.project).unwrap();
+    assert_eq!(local.pinned(), ["root"]);
+    tools.unpin_node(pin("root")).unwrap();
+    assert!(Local::load(&tools.project).unwrap().pins.is_empty());
+}

@@ -132,10 +132,10 @@ pub(crate) fn what_changed(change: &Undoable) -> String {
     let title = &change.title;
     match (&change.detail, change.did) {
         (Some(Detail::Edge { from, to }), did) => {
-            let what = if did == Verb::AddEdge {
-                "added"
-            } else {
-                "removed"
+            let what = match did {
+                Verb::AddEdge => "added",
+                Verb::MoveEdge => "moved",
+                _ => "removed",
             };
             format!("{what} \"{from}\" → \"{to}\"")
         }

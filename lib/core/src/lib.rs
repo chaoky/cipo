@@ -7,6 +7,7 @@ mod edges;
 mod files;
 mod map;
 mod mistake;
+mod pins;
 mod programs;
 mod project;
 mod search;
@@ -16,19 +17,23 @@ mod undo;
 
 pub use command::{
     Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
-    Programs, Refusal, Source, Verb, Way, available,
+    Programs, Refusal, Source, Verb, Way, available, fork,
 };
 pub use edges::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
+pub use edges::moves::{EdgeMove, Moved};
 pub use edges::offers::offers;
+pub use files::map_above;
 pub use map::graph::{Collapsed, Graph};
 pub use map::layout;
+pub use pins::Pin;
 pub use programs::local::{Local, Running, Terminal, write_local};
 pub use programs::locks;
+pub use programs::names::{Names, agree, session_name, title_in};
 pub use programs::talk::{Talk, Talks, talk};
 pub use project::node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, Flaw, Project};
 pub use search::{Query, SearchText};
-pub use settings::Settings;
+pub use settings::{Chosen, Settings};
 pub use store::{Done, Loaded};
 pub use undo::Undoable;
 pub use undo::entry::Place;

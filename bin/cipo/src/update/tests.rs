@@ -94,6 +94,42 @@ fn a_menu_acts_on_its_own_node_and_only_if_that_still_fits() {
 }
 
 #[test]
+fn a_fork_is_a_new_agent_under_its_source_that_copies_the_conversation() {
+    let mut model = asleep();
+    let fork = |model: &mut Model| {
+        let node = "mail".into();
+        update(
+            model,
+            Message::Do {
+                verb: Verb::Fork,
+                node,
+            },
+        )
+    };
+    let effects = fork(&mut model);
+    let [
+        Effect::Fork {
+            command: Command::Create(new),
+            from,
+        },
+    ] = &effects[..]
+    else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(from, "talk");
+    assert_eq!(
+        (new.kind, &new.title[..]),
+        (Kind::Agent, "Email receipts fork")
+    );
+    let source = new.from.as_ref().unwrap();
+    assert_eq!((&source.node[..], &source.kind[..]), ("mail", "branches"));
+
+    // A conversation that's gone can't be copied.
+    update(&mut model, Message::Transcripts(BTreeSet::new()));
+    assert!(fork(&mut model).is_empty());
+}
+
+#[test]
 fn an_agent_that_does_not_hear_is_named_until_the_next_step() {
     let mut model = asleep();
     update(&mut model, Message::News(News::Unreached("mail".into())));
@@ -797,4 +833,168 @@ fn nobody_needs_the_user_while_rex_is_away() {
     assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
     update(&mut model, Message::News(News::Online));
     assert!(!update(&mut model, Message::NextNeeding).is_empty());
+}
+
+#[test]
+fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
+    let mut model = sample();
+    let first = |model: &Model| model.tree().roots[0].id.clone();
+    let mut made = model.project.clone();
+    let mut node = made.nodes[0].clone();
+    node.id = "fresh".into();
+    node.edges.clear();
+    made.nodes.push(node);
+    let effects = update(&mut model, done(Verb::Create, "fresh", made));
+    assert!(effects.iter().any(|e| matches!(e, Effect::SavePins)));
+    assert_eq!(first(&model), "fresh", "made with New node, so pinned");
+    assert!(model.local.pins[0].new);
+
+    model.local.pins[0].at = 0;
+    let effects = update(&mut model, Message::Pin("root".into()));
+    assert!(matches!(effects[..], [Effect::SavePins]));
+    assert_eq!(first(&model), "root", "the newest pin first");
+    update(&mut model, Message::Pin("root".into()));
+    assert_eq!(first(&model), "fresh");
+    assert!(!model.local.is_pinned("root"));
+}
+
+#[test]
+fn alt_and_the_arrow_keys_move_a_row_as_dragging_does() {
+    let mut model = sample();
+    let rows: Vec<_> = layout::rows(&model.tree(), &model.collapsed)
+        .into_iter()
+        .map(|row| row.key)
+        .collect();
+    // A row two levels down, with a sibling above it.
+    let key = rows
+        .iter()
+        .find(|key| {
+            let way: Vec<_> = key.split('/').collect();
+            way.len() == 3
+                && rows.iter().any(|other| {
+                    let o: Vec<_> = other.split('/').collect();
+                    o.len() == 3
+                        && o[1] == way[1]
+                        && rows.iter().position(|r| r == other)
+                            < rows.iter().position(|r| r == *key)
+                })
+        })
+        .expect("bike-shop has one")
+        .clone();
+    let way: Vec<_> = key.split('/').map(String::from).collect();
+    let moved = |effects: Vec<Effect>| match &effects[..] {
+        [Effect::Apply(Command::MoveEdge(moving))] => moving.clone(),
+        other => panic!("{other:?}"),
+    };
+    let up = moved(update(&mut model, Message::MoveRow(key.clone(), Step::Up)));
+    assert_eq!((&up.link.from, &up.link.to), (&way[1], &way[2]));
+    assert!(matches!(up.to, cipo_core::Moved::At(_)));
+    let out = moved(update(&mut model, Message::MoveRow(key.clone(), Step::Out)));
+    assert_eq!(out.to, cipo_core::Moved::Under(way[0].clone()));
+    let into = moved(update(&mut model, Message::MoveRow(key.clone(), Step::In)));
+    assert!(matches!(into.to, cipo_core::Moved::Under(_)));
+
+    // A row at the top has no source to leave.
+    let top = rows.iter().find(|key| key.split('/').count() == 2).unwrap();
+    assert!(update(&mut model, Message::MoveRow(top.clone(), Step::Out)).is_empty());
+    assert!(
+        model
+            .problems
+            .refused
+            .as_ref()
+            .unwrap()
+            .contains("at the top already")
+    );
+
+    // Dropped onto the middle of the root's row: under the root.
+    let dropped = update(
+        &mut model,
+        Message::DropRow(
+            key.clone(),
+            Drop {
+                at: 0.5,
+                ctrl: false,
+            },
+        ),
+    );
+    assert_eq!(moved(dropped).to, cipo_core::Moved::Under(way[0].clone()));
+    let added = update(
+        &mut model,
+        Message::DropRow(
+            key,
+            Drop {
+                at: 0.5,
+                ctrl: true,
+            },
+        ),
+    );
+    assert!(matches!(added[..], [Effect::Apply(Command::AddEdge(_))]));
+}
+
+#[test]
+fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
+    let mut model = asleep();
+    let mail = model.local.nodes.get_mut("mail").unwrap();
+    mail.terminal = Some(terminal_of("mail"));
+    update(&mut model, says([("mail", Doing::Idle)]));
+    let dozes = |model: &mut Model, now: u64| {
+        let effects = update(model, Message::Minute(1_000_000 + now));
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Doze(node) if node == "mail"))
+    };
+    assert!(!dozes(&mut model, 0));
+    assert!(!dozes(&mut model, 100 * 60), "off without the setting");
+
+    model.project.settings.sleep_after_minutes = Some(30);
+    model.dozing = Default::default();
+    assert!(!dozes(&mut model, 0), "idle from now");
+    assert!(!dozes(&mut model, 29 * 60));
+    assert!(dozes(&mut model, 30 * 60));
+    assert!(!dozes(&mut model, 31 * 60), "only once while it stays idle");
+
+    // Working again, then idle: it counts from then.
+    update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+    assert!(!dozes(&mut model, 32 * 60));
+    update(&mut model, says([("mail", Doing::Idle)]));
+    assert!(!dozes(&mut model, 33 * 60));
+    // Open in Focus, it stays on.
+    update(&mut model, Message::Select("mail".into()));
+    model.focus = true;
+    assert!(!dozes(&mut model, 99 * 60));
+    model.focus = false;
+    assert!(dozes(&mut model, 99 * 60));
+}
+
+#[test]
+fn a_card_that_is_dragged_stays_where_it_was_let_go() {
+    let mut model = sample();
+    let card = |model: &Model, id: &str| {
+        let map = layout::map(&model.graph(), &model.collapsed);
+        let map = layout::placed(map, &model.local.places);
+        let card = map.cards.into_iter().find(|card| card.id == id).unwrap();
+        (card.x, card.y, map.width)
+    };
+    let (x, y, width) = card(&model, "mail");
+    let moved = Message::PlaceCard {
+        node: "mail".into(),
+        dx: 40.,
+        dy: -20.,
+    };
+    assert!(matches!(
+        update(&mut model, moved)[..],
+        [Effect::SavePlaces]
+    ));
+    let (new_x, new_y, _) = card(&model, "mail");
+    assert_eq!(
+        (new_x, new_y),
+        ((x + 40.).floor(), (y - 20.).max(0.).floor())
+    );
+    let far = Message::PlaceCard {
+        node: "mail".into(),
+        dx: 5000.,
+        dy: 0.,
+    };
+    update(&mut model, far);
+    assert!(card(&model, "mail").2 > width, "the map grows to hold it");
 }

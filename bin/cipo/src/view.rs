@@ -57,6 +57,8 @@ pub(crate) struct Shown {
     /// How many agents work, and how many the user wants at most.
     pub working: usize,
     pub max_working: usize,
+    /// Minutes, or none.
+    pub sleep_after: Option<u32>,
     /// The first line of the worst one, and all of them in full.
     pub problem: String,
     pub problems: String,
@@ -132,6 +134,8 @@ pub(crate) enum Focus {
         start: bool,
     },
     Text {
+        /// The block that's edited in place, by its first line, and what it says without its marks.
+        block: Option<(usize, String)>,
         blocks: Vec<TextBlock>,
         /// It's a note's.
         editable: bool,
@@ -158,7 +162,7 @@ pub(crate) fn view(model: &Model) -> Shown {
     let rows = layout::rows(&tree, &model.collapsed);
     let loose = layout::loose_rows(&tree);
     let selected = selected_row(model, rows.iter().chain(&loose));
-    let map = layout::map(&graph, &model.collapsed);
+    let map = layout::placed(layout::map(&graph, &model.collapsed), &model.local.places);
     let kinds = kinds(model);
     let followed = kinds
         .iter()
@@ -187,6 +191,7 @@ pub(crate) fn view(model: &Model) -> Shown {
         needing: nodes.iter().filter(|n| model.needs_you(n)).count(),
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
+        sleep_after: model.project.settings.sleep_after_minutes,
         problem: summary(&problems),
         problems: problems.join("\n\n"),
         conflict: conflict(model),
@@ -216,6 +221,8 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
             Verb::Archive => (ui::Verb::Archive, &with_inside("Archive")[..]),
             Verb::Restore => (ui::Verb::Restore, &with_inside("Restore")[..]),
             Verb::Resume => (ui::Verb::Resume, "Resume"),
+            Verb::Fork => (ui::Verb::Fork, "Fork"),
+            Verb::Worktree => (ui::Verb::Worktree, "Own worktree"),
             Verb::Sleep => (ui::Verb::Sleep, "Sleep"),
             Verb::Recap => (ui::Verb::Recap, "Recap"),
             Verb::Delete => (ui::Verb::Delete, "Delete"),
@@ -355,6 +362,7 @@ fn tree_row(
             format!("{count} inside").into()
         },
         repeated: row.repeated,
+        pinned: model.local.is_pinned(&row.node.id),
         collapsed: model.collapsed.contains(&row.node.id),
         selected: is_clicked,
         also: !is_clicked && model.is_selected(row.node),
@@ -442,7 +450,17 @@ fn focus(model: &Model, node: &Node) -> Focus {
         // A text that isn't saved yet is still the user's.
         let draft = model.typing.drafts.get(&node.id);
         let text = draft.map_or(&node.body, |draft| &draft.text);
+        let block = model
+            .typing
+            .block
+            .as_ref()
+            .filter(|block| block.node == node.id);
+        let block = block.and_then(|block| {
+            let inside = crate::editing::text::inside(text, block.line, block.lines)?;
+            Some((block.line, inside))
+        });
         Focus::Text {
+            block,
             blocks: crate::editing::text::blocks(text),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),

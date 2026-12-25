@@ -47,6 +47,11 @@ pub struct Agent<'a> {
 pub enum Conversation {
     New(String),
     Old(String),
+    /// A copy of the conversation `from`, with an ID of its own.
+    Fork {
+        from: String,
+        id: String,
+    },
 }
 
 impl Conversation {
@@ -56,33 +61,35 @@ impl Conversation {
 
     pub fn id(&self) -> &str {
         match self {
-            Self::New(id) | Self::Old(id) => id,
+            Self::New(id) | Self::Old(id) | Self::Fork { id, .. } => id,
         }
     }
 
-    fn option(&self) -> &'static str {
+    /// How Claude Code is told which conversation it is.
+    fn options(&self) -> Vec<&str> {
         match self {
-            Self::New(_) => "--session-id",
-            Self::Old(_) => "--resume",
+            Self::New(id) => vec!["--session-id", id],
+            Self::Old(id) => vec!["--resume", id],
+            Self::Fork { from, id } => vec!["--resume", from, "--fork-session", "--session-id", id],
         }
     }
 }
 
 impl Agent<'_> {
     pub fn command(&self) -> Vec<String> {
-        [
-            "claude",
-            self.conversation.option(),
-            self.conversation.id(),
+        let tools = self.tools();
+        let plugin = self.plugin.to_string_lossy();
+        let rest = [
             "--name",
             self.title,
             "--mcp-config",
-            &self.tools(),
+            &tools,
             "--plugin-dir",
-            &self.plugin.to_string_lossy(),
-        ]
-        .map(str::to_owned)
-        .into()
+            &plugin,
+        ];
+        let options = self.conversation.options();
+        let all = ["claude"].into_iter().chain(options).chain(rest);
+        all.map(str::to_owned).collect()
     }
 
     /// Which node this is, for the programs that Claude Code starts.
@@ -160,6 +167,21 @@ pub fn session_of(hook_input: &str) -> Option<String> {
     Some(input["session_id"].as_str()?.to_owned())
 }
 
+/// The session's name, as `/rename` or Claude Code itself left it.
+pub fn title_of(hook_input: &str) -> Option<String> {
+    let input: Value = serde_json::from_str(hook_input).ok()?;
+    Some(input["session_title"].as_str()?.to_owned())
+}
+
+/// A hook's answer that gives the session this name, as `/rename` would. `event` is the hook's own.
+pub fn renamed(event: &str, title: &str) -> String {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": event,
+        "sessionTitle": title,
+    }})
+    .to_string()
+}
+
 /// The name that a message is about to go to, from the same.
 pub fn receiver_of(hook_input: &str) -> Option<String> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
@@ -209,6 +231,27 @@ mod tests {
             conversation,
         }
         .command()
+    }
+
+    #[test]
+    fn a_fork_copies_the_conversation_into_a_new_one() {
+        let fork = Conversation::Fork {
+            from: "old".into(),
+            id: "new".into(),
+        };
+        let command = command(&fork);
+        assert_eq!(
+            command[..6],
+            [
+                "claude",
+                "--resume",
+                "old",
+                "--fork-session",
+                "--session-id",
+                "new"
+            ]
+        );
+        assert_eq!(command[6..8], ["--name", "Email \"receipts\""]);
     }
 
     #[test]
@@ -281,5 +324,17 @@ mod tests {
         fs::write(folder.join("abc.json"), "").unwrap();
         fs::create_dir_all(config.path().join("projects/-home/memory")).unwrap();
         assert_eq!(transcripts(config.path()), ["abc".to_owned()].into());
+    }
+
+    #[test]
+    fn a_hook_reads_the_session_name_and_can_give_it_another() {
+        assert_eq!(title_of(r#"{"session_title":"Pay"}"#), Some("Pay".into()));
+        assert_eq!(title_of("{}"), None);
+        let answer: Value = serde_json::from_str(&renamed("UserPromptSubmit", "Card")).unwrap();
+        assert_eq!(answer["hookSpecificOutput"]["sessionTitle"], "Card");
+        assert_eq!(
+            answer["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
     }
 }

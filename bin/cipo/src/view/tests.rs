@@ -163,23 +163,30 @@ fn told(model: &Model, id: &str) -> (Status, String) {
 }
 
 #[test]
-fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
+fn a_menu_has_fork_sleep_and_recap_or_resume_or_the_reason_against_it() {
     let mut model = sample();
     update(&mut model, Message::Select("mail".into()));
     let pair = |label: &str, refused: &str| (label.to_owned(), refused.to_owned());
     let archive = || pair("Archive", "");
     let delete = || pair("Delete", "");
+    let worktree = || pair("Own worktree", "");
     let elsewhere = pair("Resume", "transcript not on this computer");
-    assert_eq!(menu(&model), [elsewhere, archive(), delete()]);
+    assert_eq!(menu(&model), [elsewhere, worktree(), archive(), delete()]);
     change_running(&mut model, "mail", |mail| {
         mail.claude_session = Some("talk".into());
     });
     let expired = pair("Resume", "transcript expired");
-    assert_eq!(menu(&model), [expired, archive(), delete()]);
+    assert_eq!(menu(&model), [expired, worktree(), archive(), delete()]);
     update(&mut model, Message::Transcripts(["talk".into()].into()));
-    assert_eq!(menu(&model), [pair("Resume", ""), archive(), delete()]);
+    let fork = || pair("Fork", "");
+    let resume = pair("Resume", "");
+    assert_eq!(
+        menu(&model),
+        [resume, fork(), worktree(), archive(), delete()]
+    );
     update(&mut model, Message::News(News::Offline("gone".into())));
     assert_eq!(menu(&model)[0], pair("Resume", "Rex isn't running"));
+    assert_eq!(menu(&model)[1], pair("Fork", "Rex isn't running"));
     update(&mut model, Message::News(News::Online));
 
     change_running(&mut model, "mail", |mail| {
@@ -188,25 +195,27 @@ fn a_menu_has_sleep_and_recap_or_resume_or_the_reason_against_it() {
     });
     update(&mut model, says([("mail", Doing::Idle)]));
     let recap = || pair("Recap", "");
-    assert_eq!(
-        menu(&model),
-        [pair("Sleep", ""), recap(), archive(), delete()]
-    );
+    let first = "Put it to sleep first, so it starts in its new folder.";
+    let on_worktree = || pair("Own worktree", first);
+    let sleep = || pair("Sleep", "");
+    let on = [fork(), on_worktree(), sleep(), recap(), archive(), delete()];
+    assert_eq!(menu(&model), on);
     let on = "1 shell still running".to_owned();
     update(&mut model, says([("mail", Doing::Working(on))]));
     let why = "\"Email receipts\" is working: 1 shell still running.";
-    assert_eq!(menu(&model)[..2], [pair("Sleep", why), recap()]);
+    assert_eq!(menu(&model)[2..4], [pair("Sleep", why), recap()]);
     update(
         &mut model,
         says([("mail", Doing::NeedsYou("Which?".into()))]),
     );
-    assert_eq!(menu(&model)[1], recap());
+    assert_eq!(menu(&model)[3], recap());
     update(&mut model, says([("mail", Doing::Ended)]));
-    assert_eq!(menu(&model), [pair("Sleep", ""), archive(), delete()]);
+    let ended = [fork(), on_worktree(), sleep(), archive(), delete()];
+    assert_eq!(menu(&model), ended);
     update(&mut model, Message::Select("dev".into()));
     assert_eq!(
         menu(&model),
-        [archive(), delete()],
+        [worktree(), archive(), delete()],
         "a terminal doesn't sleep"
     );
 }
