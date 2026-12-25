@@ -45,8 +45,12 @@ jobs:
       - uses: cachix/cachix-action@v18
         with:
           name: devenv
+      # From the nixpkgs that devenv.lock pins, whose devenv the caches have built. The newest
+      # nixpkgs can have a devenv that nobody has built yet, and building it can fail.
       - name: Install devenv
-        run: nix profile add nixpkgs#devenv
+        run: |
+          nixpkgs=$(jq -r '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)
+          nix profile add "$nixpkgs#devenv"
 
       # Dependencies and libghostty-vt take most of a cold build. Each run saves its own cache and
       # starts from the newest one, so the cache keeps up with the code.
