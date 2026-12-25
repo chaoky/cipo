@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use cipo_core::{
     Kind, Loaded, Local, Node, Project, Refusal, Running, Talk, Terminal,
     locks::{Held, try_hold},
+    session_name,
     store::{self, Started},
     talk, write_local,
 };
@@ -257,9 +258,14 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
     for (name, text) in claude::plugin(&config.cipo) {
         write_local(&config.project, &format!("{PLUGIN}/{name}"), &text)?;
     }
+    // The project may not be readable now. Then the title will do until the next start.
+    let name = Project::load(&config.project).map_or_else(
+        |_| node.title.clone(),
+        |project| session_name(&project, node),
+    );
     let agent = Agent {
         node: &node.id,
-        title: &node.title,
+        title: &name,
         project: &config.project,
         cipo: &config.cipo,
         socket: &config.socket,

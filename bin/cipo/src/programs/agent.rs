@@ -6,7 +6,9 @@ use super::{
 };
 use crate::Config;
 use anyhow::{Context, Result, bail};
-use cipo_core::{Actor, Command, Edit, Local, Names, Programs, Project, agree, store};
+use cipo_core::{
+    Actor, Command, Edit, Local, Names, Programs, Project, agree, session_name, store, title_in,
+};
 use claude::Opened;
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
@@ -23,9 +25,13 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
     let (client, mut events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
     let on = start(config, &client, &session, Wanted::new(id)).await?;
+    let name = Project::load(&config.project).map_or_else(
+        |_| on.node.title.clone(),
+        |project| session_name(&project, &on.node),
+    );
     let answer = first_answer(&client, &mut events, &on.block);
     Ok(Started {
-        name: on.node.title,
+        name,
         session: on.claude_session.unwrap_or_default(),
         readiness: tokio::time::timeout(PATIENCE, answer)
             .await
@@ -98,10 +104,12 @@ pub fn agree_on_name(project: &Path, node: &str, told: Option<&str>) -> Result<O
         .nodes
         .get(node)
         .and_then(|running| running.agreed_name.as_deref());
-    let (name, tell) = match agree(&it.title, told, agreed) {
-        Names::Same => (it.title.clone(), None),
-        Names::ToClaude(title) => (title.clone(), Some(title)),
+    let own = session_name(&nodes, it);
+    let (name, tell) = match agree(&own, told, agreed) {
+        Names::Same => (own, None),
+        Names::ToClaude(own) => (own.clone(), Some(own)),
         Names::ToCipo(name) => {
+            let name = title_in(&name, it).to_owned();
             let rename = Edit {
                 node: node.into(),
                 seen: it.version(),
