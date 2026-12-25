@@ -930,3 +930,38 @@ fn alt_and_the_arrow_keys_move_a_row_as_dragging_does() {
     );
     assert!(matches!(added[..], [Effect::Apply(Command::AddEdge(_))]));
 }
+
+#[test]
+fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
+    let mut model = asleep();
+    let mail = model.local.nodes.get_mut("mail").unwrap();
+    mail.terminal = Some(terminal_of("mail"));
+    update(&mut model, says([("mail", Doing::Idle)]));
+    let dozes = |model: &mut Model, now: u64| {
+        let effects = update(model, Message::Minute(1_000_000 + now));
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Doze(node) if node == "mail"))
+    };
+    assert!(!dozes(&mut model, 0));
+    assert!(!dozes(&mut model, 100 * 60), "off without the setting");
+
+    model.project.settings.sleep_after_minutes = Some(30);
+    model.dozing = Default::default();
+    assert!(!dozes(&mut model, 0), "idle from now");
+    assert!(!dozes(&mut model, 29 * 60));
+    assert!(dozes(&mut model, 30 * 60));
+    assert!(!dozes(&mut model, 31 * 60), "only once while it stays idle");
+
+    // Working again, then idle: it counts from then.
+    update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+    assert!(!dozes(&mut model, 32 * 60));
+    update(&mut model, says([("mail", Doing::Idle)]));
+    assert!(!dozes(&mut model, 33 * 60));
+    // Open in Focus, it stays on.
+    update(&mut model, Message::Select("mail".into()));
+    model.focus = true;
+    assert!(!dozes(&mut model, 99 * 60));
+    model.focus = false;
+    assert!(dozes(&mut model, 99 * 60));
+}

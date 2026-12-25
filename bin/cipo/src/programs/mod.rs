@@ -112,7 +112,8 @@ impl<'a> Programs<'a> {
     }
 
     /// Ends a node's program.
-    async fn sleep(&mut self, node: &str) -> Result<()> {
+    /// `tell` says whether a refusal is told, which it isn't for automatic sleep.
+    async fn sleep(&mut self, node: &str, tell: bool) -> Result<()> {
         let (client, session) = (&self.client, &self.session);
         let slept = sleep::sleep(self.config, client, session, node, &Actor::User).await;
         self.reload()?;
@@ -121,6 +122,7 @@ impl<'a> Programs<'a> {
             .retain(|_, seen| local.terminals().any(|left| *left == seen.terminal));
         self.report();
         if let Err(error) = &slept
+            && tell
             && !self.client.is_closed()
         {
             (self.news)(News::Refused(format!("{error:#}")));

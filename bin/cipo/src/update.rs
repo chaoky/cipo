@@ -1,5 +1,6 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
+use crate::dozing;
 use crate::dragging::{self, Drop, Step};
 use crate::{
     edges,
@@ -43,6 +44,8 @@ pub enum Message {
     MoveRow(String, Step),
     /// A row with this key was dragged and let go.
     DropRow(String, Drop),
+    /// Once a minute, with the time in seconds since 1970.
+    Minute(u64),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -178,6 +181,8 @@ pub(crate) enum Effect {
     Start(String),
     /// End it.
     Sleep(String),
+    /// End it, if nothing would be lost, and say nothing if it isn't.
+    Doze(String),
     /// Ask its agent to write a recap.
     Recap(String),
     /// Bring the selected node into view on the map.
@@ -338,6 +343,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Pin(node) => return pin(model, &node),
         Message::MoveRow(key, way) => return dragging::step(model, &key, way),
         Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
+        Message::Minute(now) => return dozing::tick(model, now),
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -391,6 +397,7 @@ impl Message {
             | Self::StopTyping
             // The user can go on typing after it.
             | Self::Undo
+            | Self::Minute(_)
             | Self::HideNotice
             | Self::Settled
             | Self::FilesSettled

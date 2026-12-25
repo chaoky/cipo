@@ -67,6 +67,8 @@ pub struct App {
     settle: Timer,
     /// Runs while a file may be only half saved.
     files_settle: Timer,
+    /// Once a minute, for automatic sleep.
+    minute: Timer,
 }
 
 impl App {
@@ -90,7 +92,12 @@ impl App {
             hide: Timer::default(),
             settle: Timer::default(),
             files_settle: Timer::default(),
+            minute: Timer::default(),
         });
+        app.minute
+            .start(TimerMode::Repeated, Duration::from_secs(60), || {
+                with_current(|app| app.send(Message::Minute(cipo_core::clock::seconds())));
+            });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
         app.show();
@@ -239,6 +246,7 @@ impl App {
             }
             Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
             Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
+            Effect::Doze(node) => drop(self.ask.send(Ask::Doze(node))),
             Effect::Recap(node) => drop(self.ask.send(Ask::Recap(node))),
         }
     }

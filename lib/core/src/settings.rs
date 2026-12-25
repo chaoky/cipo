@@ -16,6 +16,8 @@ pub struct Settings {
     /// How many agents should work at the same time, at most. Cipó helps to stay within it, but
     /// doesn't stop the user from going over.
     pub max_working_agents: usize,
+    /// An agent that's idle for this long, and isn't open, goes to sleep. Without it, none does.
+    pub sleep_after_minutes: Option<u32>,
     /// How kinds of edges look, by name. `Project::looks` fills in what's missing.
     pub edges: BTreeMap<String, StoredLook>,
 }
@@ -31,6 +33,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             max_working_agents: 9,
+            sleep_after_minutes: None,
             edges: BTreeMap::new(),
         }
     }
@@ -56,6 +59,10 @@ impl Settings {
             settings.max_working_agents > 0,
             "max_working_agents is at least 1"
         );
+        ensure!(
+            settings.sleep_after_minutes != Some(0),
+            "sleep_after_minutes is at least 1. Leave it out for no automatic sleep"
+        );
         Ok(settings)
     }
 
@@ -76,7 +83,17 @@ mod tests {
         assert_eq!(Settings::parse("").unwrap().max_working_agents, 9);
         let three = Settings::parse("max_working_agents = 3").unwrap();
         assert_eq!(three.max_working_agents, 3);
-        for wrong in ["max_working_agents = 0", "max_agents = 3"] {
+        assert_eq!(
+            Settings::parse("sleep_after_minutes = 30")
+                .unwrap()
+                .sleep_after_minutes,
+            Some(30)
+        );
+        for wrong in [
+            "max_working_agents = 0",
+            "max_agents = 3",
+            "sleep_after_minutes = 0",
+        ] {
             assert!(Settings::parse(wrong).is_err());
         }
     }

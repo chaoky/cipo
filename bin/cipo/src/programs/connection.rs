@@ -52,6 +52,8 @@ pub(crate) enum Ask {
     Start(String),
     /// Ends it.
     Sleep(String),
+    /// Ends it, unless something would be lost. A refusal isn't told.
+    Doze(String),
     /// Finds out what the programs of these nodes are doing. The answer is `News::Looked`, with the command that
     /// needs it.
     LookFirst {
@@ -130,6 +132,8 @@ async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(Ne
                 Ask::Close(_) => {}
                 // Connecting looks at everything.
                 Ask::LookAtNew => {}
+                // Nothing runs without Rex.
+                Ask::Doze(_) => {}
                 Ask::Start(_) | Ask::Sleep(_) | Ask::Recap(_) | Ask::LookFirst { .. } => {
                     news(News::Refused(format!("{}.", Refusal::NoRex)));
                 }
@@ -212,7 +216,8 @@ async fn obey(
         }
         Ask::Close(terminal) => programs.close(&terminal).await?,
         Ask::Start(node) => programs.start_unseen(&node).await?,
-        Ask::Sleep(node) => programs.sleep(&node).await?,
+        Ask::Sleep(node) => programs.sleep(&node, true).await?,
+        Ask::Doze(node) => programs.sleep(&node, false).await?,
         Ask::LookFirst { command, nodes } => programs.look_first(command, &nodes).await?,
         Ask::Recap(node) => programs.recap(&node).await?,
         Ask::LookAtNew => programs.look_at_new().await?,
