@@ -8,7 +8,7 @@ use super::{
 use crate::{Config, config::PLUGIN};
 use anyhow::{Context, Result, bail, ensure};
 use cipo_core::{
-    Kind, Loaded, Local, Node, Project, Refusal, Running, Talk,
+    Kind, Loaded, Local, Node, Project, Refusal, Running, Talk, Terminal,
     locks::{Held, try_hold},
     store::{self, Started},
     talk, write_local,
@@ -84,7 +84,7 @@ pub(super) async fn start(
     if let Some(ended) = block {
         let _ = client.close(&ended).await;
     }
-    close_what_is_left(config, client, session).await?;
+    close_what_is_left(config, client, session, terminal).await?;
     forget_program(config, &node.id)?;
     let is_new = matches!(conversation, Some(Conversation::New(_)));
     let claude_session = conversation.map(|conversation| conversation.id().to_owned());
@@ -195,12 +195,20 @@ fn folder(node: &Node, dir: PathBuf) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// The last program of this node may be among them, if it couldn't be closed when it went to sleep.
-async fn close_what_is_left(config: &Config, client: &Client, session: &Session) -> Result<()> {
+/// The last program of this node may be among them, if it couldn't be closed when it went to sleep. Then
+/// nothing starts, or the conversation would have two. Another node's is only tried: it isn't in the way, and
+/// the window tells about it.
+async fn close_what_is_left(
+    config: &Config,
+    client: &Client,
+    session: &Session,
+    own: Option<&Terminal>,
+) -> Result<()> {
     for terminal in Local::load(&config.project)?.closing {
-        close_noted(config, client, session, &terminal)
-            .await
-            .context("an older terminal is still open")?;
+        let closed = close_noted(config, client, session, &terminal).await;
+        if own == Some(&terminal) {
+            closed.context("an older terminal is still open")?;
+        }
     }
     Ok(())
 }
