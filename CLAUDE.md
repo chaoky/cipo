@@ -9,6 +9,8 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
 - `devenv up`: runs the app on a copy of `examples/bike-shop`, in `.devenv/state/bike-shop`. Delete the
   copy to start over. Saved `.slint` files reload without a rebuild; Rust edits restart it.
 - `devenv test`: clippy, tests, formatting. Run it before calling work done.
+  Without `rex` on the PATH it skips the tests in `scripts/needs-rex.txt`. A new test that starts a
+  Rex server goes on that list.
 - `slint-viewer --check lib/ui/slint`: a fast check of the UI files.
 
 ## Where things are

@@ -1,6 +1,7 @@
-# Tests that start a Rex server (`rex::testing::Server`). CI skips them, because it has no `rex`;
-# `devenv test` on your own machine still runs them. One exact test name per line.
-# A new test that needs Rex goes here too, or CI fails with "these tests need `rex` on the PATH".
+# Tests that start a Rex server (`rex::testing::Server`). `devenv test` skips them when `rex` isn't on
+# the PATH, as in CI; with `rex` it runs them all. One exact test name per line.
+# A new test that needs Rex goes here too, or a run without `rex` fails with "these tests need `rex`
+# on the PATH".
 
 # lib/rex/tests/server.rs
 a_restarted_server_has_a_new_name

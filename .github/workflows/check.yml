@@ -1,7 +1,7 @@
-# Runs what `devenv test` runs, in the same devenv shell, on every pull request and on main:
-# clippy, the tests and the formatting check. What differs from a run on your own machine:
+# Runs `devenv test` on every pull request and on main: clippy, the tests and the formatting check.
+# What differs from a run on your own machine:
 #
-# - The tests in `.github/needs-rex.txt` are skipped. They start a Rex server, and Rex is closed
+# - The tests in `scripts/needs-rex.txt` are skipped, because a runner has no `rex`. Rex is closed
 #   source: CI would have to install it with its vendor's script on every run.
 # - Fewer jobs and test threads: a runner for a private repository has 2 cores and 7 GB of RAM,
 #   and `.cargo/config.toml`'s 8 would run out of memory on the Slint stack.
@@ -35,14 +35,10 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_STRIP: debuginfo
       CARGO_TERM_COLOR: always
-    defaults:
-      run:
-        shell: devenv shell -- bash -euo pipefail {0}
     steps:
       # A full build with its tests takes about 10 GB, besides the Nix store. The runner's image
       # comes with toolchains this project doesn't use; removing the largest makes room.
       - name: Make room on the disk
-        shell: bash
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
@@ -50,10 +46,10 @@ jobs:
         with:
           name: devenv
       - name: Install devenv
-        shell: bash
         run: nix profile add nixpkgs#devenv
 
-      # Dependencies and libghostty-vt take most of a cold build, and change only with Cargo.lock.
+      # Dependencies and libghostty-vt take most of a cold build. Each run saves its own cache and
+      # starts from the newest one, so the cache keeps up with the code.
       - uses: actions/cache/restore@v6
         id: cache
         with:
@@ -62,21 +58,15 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'devenv.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'devenv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'devenv.lock') }}-
+            cargo-${{ runner.os }}-
 
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      # Also after a clippy failure, so that one run shows both.
-      - name: Tests
-        if: ${{ !cancelled() && steps.cache.outcome == 'success' }}
-        run: |
-          skip=()
-          while read -r name; do
-            skip+=(--skip "$name")
-          done < <(grep -v '^\s*\(#\|$\)' .github/needs-rex.txt)
-          cargo test --workspace -- --exact "${skip[@]}"
+      # clippy, the tests and treefmt, as `enterTest` in `devenv.nix` has them. There's no `rex` on a
+      # runner, so the tests in `scripts/needs-rex.txt` are skipped.
+      - name: devenv test
+        run: devenv test
 
       # Saved even when a check fails, so that the next run doesn't build everything again.
       - uses: actions/cache/save@v6
@@ -89,10 +79,8 @@ jobs:
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      # The devenv shell runs treefmt when it starts and writes what it changes, so `treefmt
+      # --fail-on-change` in `devenv test` finds nothing left to fix. git sees those changes.
       - name: Formatting
         if: ${{ !cancelled() && steps.cache.outcome == 'success' }}
-        # Entering the devenv shell already runs treefmt and writes what it changes, so treefmt
-        # alone would find nothing left to fix. git sees what the earlier steps' shells changed.
-        run: |
-          treefmt --fail-on-change
-          git diff --exit-code
+        run: git diff --exit-code

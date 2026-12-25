@@ -127,10 +127,18 @@ in
     unset _cipo_shell
   '';
 
-  # What `devenv test` runs.
+  # What `devenv test` runs, here and in CI. Without `rex` on the PATH, as in CI, the tests in
+  # `scripts/needs-rex.txt` are skipped: they start a Rex server.
   enterTest = ''
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    skip=()
+    if ! command -v rex >/dev/null; then
+      echo "No rex on the PATH: skipping the tests in scripts/needs-rex.txt"
+      while read -r name; do
+        skip+=(--skip "$name")
+      done < <(grep -v '^\s*\(#\|$\)' scripts/needs-rex.txt)
+    fi
+    cargo test --workspace -- --exact "''${skip[@]}"
     treefmt --fail-on-change
   '';
 }
