@@ -94,6 +94,8 @@ fn refused(local: &Local, programs: &Programs, kind: Kind, actor: &Actor) -> Opt
             Verb::Archive => archive("a"),
             // It's no command, and never refused while Rex is there.
             Verb::Recap => continue,
+            // An edit of the folder, once git has made the worktree.
+            Verb::Worktree => continue,
             _ => unreachable!("menus don't have it"),
         };
         assert_eq!(apply(&now, command, actor).err(), refused);
