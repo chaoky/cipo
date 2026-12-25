@@ -1,0 +1,192 @@
+import { Theme } from "theme.slint";
+import { Keyboard, Cipo } from "types.slint";
+import { IconButton, KindIcon, NameField, Press } from "parts.slint";
+import { Meter } from "meter.slint";
+
+// One row, or two where there's no room for that: the controls, and below them the title.
+export component Bar inherits Rectangle {
+    in property <bool> narrow;
+    callback show-problems();
+    // Asks for the menu of the selected node, below this place in the window.
+    callback show-actions(x: length, y: length);
+    private property <bool> naming: Cipo.naming && !Cipo.naming-kind && (Cipo.naming-row == "" || !Cipo.sidebar);
+
+    height: root.narrow ? 100px : 56px;
+    min-width: 0;
+    background: Theme.side;
+
+    HorizontalLayout {
+        x: 14px;
+        y: root.narrow ? 52px : 8px;
+        width: (root.narrow ? root.width - 8px : controls.x - 8px) - self.x;
+        height: 40px;
+        spacing: 8px;
+
+        if Cipo.has-selection: KindIcon {
+            kind: Cipo.selected.kind;
+            width: 18px;
+            color: Cipo.status-color(Cipo.selected.status, Cipo.selected.kind);
+        }
+
+        if Cipo.has-selection || root.naming: title := Press {
+            label: Cipo.selected.title;
+            more: Cipo.read-only ? "" : "Double-click or press F2 to rename";
+            tip-more: "";
+            part: Keyboard.title;
+            horizontal-stretch: root.naming ? 1 : 0;
+            min-width: 0;
+            preferred-width: root.naming ? 280px : words.preferred-width;
+            max-width: root.naming ? 100000px : words.preferred-width;
+            border-radius: 8px;
+            double-clicked => {
+                self.activated();
+            }
+            activated => {
+                Cipo.rename(Cipo.selected.id, "");
+            }
+
+            if root.naming: NameField {
+                width: 100%;
+                height: 100%;
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+                left => {
+                    title.take-keyboard();
+                }
+            }
+
+            words := Text {
+                visible: !root.naming;
+                width: 100%;
+                height: 100%;
+                text: Cipo.selected.title;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+        }
+
+        if Cipo.has-selection: actions := Press {
+            label: "Actions";
+            part: Keyboard.actions;
+            width: 36px;
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.show-actions(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+            }
+
+            Text {
+                y: 0;
+                height: parent.height - 6px;
+                text: "…";
+                vertical-alignment: center;
+                font-size: 22px;
+                color: Theme.accent;
+            }
+        }
+
+        if !root.naming: Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        if Cipo.problem != "": Press {
+            label: "Problem";
+            tip: "";
+            part: Keyboard.problem;
+            more: Cipo.problems;
+            min-width: min(96px, problem.preferred-width + 20px);
+            preferred-width: self.max-width;
+            max-width: min(420px, problem.preferred-width + 20px);
+            border-radius: 20px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.show-problems();
+            }
+
+            problem := Text {
+                x: 10px;
+                width: parent.width - 20px;
+                text: Cipo.problem;
+                overflow: elide;
+                font-size: 14px;
+                color: Theme.yellow;
+            }
+        }
+    }
+
+    controls := HorizontalLayout {
+        x: root.width - self.width - 8px;
+        y: 8px;
+        width: self.preferred-width;
+        height: 40px;
+        spacing: root.narrow ? 6px : 8px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Meter { }
+        }
+
+        if Cipo.needing > 0: Press {
+            property <string> words: Cipo.needing + (Cipo.needing == 1 ? " needs you" : " need you");
+            label: self.words;
+            more: "Go to the next one";
+            tip: root.narrow ? self.words : "";
+            tip-more: "";
+            part: Keyboard.needing;
+            width: count.preferred-width + 28px;
+            border-radius: 20px;
+            border-width: 1.5px;
+            border-color: Theme.yellow;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                Cipo.next-needing();
+            }
+
+            count := Text {
+                text: root.narrow ? Cipo.needing : parent.words;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.yellow;
+            }
+        }
+
+        IconButton {
+            label: Cipo.sidebar ? "Hide tree" : "Show tree";
+            icon: @image-url("icons/sidebar.svg");
+            on: Cipo.sidebar;
+            clicked => {
+                Cipo.sidebar = !Cipo.sidebar;
+            }
+        }
+
+        IconButton {
+            label: !Cipo.has-selection ? "Select a node first" : Cipo.table ? "Hide edges" : "Show edges";
+            more: "Ctrl+Shift+E";
+            tip-more: self.enabled ? self.more : "";
+            icon: @image-url("icons/edges.svg");
+            enabled: Cipo.has-selection;
+            on: Cipo.table;
+            clicked => {
+                Cipo.toggle-table();
+            }
+        }
+
+        IconButton {
+            label: !Cipo.has-selection ? "Select a node first" : Cipo.focus ? "Back to the map" : "Focus on this node";
+            more: "Ctrl+Shift+Space";
+            tip: !self.enabled ? self.label : Cipo.focus ? "Map" : "Focus";
+            tip-more: self.enabled ? self.more : "";
+            icon: @image-url("icons/map.svg");
+            enabled: Cipo.has-selection;
+            on: !Cipo.focus;
+            clicked => {
+                Cipo.switch-view();
+            }
+        }
+    }
+}

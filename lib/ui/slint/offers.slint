@@ -1,0 +1,167 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Offer, Cipo } from "types.slint";
+import { KindIcon } from "parts.slint";
+import { Sample } from "lines.slint";
+
+component OfferItem inherits Rectangle {
+    in property <Offer> offer;
+    in property <bool> marked;
+    callback chosen();
+
+    height: 36px;
+    border-radius: 8px;
+    background: root.marked || touch.has-hover ? Theme.paper-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.offer.label;
+    accessible-description: root.offer.more;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.marked;
+    accessible-action-default => {
+        Cipo.choose(root.offer.key);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.chosen();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+
+        if root.offer.has-node: KindIcon {
+            kind: root.offer.node;
+            width: 16px;
+            color: Theme.card-asleep;
+        }
+
+        if root.offer.has-look: VerticalLayout {
+            alignment: center;
+
+            Sample {
+                pattern: root.offer.look.pattern;
+                ink: Theme.card-asleep;
+            }
+        }
+
+        Text {
+            text: root.offer.label;
+            horizontal-stretch: 1;
+            min-width: 0;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+
+        if root.offer.more != "": Text {
+            text: root.offer.more;
+            max-width: root.width * 0.4;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 13px;
+            color: Theme.ink-soft;
+        }
+    }
+}
+
+// What there is to pick for the field that has the cursor, below or above it. The keyboard stays in the field.
+export component OfferList inherits Rectangle {
+    in property <length> field-x;
+    in property <length> field-width;
+    in property <length> field-top;
+    private property <length> field-bottom: root.field-top + 36px;
+    private property <length> below: root.height - root.field-bottom - 12px;
+    private property <length> above: root.field-top - 12px;
+    private property <length> wanted: min(320px, max(1, Cipo.offers.length) * 36px + 12px);
+    private property <bool> is-below: root.below >= min(root.wanted, 260px) || root.below > root.above;
+    private property <bool> unread;
+
+    property <int> turn: Cipo.offers-turn;
+    changed turn => {
+        root.unread = true;
+        reading.restart();
+    }
+
+    reading := Timer {
+        interval: 500ms;
+        running: root.unread;
+        triggered => {
+            root.unread = false;
+        }
+    }
+
+    property <int> marked: Cipo.marked;
+    changed marked => {
+        root.show-marked();
+    }
+    function show-marked() {
+        let top = max(0, root.marked) * 36px;
+        if (top + list.content-y < 0) {
+            list.content-y = -top;
+        } else if (top + 36px + list.content-y > list.height) {
+            list.content-y = list.height - top - 36px;
+        }
+    }
+
+    // A click anywhere but on the fields and the list closes it, and also does what it does without the list:
+    // Slint offers a press to what's below when its own area gets disabled by it.
+    TouchArea {
+        private property <bool> pressed-through;
+        y: 0;
+        height: root.field-top;
+        enabled: !self.pressed-through;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.pressed-through = true;
+                Cipo.close-list();
+            }
+        }
+    }
+
+    box := Rectangle {
+        width: min(max(240px, root.field-width), root.width - 16px);
+        height: min(root.wanted, root.is-below ? root.below : root.above);
+        x: clamp(root.field-x, 8px, root.width - self.width - 8px);
+        y: root.is-below ? root.field-bottom + 4px : root.field-top - self.height - 4px;
+        background: Theme.paper;
+        border-radius: 12px;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        TouchArea { }
+
+        if Cipo.offers.length == 0: Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: Cipo.nothing;
+            accessible-role: text;
+            accessible-label: self.text;
+            overflow: elide;
+            font-size: 15px;
+            color: Theme.ink-soft;
+        }
+
+        list := ListView {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+
+            for offer[at] in Cipo.offers: OfferItem {
+                offer: offer;
+                marked: at == root.marked;
+                chosen => {
+                    if (!root.unread) {
+                        Cipo.choose(offer.key);
+                    }
+                }
+            }
+        }
+    }
+}

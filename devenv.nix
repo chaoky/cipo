@@ -74,7 +74,7 @@ in
   process.managers.process-compose.tui.enable = false;
 
   # `devenv up`: the app with Slint live preview. Saved `.slint` files reload inside the running
-  # app, so `crates/ui/ui` must stay out of the watch list: watching it would restart the app
+  # app, so `lib/ui/slint` must stay out of the watch list: watching it would restart the app
   # through a Cargo build on every save.
   # Left out of `devenv test`, which would otherwise start it and open a window.
   processes.cipo = lib.mkIf (!config.devenv.isTesting) {
@@ -83,21 +83,21 @@ in
     exec = ''
       shop="$DEVENV_STATE/bike-shop"
       [ -e "$shop" ] || cp -r "$DEVENV_ROOT/examples/bike-shop" "$shop"
-      SLINT_LIVE_PREVIEW=1 cargo run -p app --features live-preview -- "$shop"
+      SLINT_LIVE_PREVIEW=1 cargo run -p cipo --features live-preview -- "$shop"
     '';
     watch = {
       paths = [
         ./Cargo.toml
-        ./crates/core
-        ./crates/rex
-        ./crates/claude
-        ./crates/mcp-client
-        ./crates/term
-        ./crates/ui/build.rs
-        ./crates/ui/Cargo.toml
-        ./crates/ui/src
-        ./crates/app/Cargo.toml
-        ./crates/app/src
+        ./lib/core
+        ./lib/rex
+        ./lib/claude
+        ./lib/mcp-client
+        ./lib/term
+        ./lib/ui/build.rs
+        ./lib/ui/Cargo.toml
+        ./lib/ui/src
+        ./bin/cipo/Cargo.toml
+        ./bin/cipo/src
       ];
       ignore = [ "target" ];
     };
@@ -109,7 +109,7 @@ in
       pkg-config
       slint-lsp
       slint-viewer
-      # Builds libghostty-vt from source, for `crates/term`. It needs exactly this Zig version.
+      # Builds libghostty-vt from source, for `lib/term`. It needs exactly this Zig version.
       zig_0_17
     ]
     ++ runtimeLibs;

@@ -1,0 +1,325 @@
+use crate::{
+    Config, editing::Save, model::Closing, model::Model, programs, programs::Ask, programs::News,
+    terminal::Pane, terminal::Unreadable, ui::AppWindow, update::Effect, update::Failed,
+    update::Message, update::update, view::view, watch::watch, window::Window,
+};
+use anyhow::Result;
+use cipo_core::{Actor, Command, Done, Local, Programs, Refusal, store};
+use notify::RecursiveMode;
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use std::{
+    cell::RefCell,
+    path::Path,
+    rc::{Rc, Weak},
+    time::Duration,
+};
+use term::Event;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// How long a terminal that can't be read is left alone.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// How long typed text may be only in the window. Each save is written through to the disk, so it isn't
+/// done with every key.
+const SAVE_AFTER: Duration = Duration::from_secs(2);
+
+/// When to try again after a save has failed.
+const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(10);
+
+/// How long the tree marks a new edge.
+const SETTLE_AFTER: Duration = Duration::from_millis(2500);
+
+/// How long a mistake in a file has to be there before it's told. Editors can take a moment to save one.
+const FILES_SETTLE_AFTER: Duration = Duration::from_secs(1);
+
+/// How long a toast stays.
+const HIDE_AFTER: Duration = Duration::from_secs(8);
+
+thread_local! {
+    /// Other threads can only reach the app through the event loop, which passes nothing along.
+    static CURRENT: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Runs something with the app, on the window's own thread.
+fn post(run: impl FnOnce(&App) + Send + 'static) {
+    // Fails only when the window is gone, and the app with it.
+    let _ = slint::invoke_from_event_loop(move || with_current(run));
+}
+
+fn with_current(run: impl FnOnce(&App)) {
+    if let Some(app) = CURRENT.with(|current| current.borrow().upgrade()) {
+        run(&app);
+    }
+}
+
+pub struct App {
+    config: Config,
+    model: RefCell<Model>,
+    window: Window,
+    pane: Pane,
+    /// For the thread that talks to Rex.
+    ask: UnboundedSender<Ask>,
+    /// Runs while there's typed text to save.
+    save: Timer,
+    /// Runs while there's a toast that goes by itself.
+    hide: Timer,
+    /// Runs while a new edge is marked.
+    settle: Timer,
+    /// Runs while a file may be only half saved.
+    files_settle: Timer,
+}
+
+impl App {
+    /// Builds the window without showing it.
+    pub fn new(config: Config) -> Result<Rc<Self>> {
+        let model = Model::new(store::load(&config.project)?);
+        let window = Window::new(&model.project.name())?;
+        let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
+            post(|app| app.hear(news));
+        });
+        let pane = Pane::new(window.ui.as_weak(), ask.clone(), |event| {
+            post(|app| app.terminal_event(event));
+        });
+        let app = Rc::new(Self {
+            config,
+            model: RefCell::new(model),
+            window,
+            pane,
+            ask,
+            save: Timer::default(),
+            hide: Timer::default(),
+            settle: Timer::default(),
+            files_settle: Timer::default(),
+        });
+        CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
+        app.listen();
+        app.show();
+        Ok(app)
+    }
+
+    pub fn window(&self) -> &AppWindow {
+        &self.window.ui
+    }
+
+    /// Follows what other programs do to the project's files, for as long as the answer is kept.
+    pub fn watch(&self) -> Result<impl Sized + use<>> {
+        let local = Local::folder(&self.config.project)?;
+        // With what's in it: git can add the folder of the archive, or make one anew.
+        let shared = local.parent().unwrap_or(&local).to_owned();
+        let is_shared = {
+            let local = local.clone();
+            move |file: &Path| !file.starts_with(&local)
+        };
+        let is_running = |file: &Path| file.ends_with(Local::FILE);
+        let (all, only) = (RecursiveMode::Recursive, RecursiveMode::NonRecursive);
+        Ok((
+            watch(&shared, all, is_shared, || post(Self::reload))?,
+            watch(&local, only, is_running, || post(Self::follow_local))?,
+        ))
+    }
+
+    /// An agent that another program has started is only noted there after Rex has told about it.
+    fn follow_local(&self) {
+        self.reload_local();
+        let _ = self.ask.send(Ask::LookAtNew);
+    }
+
+    /// The one way to change something.
+    pub fn send(&self, message: Message) {
+        if message.ends_typing() && self.model.borrow().typing.is_active() {
+            self.take(Message::StopTyping);
+        }
+        if message.needs_transcripts() {
+            self.look_for_transcripts();
+        }
+        self.take(message);
+    }
+
+    fn look_for_transcripts(&self) {
+        let transcripts = claude::transcripts(&self.config.claude_folder);
+        self.take(Message::Transcripts(transcripts));
+    }
+
+    /// What Rex tells often goes with a change to `.local/`, which can be noticed later.
+    fn hear(&self, news: News) {
+        if matches!(news, News::Doing(_)) {
+            self.reload_local();
+        }
+        self.send(Message::News(news));
+    }
+
+    fn take(&self, message: Message) {
+        let effects = update(&mut self.model.borrow_mut(), message);
+        self.show();
+        effects.into_iter().for_each(|effect| self.run(effect));
+    }
+
+    fn run(&self, effect: Effect) {
+        match effect {
+            Effect::Reveal => self.window.reveal_selected(),
+            Effect::RevealRow => self.window.reveal_row(),
+            Effect::HandToRestored => self.window.cipo().invoke_hand_to_restored(),
+            Effect::Apply(command) => {
+                let applied = self.apply(command);
+                self.send(Message::Applied(applied));
+            }
+            Effect::ApplyKnowing(command, programs) => {
+                let applied = self.apply_knowing(command, &programs);
+                self.send(Message::Applied(applied));
+            }
+            Effect::LookFirst { command, nodes } => {
+                drop(self.ask.send(Ask::LookFirst { command, nodes }));
+            }
+            Effect::Undo(change) => {
+                let undone = self.finish(store::undo(&self.config.project, &change, &Actor::User));
+                self.send(Message::Undone(change, undone));
+            }
+            Effect::HideNoticeSoon => {
+                self.hide.start(TimerMode::SingleShot, HIDE_AFTER, || {
+                    with_current(|app| app.send(Message::HideNotice));
+                });
+            }
+            Effect::SettleSoon => {
+                self.settle.start(TimerMode::SingleShot, SETTLE_AFTER, || {
+                    with_current(|app| app.send(Message::Settled));
+                });
+            }
+            Effect::FilesSettleSoon => {
+                self.files_settle
+                    .start(TimerMode::SingleShot, FILES_SETTLE_AFTER, || {
+                        with_current(|app| app.send(Message::FilesSettled));
+                    });
+            }
+            Effect::ShowMatch(node) => self.window.show_match(&node),
+            Effect::GoBack => self.window.go_back(),
+            Effect::StayAt(node) => self.window.stay_at(node.as_deref()),
+            Effect::FocusField(field) => self.window.focus_field(field),
+            Effect::FocusKind(row) => self.window.focus_kind(&row),
+            Effect::FocusOther(row) => self.window.focus_other(&row),
+            Effect::ShowRow(row) => self.window.show_row(&row),
+            Effect::ShowEdge(row) => self.window.show_edge(&row),
+            Effect::GoOn { gone, next } => self.window.go_on(&gone, next.as_deref()),
+            Effect::Save(save) => {
+                let saved = self.apply(match &save {
+                    Save::Edit(edit) => Command::Edit(edit.clone()),
+                    Save::New { note, .. } => Command::Create(note.clone()),
+                    Save::Kind(name) => Command::EditKind {
+                        kind: name.link.kind.clone(),
+                        name: Some(name.name.clone()),
+                        line: None,
+                    },
+                });
+                self.send(Message::Saved(save, saved));
+            }
+            Effect::SaveSoon => {
+                if self.save.interval() != SAVE_AFTER {
+                    self.save.stop();
+                }
+                self.save_in(SAVE_AFTER);
+            }
+            Effect::SaveLater => self.save_in(SAVE_AGAIN_AFTER),
+            Effect::Close(terminal) => {
+                // Fails only once the thread has stopped. The terminal is noted in `running.toml`, so
+                // the next one closes it.
+                let _ = self.ask.send(Ask::Close(terminal));
+            }
+            Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
+            Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
+            Effect::Recap(node) => drop(self.ask.send(Ask::Recap(node))),
+        }
+    }
+
+    /// Leaves a save that's planned already as it is.
+    fn save_in(&self, time: Duration) {
+        if !self.save.running() {
+            self.save.start(TimerMode::SingleShot, time, || {
+                with_current(|app| app.send(Message::Save));
+            });
+        }
+    }
+
+    fn terminal_event(&self, event: Event) {
+        let Some(unreadable) = self.pane.event(event) else {
+            return;
+        };
+        let Unreadable {
+            node,
+            reason,
+            number,
+        } = unreadable;
+        self.send(Message::Unreadable { node, reason });
+        Timer::single_shot(RETRY, move || post(move |app| app.pane.retry(number)));
+    }
+
+    /// Reads again what only this computer knows.
+    pub fn reload_local(&self) {
+        if let Ok(local) = Local::load(&self.config.project) {
+            self.look_for_transcripts();
+            self.send(Message::Local(local));
+        }
+    }
+
+    /// Reads the project's files again.
+    pub fn reload(&self) {
+        self.look_for_transcripts();
+        let loaded = store::load(&self.config.project);
+        self.send(Message::Loaded(
+            loaded.map_err(|error| format!("{error:#}")),
+        ));
+    }
+
+    fn show(&self) {
+        let shown = view(&self.model.borrow());
+        self.pane.follow(shown.focus.as_ref());
+        self.window.show(shown);
+    }
+
+    fn apply(&self, command: Command) -> Result<Done, Failed> {
+        let programs = self.model.borrow().known_programs();
+        self.apply_knowing(command, &programs)
+    }
+
+    fn apply_knowing(&self, command: Command, programs: &Programs) -> Result<Done, Failed> {
+        let project = &self.config.project;
+        self.finish(store::change(project, command, &Actor::User, programs))
+    }
+
+    fn finish(&self, done: Result<Result<Done, Refusal>>) -> Result<Done, Failed> {
+        if let Ok(Err(_)) = done {
+            // The rules saw newer files than the user does.
+            self.reload();
+        }
+        done.map_err(|error| Failed::Broken(format!("{error:#}")))?
+            .map_err(Failed::Refused)
+    }
+
+    /// Not while something typed would be lost without the user knowing.
+    fn close(&self) -> CloseRequestResponse {
+        self.send(Message::Closing);
+        match self.model.borrow().closing {
+            Closing::Yes => CloseRequestResponse::HideWindow,
+            _ => CloseRequestResponse::KeepWindowShown,
+        }
+    }
+
+    /// The window belongs to the app, so its callbacks hold the app weakly.
+    fn listen(self: &Rc<Self>) {
+        let app = Rc::downgrade(self);
+        self.window.on_message(move |message| {
+            if let Some(app) = app.upgrade() {
+                app.send(message);
+            }
+        });
+        let app = Rc::downgrade(self);
+        self.window().window().on_close_requested(move || {
+            let app = app.upgrade();
+            app.map_or(CloseRequestResponse::HideWindow, |app| app.close())
+        });
+        let app = Rc::downgrade(self);
+        self.window.on_terminal(move |run| {
+            if let Some(app) = app.upgrade() {
+                run(&app.pane);
+            }
+        });
+    }
+}

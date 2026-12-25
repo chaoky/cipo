@@ -1,0 +1,564 @@
+import { Theme } from "theme.slint";
+
+export enum Kind { agent, note, terminal }
+
+// Who has the keyboard: a name, the search, a tree row, a card, a button beside the tree or on the map, what's open in
+// Focus or a task's box in it, a part of the bar, a button in the toast, a row in the table of edges or its last
+// one, which adds an edge, or something else that's always there.
+export enum Keyboard {
+    other,
+    name,
+    search,
+    row,
+    sidebar,
+    card,
+    map,
+    content,
+    task,
+    title,
+    actions,
+    problem,
+    needing,
+    choice,
+    undo,
+    edge,
+    link,
+}
+
+// What a search does with the tree and the map: bring a match into view, go back to where they were before, or
+// stay where they are, with the selected node in view.
+export enum SearchStep { show, go-back, stay }
+
+export enum Status { none, resting, idle, working, needs-you }
+
+export enum Pattern { solid, dashes, dash-dot, short-dashes, long-dashes, dense-dots, dash-two-dots, dots }
+
+export enum Hue { rose, lavender, orange, green, yellow, pink, blue }
+
+// A kind of edge. The name is what the files say.
+export struct EdgeKind {
+    name: string,
+    label: string,
+    pattern: Pattern,
+    hue: Hue,
+}
+
+// All lines of one kind between cards, as SVG paths. The faint ones don't touch the selected node.
+export struct MapLine {
+    kind: string,
+    pattern: Pattern,
+    hue: Hue,
+    strong: bool,
+    line: string,
+    arrows: string,
+    // Of all its lines together.
+    length: length,
+}
+
+export struct NodeInfo {
+    id: string,
+    kind: Kind,
+    title: string,
+    status: Status,
+    // The hover tip, under the title: status, and the next step or question.
+    tip: string,
+    // "Needs you", or how many inside do when they're hidden.
+    attention: string,
+}
+
+export struct TreeRow {
+    // A node can have several rows, and each has its own.
+    key: string,
+    node: NodeInfo,
+    depth: int,
+    // How many are inside, and the same for its tip.
+    inside: int,
+    inside-tip: string,
+    // They're listed at another row of the same node.
+    repeated: bool,
+    collapsed: bool,
+    selected: bool,
+    // Another row of the selected node.
+    also: bool,
+    // Where a new edge leads.
+    born: bool,
+    // The user searches for something else.
+    dim: bool,
+}
+
+// An edge of the selected node.
+export struct EdgeRow {
+    // Says which edge it is, wherever its row is.
+    key: string,
+    // It goes out from the selected node.
+    out: bool,
+    kind: EdgeKind,
+    other: NodeInfo,
+    // There is no such node, so the edge can only be removed.
+    missing: bool,
+    // Both nodes.
+    tip: string,
+    // Its line on the map, if both cards are there.
+    line: string,
+    arrows: string,
+}
+
+// Which field for a new edge has its list open.
+export enum LinkList { nothing, kinds, nodes }
+
+// Something to pick for a new edge.
+export struct Offer {
+    key: string,
+    label: string,
+    // Tells it from others with the same label.
+    more: string,
+    look: EdgeKind,
+    has-look: bool,
+    node: Kind,
+    has-node: bool,
+}
+
+export struct Card {
+    node: NodeInfo,
+    x: length,
+    y: length,
+    leftward: bool,
+    inside: int,
+    collapsed: bool,
+    selected: bool,
+    // The user searches for something else.
+    dim: bool,
+}
+
+export enum BlockKind { heading, paragraph, bullet, task, done, code }
+
+export struct TextBlock {
+    kind: BlockKind,
+    text: styled-text,
+    // Code is shown as it is.
+    code: string,
+    // Without its marks, for a screen reader.
+    plain: string,
+    // The first line of the source it's made from, and how many there are.
+    line: int,
+    lines: int,
+}
+
+// Something the user typed that the file of its note doesn't go with any more. The buttons say what they
+// can do about it.
+export struct Conflict {
+    node: string,
+    text: string,
+    keep: string,
+    drop: string,
+}
+
+// What can be done with a node, from its menu.
+export enum Verb { resume, sleep, recap, archive, restore, delete }
+
+export struct NodeAction {
+    verb: Verb,
+    label: string,
+    // Why it can't be done now. Empty when it can.
+    refused: string,
+}
+
+// Something that has happened.
+export struct Toast {
+    text: string,
+    // How many earlier ones can be undone after this one.
+    more: int,
+}
+
+// What the window shows, and what it asks for. The `app` crate fills this in.
+export global Cipo {
+    // The kinds of edge, and the one that the tree and the map follow.
+    in property <[EdgeKind]> kinds;
+    in property <EdgeKind> followed;
+    in property <[TreeRow]> rows;
+    // Nodes without an edge of that kind.
+    in property <[TreeRow]> loose;
+    // They're the archived ones. The map never shows those.
+    in property <bool> archive;
+    callback toggle-archive();
+
+    // What's typed in the search field.
+    in-out property <string> search;
+    in property <bool> no-matches;
+    // How many matches are in the archive, while it isn't open.
+    in property <int> in-archive;
+    // What the tree does next, each time that the number goes up. The row is counted through both lists, and
+    // it's -1 for none.
+    in property <SearchStep> search-step;
+    in property <int> search-row: -1;
+    in property <int> search-turn;
+    callback search-typed(text: string);
+    // Goes to the next node that matches, or to the one before.
+    callback next-match(back: bool);
+    callback clear-search();
+
+    in property <[Card]> cards;
+    in property <length> card-width;
+    in property <length> card-height;
+    in property <length> map-width;
+    in property <length> map-height;
+    // The faint ones come first.
+    in property <[MapLine]> lines;
+    // The card of the selected node.
+    in property <bool> has-selected-card;
+    in property <Card> selected-card;
+
+    in property <bool> has-selection;
+    in property <NodeInfo> selected;
+    // It's archived, so it can't be changed.
+    in property <bool> read-only;
+    // What the menu of the selected node holds.
+    in property <[NodeAction]> actions;
+    // Whether the selected node is shown at full size, instead of the map.
+    in property <bool> focus;
+    in property <int> needing;
+    // Agents at work, and how many the user wants at most. There can be more.
+    in property <int> working;
+    in property <int> max-working;
+    // Something the user should know, such as Rex not running: one line, and everything in full.
+    in property <string> problem;
+    in property <string> problems;
+    in-out property <bool> sidebar: true;
+
+    callback select(id: string);
+    // The same, by a row in the tree.
+    callback select-row(id: string, row: string);
+    callback deselect();
+    callback open(id: string);
+    callback toggle(id: string);
+    callback switch-view();
+    callback next-needing();
+    // The node whose edge leads to the new one, or an empty text for none.
+    callback create(kind: Kind, from: string);
+    // Does something with the node that has this ID.
+    callback act(verb: Verb, node: string);
+    // Takes back what the toast is about. Without one, shows what would be undone.
+    callback undo();
+    // Another kind of edge, by name.
+    callback follow(kind: string);
+    // The row of this node that lists what's inside it.
+    callback go-to-main(id: string);
+    // Where a link in a text leads.
+    callback go-to(link: string);
+
+    // The table of the selected node's edges is open.
+    in property <bool> table;
+    in property <[EdgeRow]> edges;
+    // Goes up when other edges are where the user saw these.
+    in property <int> edges-turn;
+    // The row under the mouse, by its key.
+    in-out property <string> hovered-edge;
+    // The row of the tree that a new edge leads to, or -1.
+    in property <int> born-row: -1;
+    // The row to scroll to, each time that the number after it goes up.
+    in property <int> shown-row;
+    in property <int> shown-turn;
+    // While a click on a row is handled: it saved a new name for this kind, and the row still had the old one.
+    in property <string> renamed-from;
+    in property <string> renamed-to;
+    callback toggle-table();
+    // Opens it with the cursor in the field for a node.
+    callback enter-table();
+    callback close-table();
+    callback remove-edge(row: string);
+    callback rename-kind(row: string);
+    callback restyle(kind: string, line: Pattern);
+
+    // The edge that the last row of the table adds.
+    in property <bool> link-out;
+    in-out property <string> link-kind;
+    in-out property <string> link-node;
+    in property <EdgeKind> link-look;
+    // Its kind has no edges yet, so its pattern can be chosen here.
+    in property <bool> link-is-new;
+    in property <LinkList> link-list;
+    // What the list was made for.
+    in-out property <string> link-list-text;
+    in property <[Offer]> offers;
+    // Goes up when the list has changed, but not because of what the user typed.
+    in property <int> offers-turn;
+    // The place of the one that Enter picks, or -1.
+    in property <int> marked: -1;
+    // What an empty list says.
+    in property <string> nothing;
+    callback link-kind-typed(text: string);
+    callback link-node-typed(text: string);
+    callback open-kinds();
+    callback open-nodes();
+    callback left-kind();
+    callback left-node();
+    callback move-mark(by: int);
+    callback choose-marked();
+    callback choose(key: string);
+    callback close-list();
+    callback flip();
+    callback choose-line(line: Pattern);
+
+    // A name that's being edited: in the row with this key, or in the bar.
+    in property <bool> naming;
+    in property <string> naming-row;
+    // It's a kind of edge, in the table.
+    in property <bool> naming-kind;
+    // It's no longer the name the node has.
+    in property <bool> naming-touched;
+    // It couldn't be saved when the user left it.
+    in property <bool> naming-stuck;
+    // The user has just made this node, so after its name they go on to what's in it.
+    in property <bool> naming-new;
+    in-out property <string> name;
+    callback rename(id: string, row: string);
+    callback name-typed(name: string);
+    callback name-done();
+    callback name-cancelled();
+    callback name-left();
+
+    // Both a name and a text are saved as soon as the user does something else. What only the UI knows
+    // about calls `end-typing`, and what gets the keyboard calls `took-keyboard`.
+    callback stop-typing();
+    public function end-typing() {
+        if (root.naming || root.writing) {
+            root.stop-typing();
+        }
+    }
+    public function took-keyboard() {
+        root.keyboard = Keyboard.other;
+        root.end-typing();
+    }
+
+    // The one place that says who has the keyboard. Elements are made anew when files change, and Slint then
+    // gives the keyboard to nobody. So a new element takes it if this names it, and otherwise never does:
+    // what the user types must not end up somewhere else. `give-keyboard` hands it on. Only what the user
+    // has just opened in Focus takes it unasked, after a new node's name.
+    in-out property <Keyboard> keyboard;
+    // Which row, by its key, which card, by the ID of its node, or which task, by its line. In the table of
+    // edges: a row's key and a control, or a control of the last row.
+    in-out property <string> keyboard-key;
+    in-out property <int> keyboard-turn;
+    // Who had it before the toast.
+    in-out property <Keyboard> before-toast;
+    public function give-keyboard(to: Keyboard) {
+        root.keyboard = to;
+        root.keyboard-turn += 1;
+    }
+    // Whether what opens in Focus leaves the keyboard where it is.
+    public pure function other-comes-first() -> bool {
+        return root.keyboard == Keyboard.search || (root.naming && !root.naming-stuck && root.keyboard == Keyboard.name) || (root.table && root.is-in-table());
+    }
+
+    // After a click on a row or a card, which leaves the keyboard where the user has clicked. In Focus, that's
+    // what they have just opened there, if it can be typed in.
+    public function clicked-row(id: string, row: string) {
+        root.select-row(id, row);
+        if (root.focus && (root.terminal || root.writing)) {
+            root.give-keyboard(Keyboard.content);
+        } else {
+            root.keyboard-key = row;
+            root.give-keyboard(Keyboard.row);
+        }
+    }
+    public function clicked-card(id: string, was-selected: bool) {
+        if (was-selected) {
+            root.open(id);
+        } else {
+            root.select(id);
+        }
+        root.keyboard-key = id;
+        root.give-keyboard(root.focus ? Keyboard.content : Keyboard.card);
+    }
+
+    // To the node that Undo has brought back, so that Enter is about what's selected. From a row to its row, and
+    // from a card or the toast to its card. Whoever is typing keeps the keyboard.
+    public function hand-to-restored() {
+        let was-on-row = root.keyboard == Keyboard.row || (root.keyboard == Keyboard.undo && root.before-toast == Keyboard.row);
+        if (was-on-row && root.sidebar && root.selected-row != "") {
+            root.keyboard-key = root.selected-row;
+            root.give-keyboard(Keyboard.row);
+        } else if ((was-on-row || root.keyboard == Keyboard.card || root.keyboard == Keyboard.undo) && root.has-selected-card) {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(Keyboard.card);
+        }
+    }
+
+    // The field selects its text, so that typing replaces it.
+    public function enter-search() {
+        root.sidebar = true;
+        root.keyboard-key = "all";
+        root.give-keyboard(Keyboard.search);
+        root.end-typing();
+    }
+    // To what the user looks at.
+    public function leave-search() {
+        root.keyboard-key = root.selected.id;
+        root.give-keyboard(root.focus ? Keyboard.content : root.has-selected-card ? Keyboard.card : Keyboard.other);
+    }
+
+    // Who had it before the table of edges.
+    private property <Keyboard> before-table;
+    private property <string> before-table-key;
+    pure function is-in-table() -> bool {
+        return root.keyboard == Keyboard.edge || root.keyboard == Keyboard.link || (root.keyboard == Keyboard.name && root.naming-kind);
+    }
+    // The table can close, so it notes who had the keyboard. A menu leaves it to nobody for a while.
+    public function entering(part: Keyboard) {
+        if ((part == Keyboard.edge || part == Keyboard.link) && !root.is-in-table() && root.keyboard != Keyboard.other) {
+            root.before-table = root.keyboard;
+            root.before-table-key = root.keyboard-key;
+        }
+    }
+    public pure function keyboard-is-in-table() -> bool {
+        return root.table && root.is-in-table();
+    }
+    public pure function keyboard-in-edge(row: string) -> bool {
+        return root.keyboard == Keyboard.edge && (root.keyboard-key == row + "\nline" || root.keyboard-key == row + "\nkind" || root.keyboard-key == row + "\nnode" || root.keyboard-key == row + "\nremove");
+    }
+
+    // The key of the selected node's row that is marked as such.
+    in property <string> selected-row;
+    // Its place, counted through both lists, or -1.
+    in property <int> selected-at: -1;
+    pure callback has-row(key: string) -> bool;
+    pure callback has-card(id: string) -> bool;
+    pure callback has-task(line: string) -> bool;
+    pure callback has-edge(key: string) -> bool;
+
+    // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
+    out property <bool> keyboard-lost: root.is-gone(root.keyboard);
+    pure function is-gone(part: Keyboard) -> bool {
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new)));
+    }
+
+    function leave-table() {
+        if (root.focus) {
+            root.give-keyboard(Keyboard.content);
+            return;
+        }
+        let before = root.before-table;
+        root.before-table = Keyboard.other;
+        root.keyboard-key = root.before-table-key;
+        if (before != Keyboard.other && !root.is-gone(before)) {
+            root.give-keyboard(before);
+        } else {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(root.has-selection ? Keyboard.card : Keyboard.other);
+        }
+    }
+
+    // Hands it to what's next in line, if there's anything.
+    public function pass-keyboard-on() {
+        if (root.keyboard == Keyboard.choice || root.keyboard == Keyboard.undo) {
+            root.give-keyboard(root.before-toast);
+        }
+        // The user may still be typing, so not to another field, nor to anything that Enter does something with.
+        if (root.keyboard == Keyboard.name && root.is-gone(Keyboard.name)) {
+            root.give-keyboard(Keyboard.other);
+        }
+        if (root.keyboard == Keyboard.search && root.is-gone(Keyboard.search)) {
+            if (root.sidebar) {
+                root.keyboard-key = "";
+                root.give-keyboard(Keyboard.search);
+            } else {
+                root.leave-search();
+            }
+        }
+        if (root.is-in-table() && root.is-gone(root.keyboard)) {
+            if (root.table && !root.read-only) {
+                root.keyboard-key = "node";
+                root.give-keyboard(Keyboard.link);
+            } else {
+                root.leave-table();
+            }
+        }
+        if (root.focus && (root.keyboard == Keyboard.card || root.keyboard == Keyboard.map || (root.keyboard == Keyboard.task && root.is-gone(Keyboard.task)))) {
+            root.give-keyboard(Keyboard.content);
+        } else if (root.keyboard == Keyboard.card && root.is-gone(Keyboard.card) && root.has-selection) {
+            root.keyboard-key = root.selected.id;
+            root.give-keyboard(Keyboard.card);
+        } else if (root.keyboard == Keyboard.row && root.is-gone(Keyboard.row) && root.selected-row != "") {
+            root.keyboard-key = root.selected-row;
+            root.give-keyboard(Keyboard.row);
+        }
+        if (root.is-gone(root.keyboard)) {
+            root.give-keyboard(Keyboard.other);
+        }
+    }
+
+    in property <Toast> toast;
+    in property <Conflict> conflict;
+    callback keep-mine(node: string);
+    callback use-theirs(node: string);
+
+    // Focus: either a terminal or text.
+    in property <bool> terminal;
+    in property <[TextBlock]> text;
+    // Whether it's a note's, which can be edited and ticked.
+    in property <bool> editable;
+    // What to know before the text, or why there's none. Often empty.
+    in property <string> about-text;
+    // Edits the text, from the line at this share of a block's height.
+    callback edit-text-at(line: int, lines: int, share: float);
+    callback edit-text();
+    callback tick(line: int);
+    // The source of a note is open for editing.
+    in property <bool> writing;
+    in property <string> writing-node;
+    // Where its cursor starts, in bytes.
+    in property <int> caret;
+    in-out property <string> draft;
+    // The same text in colours, unless it's too long for that.
+    in property <bool> draft-colored;
+    in property <styled-text> draft-colors;
+    callback text-typed(text: string);
+    callback text-done();
+
+    // One picture per row, in physical pixels.
+    in property <[image]> screen;
+    // Also in physical pixels.
+    callback screen-resized(width: float, height: float, scale: float);
+    callback screen-focus(focused: bool);
+    callback screen-key(event: KeyEvent, down: bool);
+    callback screen-mouse(event: PointerEvent, x: float, y: float);
+    callback screen-wheel(event: PointerScrollEvent, x: float, y: float);
+
+    public pure function hue(hue: Hue) -> color {
+        if (hue == Hue.lavender) {
+            return Theme.lavender;
+        }
+        if (hue == Hue.orange) {
+            return Theme.orange;
+        }
+        if (hue == Hue.green) {
+            return Theme.green;
+        }
+        if (hue == Hue.yellow) {
+            return Theme.lemon;
+        }
+        if (hue == Hue.pink) {
+            return Theme.rose-pink;
+        }
+        if (hue == Hue.blue) {
+            return Theme.blue;
+        }
+        return Theme.edge;
+    }
+
+    public pure function status-color(status: Status, kind: Kind) -> color {
+        if (kind == Kind.note) {
+            return Theme.note;
+        }
+        if (status == Status.needs-you) {
+            return Theme.yellow;
+        }
+        if (status == Status.working) {
+            return Theme.working;
+        }
+        if (status == Status.idle) {
+            return Theme.pink;
+        }
+        return Theme.resting;
+    }
+}

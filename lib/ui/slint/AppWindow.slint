@@ -1,0 +1,487 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    BlockKind,
+    Card,
+    Conflict,
+    EdgeKind,
+    EdgeRow,
+    Hue,
+    Keyboard,
+    Kind,
+    LinkList,
+    MapLine,
+    NodeAction,
+    NodeInfo,
+    Offer,
+    Pattern,
+    SearchStep,
+    Status,
+    Cipo,
+    TextBlock,
+    Toast,
+    TreeRow,
+    Verb,
+} from "types.slint";
+import { Bar } from "bar.slint";
+import { EdgeTable } from "edges.slint";
+import { Focus } from "focus.slint";
+import { Map } from "map.slint";
+import { Menu } from "menu.slint";
+import { OfferList } from "offers.slint";
+import { Problems } from "problems.slint";
+import { Sidebar } from "sidebar.slint";
+import { ToastButton, ToastView } from "toast.slint";
+
+export {
+    BlockKind,
+    Card,
+    Conflict,
+    EdgeKind,
+    EdgeRow,
+    Hue,
+    Keyboard,
+    Kind,
+    LinkList,
+    MapLine,
+    NodeAction,
+    NodeInfo,
+    Offer,
+    Pattern,
+    SearchStep,
+    Status,
+    Cipo,
+    TextBlock,
+    Theme,
+    Toast,
+    TreeRow,
+    Verb,
+}
+enum Open { nothing, new-node, edge-kinds, actions, problems, patterns }
+
+export component AppWindow inherits Window {
+    in property <string> name: "cipo";
+    title: root.name;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 560px;
+    min-height: 320px;
+    background: Theme.stage;
+    default-font-family: Theme.font;
+    default-font-size: 16px;
+    forward-focus: shortcuts;
+
+    public function reveal(card: Card) {
+        map.reveal(card);
+    }
+
+    // The card of the match or of the selected node, if it has one.
+    public function search-step(step: SearchStep, has-card: bool, card: Card) {
+        map.search-step(step, has-card, card);
+    }
+
+    // Brings a row of the table of edges into view.
+    public function reveal-edge(row: int) {
+        table.reveal(row);
+    }
+
+    // Slint has no other way to the clipboard, so it goes through an unseen text field.
+    public function copy(text: string) {
+        clipboard.text = text;
+        clipboard.select-all();
+        clipboard.copy();
+        clipboard.text = "";
+    }
+    public function pasted() -> string {
+        clipboard.text = "";
+        clipboard.paste();
+        return clipboard.text;
+    }
+
+    // In a narrow window the tree is above everything else, as in the mock-up, unless the window is too low for
+    // both. Then it stays beside it.
+    private property <bool> stacked: root.width <= 700px && root.height >= 600px;
+    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked ? root.width : 264px;
+    private property <length> tree-height: root.stacked ? 260px : root.height;
+    private property <length> main-x: root.stacked ? 0px : root.tree-width;
+    private property <length> main-y: Cipo.sidebar && root.stacked ? root.tree-height : 0px;
+    private property <Open> menu: Open.nothing;
+    // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
+    private property <string> menu-node;
+    // The kind of edge it was opened for, which can be one without any edges yet.
+    private property <EdgeKind> menu-edge;
+    private property <bool> menu-edge-is-new;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    // Who had the keyboard before the menu.
+    private property <Keyboard> before-menu;
+
+    function open(menu: Open, x: length, y: length) {
+        root.menu-x = x;
+        root.menu-y = y;
+        root.menu = menu;
+        root.before-menu = Cipo.keyboard;
+        shortcuts.focus();
+    }
+
+    // From inside the table, it closes it.
+    function switch-table() {
+        if (root.menu != Open.nothing) {
+            root.close-menu();
+        }
+        if (Cipo.keyboard-is-in-table()) {
+            Cipo.close-table();
+        } else {
+            Cipo.enter-table();
+        }
+    }
+
+    function enter-search() {
+        if (root.menu != Open.nothing) {
+            root.close-menu();
+        }
+        Cipo.enter-search();
+    }
+
+    // Nobody would know why the map is dim.
+    private property <bool> tree: Cipo.sidebar;
+    changed tree => {
+        if (!root.tree && Cipo.search != "") {
+            Cipo.clear-search();
+        }
+    }
+
+    // What the user has just opened gets the keyboard from the search.
+    private property <string> opened: Cipo.focus ? Cipo.selected.id : "";
+    changed opened => {
+        if (root.opened != "" && Cipo.keyboard == Keyboard.search) {
+            Cipo.give-keyboard(Keyboard.content);
+        }
+    }
+
+    // Nothing else takes it back.
+    private property <int> keyboard-turn: Cipo.keyboard-turn;
+    changed keyboard-turn => {
+        if (Cipo.keyboard == Keyboard.other) {
+            shortcuts.focus();
+        }
+    }
+
+    function close-menu() {
+        root.menu = Open.nothing;
+        shortcuts.focus();
+        Cipo.give-keyboard(root.before-menu);
+    }
+
+    private property <bool> solved: Cipo.problem == "";
+    changed solved => {
+        if (root.solved && root.menu == Open.problems) {
+            root.close-menu();
+        }
+    }
+
+    // Its items are about the selected node.
+    private property <bool> other-node: !Cipo.has-selection || Cipo.selected.id != root.menu-node;
+    changed other-node => {
+        if (root.other-node && root.menu == Open.actions) {
+            root.close-menu();
+        }
+    }
+
+    // The shortcuts only work while something here has the keyboard.
+    private property <bool> lost: Cipo.keyboard-lost;
+    changed lost => {
+        if (root.lost) {
+            Cipo.pass-keyboard-on();
+            if (Cipo.keyboard == Keyboard.other) {
+                shortcuts.focus();
+            }
+        }
+    }
+
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+
+    clipboard := TextInput {
+        visible: false;
+        single-line: false;
+        width: 1px;
+        height: 1px;
+    }
+
+    shortcuts := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && event.modifiers.shift && event.text == " ") {
+                Cipo.switch-view();
+                return accept;
+            }
+            if (event.modifiers.control && event.modifiers.shift && event.text.to-lowercase() == "e") {
+                if (!event.repeat) {
+                    root.switch-table();
+                }
+                return accept;
+            }
+            if (event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && event.text.to-lowercase() == "k") {
+                if (!event.repeat) {
+                    root.enter-search();
+                }
+                return accept;
+            }
+            if (root.menu != Open.nothing && event.text == Key.Escape) {
+                root.close-menu();
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.F2 && root.menu == Open.nothing && Cipo.has-selection && !Cipo.naming) {
+                Cipo.rename(Cipo.selected.id, "");
+                return accept;
+            }
+            // A field and a terminal keep it for themselves.
+            if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && root.menu == Open.nothing) {
+                if (!event.repeat) {
+                    Cipo.undo();
+                }
+                return accept;
+            }
+            return reject;
+        }
+        focus-gained(reason) => {
+            Cipo.took-keyboard();
+        }
+
+        // The table of edges is as high as the window allows, so the window can't depend on this.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+
+            if Cipo.sidebar: Sidebar {
+                x: 0;
+                y: 0;
+                width: root.tree-width;
+                height: root.tree-height;
+                add(from, x, y) => {
+                    root.menu-node = from;
+                    root.open(Open.new-node, x, y);
+                }
+                choose-kind(x, y) => {
+                    root.open(Open.edge-kinds, x, y);
+                }
+            }
+
+            VerticalLayout {
+                x: root.main-x;
+                y: root.main-y;
+                width: root.width - self.x;
+                height: root.height - self.y;
+
+                bar := Bar {
+                    narrow: root.width <= 700px || self.width < 480px;
+                    show-problems => {
+                        root.open(Open.problems, 0, 0);
+                    }
+                    show-actions(x, y) => {
+                        root.menu-node = Cipo.selected.id;
+                        root.open(Open.actions, x, y);
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+
+                    map := Map {
+                        visible: !Cipo.focus;
+                        room: root.height - root.main-y - bar.height;
+                    }
+
+                    // It makes room for a question, but not for what soon goes away: programs in a terminal
+                    // draw everything anew for each size.
+                    if Cipo.focus: Focus {
+                        y: 0;
+                        height: parent.height - (toast.choice ? toast.height + 12px : 0px);
+                    }
+
+                    // What the user has to choose about comes before what's only news.
+                    toast := ToastView {
+                        property <bool> choice: Cipo.conflict.text != "";
+                        visible: self.text != "";
+                        x: 12px;
+                        y: parent.height - self.height - 12px;
+                        width: min(self.preferred-width, parent.width - 24px);
+                        text: self.choice ? Cipo.conflict.text : Cipo.toast.text;
+                        more: self.choice ? 0 : Cipo.toast.more;
+
+                        if toast.choice: ToastButton {
+                            label: Cipo.conflict.keep;
+                            about: Cipo.conflict.node + Cipo.conflict.text;
+                            holds: Keyboard.choice;
+                            chosen => {
+                                Cipo.keep-mine(Cipo.conflict.node);
+                            }
+                        }
+
+                        if toast.choice: ToastButton {
+                            label: Cipo.conflict.drop;
+                            about: Cipo.conflict.node + Cipo.conflict.text;
+                            holds: Keyboard.choice;
+                            chosen => {
+                                Cipo.use-theirs(Cipo.conflict.node);
+                            }
+                        }
+
+                        if !toast.choice && Cipo.toast.text != "": ToastButton {
+                            label: "Undo";
+                            more: "Ctrl+Z";
+                            about: Cipo.toast.text + Cipo.toast.more;
+                            holds: Keyboard.undo;
+                            chosen => {
+                                Cipo.undo();
+                            }
+                        }
+                    }
+                }
+
+                table := EdgeTable {
+                    narrow: self.width < 480px;
+                    room: root.height - root.main-y - bar.height;
+                    restyle(kind, is-new, x, y) => {
+                        root.menu-edge = kind;
+                        if (!is-new && kind.name == Cipo.renamed-from) {
+                            root.menu-edge.name = Cipo.renamed-to;
+                        }
+                        root.menu-edge-is-new = is-new;
+                        root.open(Open.patterns, x, y);
+                    }
+                }
+            }
+        }
+
+        if Cipo.table && Cipo.link-list != LinkList.nothing: OfferList {
+            width: root.width;
+            height: root.height;
+            field-x: table.list-x;
+            field-width: table.list-width;
+            field-top: table.list-top;
+        }
+
+        if root.menu == Open.patterns: Menu {
+            property <[{ pattern: Pattern, label: string }]> all: [
+                { pattern: Pattern.solid, label: "Solid" },
+                { pattern: Pattern.dashes, label: "Dashes" },
+                { pattern: Pattern.dash-dot, label: "Dash, dot" },
+                { pattern: Pattern.short-dashes, label: "Short dashes" },
+                { pattern: Pattern.long-dashes, label: "Long dashes" },
+                { pattern: Pattern.dense-dots, label: "Dense dots" },
+                { pattern: Pattern.dash-two-dots, label: "Dash, two dots" },
+                { pattern: Pattern.dots, label: "Dots" },
+            ];
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: self.all.length;
+            patterns: true;
+            label(index) => {
+                return self.all[index].label;
+            }
+            pattern(index) => {
+                return self.all[index].pattern;
+            }
+            icon(index) => {
+                return self.all[index].pattern == root.menu-edge.pattern ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let line = self.all[index].pattern;
+                root.close-menu();
+                if (!root.menu-edge-is-new) {
+                    Cipo.restyle(root.menu-edge.name, line);
+                } else if (Cipo.link-is-new && Cipo.link-look.name == root.menu-edge.name) {
+                    Cipo.choose-line(line);
+                }
+            }
+        }
+
+        if root.menu == Open.new-node: Menu {
+            property <[{ kind: Kind, label: string, icon: image }]> kinds: [
+                { kind: Kind.agent, label: "Agent", icon: @image-url("icons/agent.svg") },
+                { kind: Kind.note, label: "Note", icon: @image-url("icons/note.svg") },
+                { kind: Kind.terminal, label: "Terminal", icon: @image-url("icons/terminal.svg") },
+            ];
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: self.kinds.length;
+            label(index) => {
+                return self.kinds[index].label;
+            }
+            icon(index) => {
+                return self.kinds[index].icon;
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                root.close-menu();
+                Cipo.create(self.kinds[index].kind, root.menu-node);
+            }
+        }
+
+        if root.menu == Open.actions: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.actions.length;
+            icons: false;
+            label(index) => {
+                return Cipo.actions[index].label;
+            }
+            refused(index) => {
+                return Cipo.actions[index].refused;
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let verb = Cipo.actions[index].verb;
+                let is-same = !root.other-node;
+                root.close-menu();
+                if (is-same) {
+                    Cipo.act(verb, root.menu-node);
+                }
+            }
+        }
+
+        if root.menu == Open.problems: Problems {
+            top: root.main-y + bar.height + 4px;
+            dismissed => {
+                root.close-menu();
+            }
+        }
+
+        if root.menu == Open.edge-kinds: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.kinds.length;
+            patterns: true;
+            pattern(index) => {
+                return Cipo.kinds[index].pattern;
+            }
+            label(index) => {
+                return Cipo.kinds[index].label;
+            }
+            icon(index) => {
+                return Cipo.kinds[index].name == Cipo.followed.name ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                root.close-menu();
+                Cipo.follow(Cipo.kinds[index].name);
+            }
+        }
+    }
+}

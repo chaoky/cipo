@@ -1,0 +1,384 @@
+import { Theme } from "theme.slint";
+import {
+    Card,
+    EdgeRow,
+    Keyboard,
+    MapLine,
+    Pattern,
+    SearchStep,
+    Cipo,
+} from "types.slint";
+import { Press } from "parts.slint";
+import { CardView } from "card.slint";
+import { PatternLine } from "lines.slint";
+
+// All lines of one kind between cards.
+component Lines inherits Rectangle {
+    in property <MapLine> line;
+    in property <float> zoom;
+    in property <length> thickness: 2.5px;
+    // Slint cuts all of them into dashes again for each frame. 5000 took about 10 ms, and 40000 90 ms, so with
+    // too many they're drawn solid. On a map that full, nobody could tell the pattern anyway.
+    private property <bool> crowded: root.line.length * root.zoom / root.mark(root.line.pattern) > 5000;
+    // How much of a line there is for each dash or dot, from `lines.slint`.
+    pure function mark(pattern: Pattern) -> length {
+        if (pattern == Pattern.dense-dots) {
+            return 5px;
+        }
+        if (pattern == Pattern.dots) {
+            return 7px;
+        }
+        if (pattern == Pattern.dashes) {
+            return 15px;
+        }
+        if (pattern == Pattern.long-dashes) {
+            return 24px;
+        }
+        return pattern == Pattern.solid ? 100000px : 10px;
+    }
+    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
+
+    PatternLine {
+        pattern: root.crowded ? Pattern.solid : root.line.pattern;
+        trace: {
+            commands: root.line.line,
+            across: Cipo.map-width / 1px,
+            down: Cipo.map-height / 1px,
+            ink: root.ink,
+            thickness: max(1px, root.thickness * root.zoom),
+        };
+    }
+
+    Path {
+        commands: root.line.arrows;
+        viewbox-width: Cipo.map-width / 1px;
+        viewbox-height: Cipo.map-height / 1px;
+        fill: root.ink;
+    }
+}
+
+// The edge that the user is at in the table.
+component HotLine inherits Rectangle {
+    in property <EdgeRow> edge;
+    in property <float> zoom;
+
+    if Cipo.hovered-edge == root.edge.key || Cipo.keyboard-in-edge(root.edge.key): Lines {
+        zoom: root.zoom;
+        thickness: 6px;
+        line: {
+            kind: root.edge.kind.name,
+            pattern: root.edge.kind.pattern,
+            hue: root.edge.kind.hue,
+            strong: true,
+            line: root.edge.line,
+            arrows: root.edge.arrows,
+            length: 0,
+        };
+    }
+}
+
+component ZoomButton inherits Press {
+    in property <string> text;
+    part: Keyboard.map;
+    part-key: root.label;
+    height: 44px;
+    min-width: 44px;
+    preferred-width: words.preferred-width + 28px;
+    border-radius: 22px;
+    background: self.hovered ? Theme.paper : Theme.pink;
+
+    words := Text {
+        text: root.text;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.ink;
+    }
+}
+
+export component Map inherits Rectangle {
+    // How high it would be without the table.
+    in property <length> room;
+    private property <float> zoom: 1;
+    // Where the map's corner is in the view, and where it's going to be once it has moved there.
+    private property <length> pan-x: root.to-x;
+    private property <length> pan-y: root.to-y;
+    private property <length> to-x;
+    private property <length> to-y;
+    // Set while the view moves by itself, so that dragging stays immediate.
+    private property <bool> gliding;
+
+    animate pan-x, pan-y {
+        duration: root.gliding ? 220ms : 0ms;
+        easing: ease-out;
+    }
+
+    // Moves a place on the map to the middle of the view.
+    function centre(x: length, y: length) {
+        root.touched = true;
+        root.glide-to(x, y);
+    }
+    function glide-to(x: length, y: length) {
+        root.gliding = true;
+        root.to-x = root.width / 2 - x * root.zoom;
+        root.to-y = root.height / 2 - y * root.zoom;
+    }
+
+    // Moves the map only if the card isn't fully in view.
+    public function reveal(card: Card) {
+        if (!root.sees-across(card) || !root.sees-down(card)) {
+            root.centre(card.x + Cipo.card-width / 2, card.y + Cipo.card-height / 2);
+        }
+    }
+
+    // Where the map was before a search moved it. Once the user moves it, it stays.
+    private property <bool> has-before;
+    private property <bool> before-touched;
+    private property <float> before-zoom;
+    private property <length> before-x;
+    private property <length> before-y;
+
+    public function search-step(step: SearchStep, has-card: bool, card: Card) {
+        if (step == SearchStep.show && !root.has-before) {
+            root.has-before = true;
+            root.before-touched = root.touched;
+            root.before-zoom = root.zoom;
+            root.before-x = root.to-x;
+            root.before-y = root.to-y;
+        }
+        if (step == SearchStep.go-back && root.has-before) {
+            root.go-back();
+        }
+        if (step != SearchStep.show) {
+            root.has-before = false;
+        }
+        if (has-card) {
+            root.reveal(card);
+        }
+    }
+
+    function go-back() {
+        if (root.before-touched) {
+            root.gliding = true;
+            root.zoom = root.before-zoom;
+            root.to-x = root.before-x;
+            root.to-y = root.before-y;
+        } else {
+            root.touched = false;
+            root.fit();
+        }
+    }
+
+    function stop() {
+        let x = root.pan-x;
+        let y = root.pan-y;
+        root.gliding = false;
+        root.to-x = x;
+        root.to-y = y;
+    }
+
+    function by-hand() {
+        root.touched = true;
+        root.stop();
+        root.has-before = false;
+    }
+
+    pure function sees-across(card: Card) -> bool {
+        return root.to-x + card.x * root.zoom >= 0 && root.to-x + (card.x + Cipo.card-width) * root.zoom <= root.width;
+    }
+
+    pure function sees-down(card: Card) -> bool {
+        return root.has-down(card, root.height);
+    }
+    pure function has-down(card: Card, height: length) -> bool {
+        return root.to-y + card.y * root.zoom >= 0 && root.to-y + (card.y + Cipo.card-height) * root.zoom <= height;
+    }
+
+    // Until the user moves it, the whole map stays in view.
+    private property <bool> touched;
+    changed width => {
+        root.refit();
+    }
+    changed height => {
+        let saw-selected = Cipo.has-selected-card && root.sees-across(Cipo.selected-card) && root.has-down(Cipo.selected-card, root.height-before);
+        let only-rows = Cipo.table && root.had-table && root.room == root.room-before;
+        root.note-size();
+        if (!only-rows) {
+            root.refit();
+        }
+        // Not when the user has moved the map away from it, nor under their hand.
+        if (Cipo.table && saw-selected && !ground.pressed) {
+            root.keep-selected-in-view();
+        }
+    }
+    // The table takes room from the map. Each edge that's added there takes more, and the map keeps its zoom.
+    // Another size of the window or an opened table makes it fit again.
+    private property <length> height-before;
+    private property <length> room-before;
+    private property <bool> had-table;
+    function note-size() {
+        root.height-before = root.height;
+        root.room-before = root.room;
+        root.had-table = Cipo.table;
+    }
+    init => {
+        root.note-size();
+    }
+    function keep-selected-in-view() {
+        if (!(root.sees-across(Cipo.selected-card) && root.sees-down(Cipo.selected-card))) {
+            root.glide-to(Cipo.selected-card.x + Cipo.card-width / 2, Cipo.selected-card.y + Cipo.card-height / 2);
+        }
+    }
+    private property <bool> table: Cipo.table;
+    changed table => {
+        if (root.table && root.touched && Cipo.has-selected-card) {
+            root.reveal(Cipo.selected-card);
+        }
+    }
+    // Another kind of edge makes another map.
+    private property <string> followed: Cipo.followed.name;
+    changed followed => {
+        root.touched = false;
+        root.has-before = false;
+        root.refit();
+    }
+    function refit() {
+        if (!root.touched && root.width > 0 && Cipo.map-width > 0) {
+            root.fit();
+        }
+    }
+
+    function fit() {
+        root.gliding = false;
+        let across = root.width / max(1px, Cipo.map-width);
+        let down = root.height / max(1px, Cipo.map-height);
+        root.zoom = clamp(min(across, down), 0.25, 1);
+        root.to-x = (root.width - Cipo.map-width * root.zoom) / 2;
+        root.to-y = (root.height - Cipo.map-height * root.zoom) / 2;
+    }
+
+    // Zooms and keeps the place under (x, y) where it is.
+    function zoom-to(target: float, x: length, y: length) {
+        root.by-hand();
+        let zoom = clamp(target, 0.25, 1.5);
+        root.to-x = x - (x - root.to-x) * (zoom / root.zoom);
+        root.to-y = y - (y - root.to-y) * (zoom / root.zoom);
+        root.zoom = zoom;
+    }
+
+    background: Theme.stage;
+    clip: true;
+
+    Image {
+        source: @image-url("icons/dots.svg");
+        width: 100%;
+        height: 100%;
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        horizontal-alignment: left;
+        vertical-alignment: top;
+    }
+
+    ground := TouchArea {
+        property <length> from-x;
+        property <length> from-y;
+        property <bool> dragged;
+        mouse-cursor: self.pressed ? grabbing : grab;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                Cipo.end-typing();
+                root.stop();
+                self.dragged = false;
+            }
+        }
+        moved => {
+            let x = self.mouse-x - self.pressed-x;
+            let y = self.mouse-y - self.pressed-y;
+            // A hand is never quite still while it clicks.
+            if (!self.dragged && abs(x / 1px) + abs(y / 1px) > 4) {
+                self.dragged = true;
+                // The map can have been fitted anew since the button went down.
+                root.stop();
+                self.from-x = root.to-x;
+                self.from-y = root.to-y;
+            }
+            if (self.dragged) {
+                root.by-hand();
+                root.to-x = self.from-x + x;
+                root.to-y = self.from-y + y;
+            }
+        }
+        clicked => {
+            if (!self.dragged) {
+                Cipo.deselect();
+            }
+        }
+        scroll-event(event) => {
+            if (event.modifiers.control) {
+                root.zoom-to(root.zoom * (event.delta-y > 0 ? 1.12 : 1 / 1.12), self.mouse-x, self.mouse-y);
+            } else {
+                root.by-hand();
+                root.to-x += event.delta-x;
+                root.to-y += event.delta-y;
+            }
+            return accept;
+        }
+
+        world := Rectangle {
+            x: root.pan-x;
+            y: root.pan-y;
+            width: Cipo.map-width * root.zoom;
+            height: Cipo.map-height * root.zoom;
+
+            for line in Cipo.lines: Lines {
+                line: line;
+                zoom: root.zoom;
+            }
+
+            for edge in Cipo.edges: HotLine {
+                edge: edge;
+                zoom: root.zoom;
+            }
+
+            for card in Cipo.cards: CardView {
+                card: card;
+                zoom: root.zoom;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 12px;
+        width: self.preferred-width;
+        height: 44px;
+        spacing: 6px;
+
+        ZoomButton {
+            label: "Zoom out";
+            text: "−";
+            clicked => {
+                root.zoom-to(root.zoom / 1.25, root.width / 2, root.height / 2);
+            }
+        }
+
+        ZoomButton {
+            label: "Fit all";
+            tip: "";
+            text: "Fit all";
+            clicked => {
+                root.touched = false;
+                root.has-before = false;
+                root.fit();
+            }
+        }
+
+        ZoomButton {
+            label: "Zoom in";
+            text: "+";
+            clicked => {
+                root.zoom-to(root.zoom * 1.25, root.width / 2, root.height / 2);
+            }
+        }
+    }
+}

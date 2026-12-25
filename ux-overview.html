@@ -103,8 +103,8 @@ svg.k{flex:none;width:18px;height:18px;color:var(--c);vertical-align:-3px;margin
 </style></head><body>
 <header class="wine">
 <h1><span data-tip="Mock-up with sample data">Cipó: a map of your Claude sessions</span></h1>
-<p>Agents, notes and terminals live together on one map. Leave a conversation for a week, then read its summary and pick up where you stopped.</p>
-<div class="inn" id="app" style="margin-top:22px"><div class="left"><input id="q" type="search" aria-label="Search nodes" placeholder="Search" data-tip="Search titles, notes and summaries
+<p>Agents, notes and terminals live together on one map. Leave a conversation for a week, then read its recap and pick up where you stopped.</p>
+<div class="inn" id="app" style="margin-top:22px"><div class="left"><input id="q" type="search" aria-label="Search nodes" placeholder="Search" data-tip="Search titles, notes and recaps
 Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><div class="bar"><div id="who"></div><button id="need"></button><div class="seg" role="group" aria-label="View"><button id="side" aria-controls="tree"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v14" stroke="currentColor" stroke-width="1.8"/></svg></button><span id="vw"></span></div></div>
 <div class="mapw" id="mapw"><div id="view"><div id="canvas"><div id="world"></div></div></div><div class="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit all</button><button id="zin" aria-label="Zoom in">+</button></div></div><div id="full" hidden></div><div id="strip"></div><div id="toast" role="status" hidden></div></div></div>
 <ul id="why"><li>Click a node on the map to select it, and again to open it in Focus. Click the empty map to deselect.</li><li>Double-click a name in the tree or the bar, or a note’s text, to edit it.</li><li>Drag a row onto another to move it. When the tree follows a kind other than Branches, hold Ctrl to keep it in both places.</li><li>Drag from the dot under a node: to another node for an edge, or to empty space for a child.</li><li>Hover over a row to add a child or pin it.</li><li>Ctrl+K searches. Ctrl+Shift+Space switches between Map and Focus.</li></ul>
@@ -115,7 +115,7 @@ Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><di
 <h2>Everything is a node</h2>
 <p>Each one is a small text file, so the map works with git. Any kind can be a child of any other.</p>
 <div class="cols big">
-<div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="currentColor"/></svg><h3>Agent</h3><p>A Claude Code conversation, with the same name in both places. It sleeps when you don’t need it, leaves a summary, and resumes with its full history while Claude still has the transcript.</p></div>
+<div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="currentColor"/></svg><h3>Agent</h3><p>A Claude Code conversation, with the same name in both places. It writes a recap when you ask, sleeps when you don’t need it, and resumes with its full history while Claude still has the transcript.</p></div>
 <div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h7l3 3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 8h4M7 11h4" stroke="currentColor" stroke-width="1.5"/></svg><h3>Note</h3><p>Formatted text for plans, decisions and checklists. Double-click it to edit. Add an agent under a note and the note becomes its brief.</p></div>
 <div><svg class="k" viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="3" width="15" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.500 7l2.500 2-2.500 2M9 11.500h4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg><h3>Terminal</h3><p>A plain shell for a dev server, logs or a quick command. It never needs to sleep: an idle shell takes about 3 MB, against about 180 MB for Claude.</p></div>
 </div>
@@ -131,12 +131,12 @@ Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><di
 <h2>Resting is free, running is limited</h2>
 <p>You can keep hundreds of nodes. Only running ones use a process, and up to 9 agents can run at once. You can change that number.</p>
 <ol class="steps">
-<li><h3>Asleep</h3>A title, a place on the map and a summary you can read without starting anything.</li>
-<li><h3>Resume</h3>The whole conversation comes back. A new agent or a terminal has nothing to resume, so opening it starts it. Once Claude deletes the transcript, Resume is greyed out and only the summary stays.</li>
+<li><h3>Asleep</h3>A title, a place on the map and a recap you can read without starting anything.</li>
+<li><h3>Resume</h3>The whole conversation comes back. A new agent or a terminal has nothing to resume, so opening it starts it. Once Claude deletes the transcript, Resume is greyed out and only the recap stays.</li>
 <li><h3>Running</h3>Its colour on the map shows its status. Open it in Focus and type straight into its terminal.</li>
-<li><h3>Sleep</h3>Claude writes a new summary: what it was about, where it stopped, what’s next and what was decided.</li>
+<li><h3>Recap, then Sleep</h3>Recap asks Claude to write down what it was about, where it stopped, what’s next and what was decided. Sleep only closes it.</li>
 </ol>
-<h3>Archive what you’ve finished</h3><p>Archiving takes a node and everything inside it off the map, and closes whatever is still open. Its history is kept: a terminal’s output, an agent’s summary, a note’s text. The archive button in the sidebar swaps the tree for the archived nodes, where you can follow any kind of edge, search, read and restore.</p></section>
+<h3>Archive what you’ve finished</h3><p>Archiving takes a node and everything inside it off the map, and closes whatever is still open. An agent keeps its recap and a note its text. Terminals simply close. The archive button in the sidebar swaps the tree for the archived nodes, where you can follow any kind of edge, search, read and restore.</p></section>
 
 <section class="tint">
 <h2>Every edge has a kind</h2>
@@ -168,10 +168,10 @@ Ctrl+K"><nav id="tree" aria-label="Node tree"></nav></div><div class="stage"><di
 <section>
 <h2>Building it</h2>
 <div class="two">
-<div><h3>Version 1</h3><ul><li>Live terminals in Focus, tested before anything else</li><li>The map and tree, with notes and edges</li><li>Agents and terminals, with summaries and the running limit</li><li>Claude’s tools and messages</li></ul></div>
+<div><h3>Version 1</h3><ul><li>Live terminals in Focus, tested before anything else</li><li>The map and tree, with notes and edges</li><li>Agents and terminals, with recaps and the running limit</li><li>Claude’s tools and messages</li></ul></div>
 <div><h3>Later</h3><ul><li>Automatic sleep, once we know it can’t lose unsent text or background tasks</li><li>Git worktrees for parallel edits</li><li>A settings screen</li><li>Placing nodes by hand</li></ul></div>
 <div><h3>What to take from the mock-up</h3><p>Behaviour, labels, colours, sizes and line patterns. If it disagrees with the design document, <code>idea.md</code>, about what you see, the mock-up is right. For states, storage and Claude’s tools, the document is.</p></div>
-<div><h3>What isn’t real</h3><p>Nothing runs. The terminals, replies, summaries and statuses are samples, and messages between agents only appear as text.</p></div>
+<div><h3>What isn’t real</h3><p>Nothing runs. The terminals, replies, recaps and statuses are samples, and messages between agents only appear as text.</p></div>
 </div></section>
 <script>
 {
@@ -245,15 +245,15 @@ let patFor=null;const patItems=()=>PAT.map(([t,d],i)=>({a:'pat:'+i,svg:stroke(d,
 const canMove=(a,b)=>b&&b.id!=='root'&&b.p!==a.id&&!under(b.id).includes(a);
 const edgeItems=n=>[...[...(canMove(n,get(S.lk.to))?['branch']:[]),...BUILT,...own()].map(k=>({a:'join:'+k,svg:dash(k,'#4a1029'),t:kindOf(k).t})),{hr:1},{a:'join:+',t:'New kind…'}];
 const newItems=()=>[['agent','Agent'],['note','Note'],['terminal','Terminal']].map(([k,t])=>({a:'new:'+k,i:k,t}));
-const childItems=n=>[{a:'add-brief',i:'agent',t:{agent:n.gone?'Agent from summary':'Agent from brief',note:'Agent from note',terminal:'Agent from output'}[kd(n)]},...(kd(n)==='agent'?[{a:'add-fork',i:'agent',t:'Agent from fork',off:n.gone&&'transcript expired'}]:[]),{a:'add-blank',i:'agent',t:'Blank agent'},{a:'add-note',i:'note',t:'Note'},{a:'add-terminal',i:'terminal',t:'Terminal'}];
+const childItems=n=>[{a:'add-brief',i:'agent',t:{agent:n.gone?'Agent from recap':'Agent from brief',note:'Agent from note',terminal:'Agent from output'}[kd(n)]},...(kd(n)==='agent'?[{a:'add-fork',i:'agent',t:'Agent from fork',off:n.gone&&'transcript expired'}]:[]),{a:'add-blank',i:'agent',t:'Blank agent'},{a:'add-note',i:'note',t:'Note'},{a:'add-terminal',i:'terminal',t:'Terminal'}];
 // Why an agent can't run right now, or nothing if it can.
 const no=n=>n.gone?'transcript expired':live()>=LIMIT?`${live()} of ${LIMIT} agents running`:'';
 const busyNow=n=>/working|up/.test(n.s)&&ST[n.s][0].toLowerCase();
 const plus=k=>k?` with ${k} inside`:'';
 const allItems=n=>{if(n.arch)return [{a:'restore',t:'Restore'+plus(inside(n).length-1)},{a:'del',t:'Delete'}];const g=kd(n)==='agent',on=g&&n.s!=='asleep',q=[];
  if(g&&!on&&(n.sum||no(n)))q.push({a:'resume',t:'Resume',off:no(n)});
- if(on)q.push({a:'sleep',t:'Sleep',off:busyNow(n)});
- return [...q,...(n.p?[{a:'archive',t:'Archive'+plus(under(n.id).length),off:busyNow(n)||!still(n)&&'something inside is running'}]:[]),...(n.p?[{a:'del',t:'Delete',off:busyNow(n)}]:[])]};
+ if(on)q.push({a:'sleep',t:'Sleep',off:busyNow(n)},{a:'recap',t:'Recap'});
+ return [...q,...(n.p?[{a:'archive',t:'Archive'+plus(inside(n).length-1),off:still(n)}]:[]),...(n.p?[{a:'del',t:'Delete',off:busyNow(n)}]:[])]};
 const tty=(n,log,ps)=>`<div class="term ${n.s}">${esc(log)}${log&&n.s==='shell'?'\n':''}<div class="tty"><span>${ps}</span><input id="m-${n.id}" data-say="${n.id}" aria-label="Type in ${esc(n.t)}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(S.msg[n.id]||'')}"></div></div>`;
 // Small markdown view: headings, lists, checkboxes, code, bold and links to nodes. Text is escaped first.
 const inl=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\[([^\]]+)\]\(node:(\w+)\)/g,(x,a,i)=>get(i)?`<button class="lk" data-go="${i}">${a}</button>`:a);
@@ -270,7 +270,7 @@ const src=t=>{let code=false;const mk=x=>`<i>${x}</i>`,fmt=l=>esc(l).replace(/(`
   const c=l.match(/^(- )(\[[ x]\] )?(.*)/);return c?`<em>${c[1]}</em>${c[2]?`<em class="${c[2][1]==='x'?'ok':''}">${c[2]}</em>`:''}${c[2]?.[1]==='x'?`<s>${fmt(c[3])}</s>`:fmt(c[3])}`:fmt(l)}).join('\n')+'\n '};
 const nextUp=t=>plain((t.split('## What’s next\n')[1]||'').split('\n').find(l=>l&&!l.startsWith('- [x]')));
 const body=n=>{const z=n.s==='asleep';let h='';
- if(n.arch)return (kd(n)==='note'?md(n.text):kd(n)==='terminal'?`<div class="term">${esc(n.log)}</div>`:md(n.sum||n.brief||''));
+ if(n.arch)return (kd(n)==='note'?md(n.text):kd(n)==='terminal'?'<p class="none">Empty</p>':md(n.sum||n.brief||''));
  if(kd(n)==='note'&&n.text.trim()&&S.edit!==n.id)return md(n.text,true);
  if(kd(n)==='note')return `<div class="ed"><pre id="src" aria-hidden="true">${src(n.text)}</pre><textarea spellcheck="false" id="note-${n.id}" data-note="${n.id}" aria-label="${esc(n.t)}" placeholder="Write here, in markdown">${esc(n.text)}</textarea></div>`;
  if(kd(n)==='terminal')return tty(n,n.log.replace(/\n?[^\n]*\$$/,''),n.s==='up'?'':'~/bike-shop $');
@@ -355,16 +355,18 @@ const home=()=>(document.querySelector('[data-menu=all]')||document.querySelecto
 const LIMIT=9,live=()=>S.nodes.filter(n=>kd(n)==='agent'&&n.s!=='asleep').length;
 const wake=n=>{if(n.s==='off'){n.s='shell';n.log=(n.log?n.log.replace(/\n*[^\n]*\$$/,'')+'\n\n── earlier output ──\n\n':'')+'~/bike-shop $';S.msg[n.id]??=n.cmd||''}else if(n.s==='asleep'&&!n.sum&&live()<LIMIT){n.s='idle';n.log='Claude Code\n\n'+n.brief;S.msg[n.id]??=n.ask||''}};
 const snap=()=>JSON.stringify([S.nodes,S.edges,S.sel,S.arch,S.kinds]);
-const inside=n=>[n,...(n.arch?S.arch:S).nodes.filter(k=>k.p===n.id).flatMap(inside)],still=n=>!inside(n).some(busyNow);
+// By the kind that the tree follows, and only on the same side of the archive.
+const inside=(n,q=[])=>{if(q.includes(n))return q;q.push(n);const all=(n.arch?S.arch:S).nodes;(S.kind==='branch'?all.filter(k=>k.p===n.id):[...S.edges,...S.arch.edges].filter(e=>e.k===S.kind&&e.a===n.id).map(e=>all.find(k=>k.id===e.b)).filter(k=>k&&k.p)).forEach(k=>inside(k,q));return q},still=n=>{const b=inside(n).find(busyNow);return b&&(b===n?busyNow(n):`“${b.t}” is ${busyNow(b)}`)};
 const act={
  archive(n){const before=snap(),q=inside(n),ids=q.map(k=>k.id),touch=e=>ids.includes(e.a)||ids.includes(e.b);
-  q.forEach(k=>{if(kd(k)==='agent'&&k.s!=='asleep')act.sleep(k);if(kd(k)==='terminal')k.s='off';k.arch=true});
-  S.arch.nodes.unshift(...q);S.arch.edges.push(...S.edges.filter(touch));S.nodes=S.nodes.filter(k=>!ids.includes(k.id));S.edges=S.edges.filter(e=>!touch(e));S.sel=n.p;toast('Archived '+n.t+plus(q.length-1),before)},
+  q.forEach(k=>{if(kd(k)==='agent'&&k.s!=='asleep')act.sleep(k);if(kd(k)==='terminal'){k.s='off';k.log=''}k.arch=true});
+  S.arch.nodes.unshift(...q);S.arch.edges.push(...S.edges.filter(touch));S.nodes=S.nodes.filter(k=>!ids.includes(k.id));S.edges=S.edges.filter(e=>!touch(e));S.nodes.forEach(k=>{if(ids.includes(k.p)){k.was=k.p;k.p='root'}});S.sel=get(n.p)?.arch?'root':n.p;toast('Archived '+n.t+plus(q.length-1),before)},
  // An edge waits in the archive until both its nodes are back.
  restore(n){const q=inside(n);S.arch.nodes=old().filter(k=>!q.includes(k));q.forEach(k=>delete k.arch);S.nodes.push(...q);const both=e=>[e.a,e.b].every(i=>S.nodes.some(k=>k.id===i));
-  if(!S.nodes.some(k=>k.id===n.p))n.p='root';delete n.side;S.edges.push(...S.arch.edges.filter(both));S.arch.edges=S.arch.edges.filter(e=>!both(e));S.sel=n.id;S.full=S.old=false;reveal(n.id)},
+  const on=i=>S.nodes.some(k=>k.id===i);q.forEach(k=>{if(k.p&&!on(k.p)){k.was=k.p;k.p='root'}});S.nodes.forEach(k=>{if(k.was&&on(k.was)){k.p=k.was;delete k.was}});delete n.side;S.edges.push(...S.arch.edges.filter(both));S.arch.edges=S.arch.edges.filter(e=>!both(e));S.sel=n.id;S.full=S.old=false;reveal(n.id)},
  resume(n){if(n.gone||live()>=LIMIT)return;const m=n.inbox;delete n.inbox;settle(n,(n.sum?'Conversation resumed.':'Session started.\n\n'+n.brief)+(m?`\n\nMessage from the ${m.from} agent:\n${m.text}`:''))},
- sleep(n){n.s='asleep';n.sum=n.sum||`## About\nSample summary of **${n.t}**.\n\n## Where it stopped\nThe last request was finished.\n\n## What’s next\nNothing is waiting.\n\n## Decisions\nNone recorded in this mock-up.`},
+ sleep(n){n.s='asleep';if(!n.sum)S.full=false},
+ recap(n){n.sum=n.sum||`## About\nSample recap of **${n.t}**.\n\n## Where it stopped\nThe last request was finished.\n\n## What’s next\nNothing is waiting.\n\n## Decisions\nNone recorded in this mock-up.`},
  tie(){S.panel=!S.panel},flip(){S.lk.rev=!incoming()},kind(n,k){S.kind=k;$('tree').scrollTop=0},pat(n,i){if(patFor)S.kinds[patFor].d=PAT[i][1];else S.lk.d=PAT[i][1]},join(n,k){if(k==='+'){S.panel=true;S.lk.at=S.kind+'/'+n.id;S.lk.q='';S.lk.rev=null;S.lk.n=get(S.lk.to)?.t||''}else if(k==='branch'){const c=get(S.lk.to),before=snap();if(!canMove(n,c))return;c.p=n.id;delete c.side;S.lk.to='';show('branch',n.id,c.id);toast(`Moved ${c.t}`,before)}else{const {q,rev}=S.lk;S.lk.q=kindOf(k).t;S.lk.rev=false;act.link(n);S.lk.q=q;S.lk.rev=rev}},
  link(n){const L=S.lk;if(!get(L.to)||L.to===n.id)return;const k=kindNamed(L.q);if(!k)return;const [a,b]=incoming()?[L.to,n.id]:[n.id,L.to];if(S.edges.some(e=>e.k===k&&e.a===a&&e.b===b))toast('This edge already exists');else S.edges.push({a,b,k});show(k,a,b);L.to=L.n=''},
  // Children move up to the parent, live or archived.
@@ -397,7 +399,7 @@ const write=line=>{const n=get(S.sel);if(kd(n)!=='note'||n.arch)return;S.edit=n.
 let last={};const twice=k=>{const t=performance.now(),y=last.k===k&&t-last.t<450;last=y?{}:{k,t};return y};
 act['add-note']=()=>made(add({t:'New note',kind:'note',s:'note',text:''}));
 act['add-terminal']=()=>made(add({t:'New terminal',kind:'terminal',s:'off',log:''}));
-for(const k of ['brief','fork','blank'])act['add-'+k]=n=>made(add({t:'New agent',ask:k==='brief'?`Read “${n.t}” and start from there.`:'',brief:{brief:{agent:n.gone?`Starts from the summary of “${n.t}”.`:`Starts with a short handover from “${n.t}”.`,note:`Starts with the note “${n.t}” as its brief.`,terminal:`Starts with the recent output of “${n.t}”.`}[kd(n)],fork:`Starts with the whole conversation from “${n.t}”.`,blank:`Starts with an empty conversation. Claude can still look up “${n.t}”${kd(n)==='agent'?' and receive messages from it':''}.`}[k]}));
+for(const k of ['brief','fork','blank'])act['add-'+k]=n=>made(add({t:'New agent',ask:k==='brief'?`Read “${n.t}” and start from there.`:'',brief:{brief:{agent:n.gone?`Starts from the recap of “${n.t}”.`:`Starts with a short handover from “${n.t}”.`,note:`Starts with the note “${n.t}” as its brief.`,terminal:`Starts with the recent output of “${n.t}”.`}[kd(n)],fork:`Starts with the whole conversation from “${n.t}”.`,blank:`Starts with an empty conversation. Claude can still look up “${n.t}”${kd(n)==='agent'?' and receive messages from it':''}.`}[k]}));
 const toggle=i=>{if(S.shut[i])delete S.shut[i];else{S.shut[i]=1;if(get(i)&&under(i).some(n=>n.id===S.sel)){S.sel=i}}};
 const reveal=i=>{for(let p=get(i).p;p;p=get(p)?.p)delete S.shut[p]};
 const pick=i=>{if(get(i).arch)S.full=true;else if(get(S.sel)?.arch)S.full=false;S.sel=i;reveal(i)};

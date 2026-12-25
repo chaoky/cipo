@@ -1,0 +1,328 @@
+use crate::{
+    Project, files::cipo_folder, files::inside, files::local_folder, files::lock, files::write,
+    mistake::in_file, mistake::read_toml, mistake::unreadable,
+};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// What only means something on this computer, in `.cipo/.local/running.toml`: which Rex terminal and
+/// Claude session belong to a node.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Local {
+    /// The Rex server's own ID. After a restart it's a new one, and the terminals are gone.
+    #[serde(default)]
+    pub rex: String,
+    /// Terminals of deleted nodes, until they're closed. Nothing else says that one may be: a node's
+    /// file can also be missing because git has switched to another branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closing: Vec<Terminal>,
+    #[serde(default)]
+    pub nodes: BTreeMap<String, Running>,
+    /// Deleted nodes whose files are in `.local/trash/`. No new node gets one of their IDs, or undoing the
+    /// deletion would find it taken, and deleting the new one would replace the old file there.
+    #[serde(skip)]
+    pub trashed: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Running {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Terminal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_session: Option<String>,
+    /// Cipó has started this conversation, and nothing was said there yet. Claude Code only writes its
+    /// transcript with the first prompt, so a missing one is no loss.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unused: bool,
+    /// When another agent last sent it a message, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messaged: Option<u64>,
+    /// Where its Claude Code takes messages, for this conversation and as long as this program runs. Its name is
+    /// only a process number, so it can be somebody else's later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket: Option<PathBuf>,
+}
+
+impl Running {
+    /// Goes on with this conversation. For another one than before, nothing that's noted holds. `is_new` says
+    /// that it's still empty.
+    pub fn follow(&mut self, session: String, is_new: bool) {
+        if self.claude_session.as_ref() == Some(&session) {
+            return;
+        }
+        *self = Self {
+            claude_session: Some(session),
+            terminal: self.terminal.take(),
+            messaged: self.messaged,
+            unused: is_new,
+            socket: None,
+        };
+    }
+
+    /// Its program is gone, or about to go.
+    pub fn lose_program(&mut self) {
+        (self.terminal, self.socket) = (None, None);
+    }
+}
+
+/// The IDs of the files in `.local/trash/`. Without the folder, nothing was deleted on this computer.
+fn trashed(folder: &Path) -> Result<BTreeSet<String>> {
+    let path = cipo_folder(folder).join(".local").join("trash");
+    let entries = match fs::read_dir(&path) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(in_file(&path, &unreadable(e))),
+    };
+    let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    Ok(names
+        .filter_map(|name| Some(name.strip_suffix(".md")?.to_owned()))
+        .collect())
+}
+
+/// Where a terminal is in Rex. Saved as a pair.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "(String, String)", into = "(String, String)")]
+pub struct Terminal {
+    pub session: String,
+    pub block: String,
+}
+
+impl From<(String, String)> for Terminal {
+    fn from((session, block): (String, String)) -> Self {
+        Self { session, block }
+    }
+}
+
+impl From<Terminal> for (String, String) {
+    fn from(terminal: Terminal) -> Self {
+        (terminal.session, terminal.block)
+    }
+}
+
+/// Writes a file that only this computer needs, if it isn't like that yet.
+pub fn write_local(folder: &Path, name: &str, text: &str) -> Result<()> {
+    local_folder(folder)?;
+    let path = inside(folder, &format!(".local/{name}"))?;
+    if fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().context("no folder")?)?;
+    write(&path, text)
+}
+
+impl Local {
+    pub const FILE: &str = "running.toml";
+
+    /// The folder it's in, which only means something on this computer.
+    pub fn folder(project: &Path) -> Result<PathBuf> {
+        local_folder(project)
+    }
+
+    pub fn load(folder: &Path) -> Result<Self> {
+        let path = cipo_folder(folder).join(".local").join(Self::FILE);
+        let local = match fs::read_to_string(&path) {
+            Ok(text) => read_toml(&text).map_err(|error| in_file(&path, &error))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(in_file(&path, &unreadable(e))),
+        };
+        Ok(Self {
+            trashed: trashed(folder)?,
+            ..local
+        })
+    }
+
+    /// Changes the file as it is now, because the window and every `cipo mcp` write to it. Returns
+    /// what it says afterwards.
+    pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
+        let _lock = lock(folder)?;
+        Self::update_locked(folder, change)
+    }
+
+    /// For someone who holds the lock already. Taking it twice would wait for ever.
+    pub(crate) fn update_locked(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
+        let path = local_folder(folder)?.join(Self::FILE);
+        let mut local = Self::load(folder)?;
+        change(&mut local);
+        write(&path, &toml::to_string(&local)?)?;
+        Ok(local)
+    }
+
+    /// Every terminal that Cipó has started and not closed yet.
+    pub fn terminals(&self) -> impl Iterator<Item = &Terminal> {
+        let nodes = self.nodes.values();
+        nodes
+            .filter_map(|r| r.terminal.as_ref())
+            .chain(&self.closing)
+    }
+
+    /// The terminals to close. One whose node is there isn't among them: its file came back, from git
+    /// or the trash, before its terminal was closed. That goes for a file with a mistake in it too.
+    pub fn to_close(&self, project: &Project) -> Vec<Terminal> {
+        let back = |terminal| {
+            let mut nodes = self.nodes.iter();
+            nodes
+                .any(|(id, running)| running.terminal.as_ref() == Some(terminal) && project.has(id))
+        };
+        let left = self.closing.iter().filter(|terminal| !back(terminal));
+        left.cloned().collect()
+    }
+
+    /// Takes a terminal from its node, which is returned. A node that comes back from now on starts anew,
+    /// instead of getting a terminal that's about to close.
+    pub fn release(&mut self, terminal: &Terminal) -> Option<String> {
+        let mut nodes = self.nodes.iter_mut();
+        let (id, running) = nodes.find(|(_, r)| r.terminal.as_ref() == Some(terminal))?;
+        running.lose_program();
+        Some(id.clone())
+    }
+
+    /// The opposite, for a terminal that couldn't be closed. The node may have got another one since.
+    pub(crate) fn give_back(&mut self, node: &str, terminal: &Terminal) {
+        if let Some(running) = self.nodes.get_mut(node) {
+            running.terminal.get_or_insert_with(|| terminal.clone());
+        }
+    }
+
+    /// Takes these terminals from their node, to be closed. Doing this twice is the same as once.
+    pub(crate) fn put_to_sleep(&mut self, terminals: &[Terminal]) {
+        for terminal in terminals {
+            self.release(terminal);
+            if !self.closing.contains(terminal) {
+                self.closing.push(terminal.clone());
+            }
+        }
+    }
+
+    /// Forgets a terminal that's gone. The node's conversation is kept.
+    pub fn closed(&mut self, terminal: &Terminal) {
+        self.closing.retain(|closing| closing != terminal);
+        self.release(terminal);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::graph::tests::project;
+
+    fn on() -> Running {
+        Running {
+            terminal: Some(("s".to_owned(), "b".to_owned()).into()),
+            claude_session: Some("talk".into()),
+            socket: Some("/tmp/1.sock".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_socket_goes_with_its_conversation_or_its_program() {
+        let mut running = on();
+        running.follow("talk".into(), false);
+        assert_eq!(running, on());
+        running.follow("another".into(), true);
+        assert_eq!(
+            (&running.terminal, &running.socket),
+            (&on().terminal, &None)
+        );
+        assert!(running.unused);
+
+        let nodes = [("a".to_owned(), on())];
+        let mut local = Local {
+            nodes: nodes.into(),
+            ..Default::default()
+        };
+        local.closed(&on().terminal.unwrap());
+        let asleep = Running {
+            claude_session: on().claude_session,
+            ..Default::default()
+        };
+        assert_eq!(local.nodes["a"], asleep);
+    }
+
+    #[test]
+    fn a_node_that_goes_to_sleep_loses_its_terminal_and_only_once() {
+        let terminals = [on().terminal.unwrap()];
+        let nodes = [("a".to_owned(), on())];
+        let mut local = Local {
+            nodes: nodes.into(),
+            ..Default::default()
+        };
+        local.put_to_sleep(&terminals);
+        let asleep = &local.nodes["a"];
+        assert_eq!((&asleep.terminal, &asleep.socket), (&None, &None));
+        assert_eq!(asleep.claude_session, on().claude_session);
+        assert_eq!(local.to_close(&project(&[("a", "")])), terminals);
+        let once = local.clone();
+        local.put_to_sleep(&terminals);
+        assert_eq!(local, once);
+    }
+
+    #[test]
+    fn what_older_versions_noted_about_summaries_is_passed_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = local_folder(folder.path()).unwrap().join(Local::FILE);
+        for summary in ["\"writing\"", "{ failed = \"No network\" }"] {
+            let text = format!(
+                "rex = \"one\"\n[nodes.a]\nclaude_session = \"talk\"\nprompted = 5\nsummarised = 4\n\
+                 tried = 3\nsummary = {summary}\n"
+            );
+            fs::write(&file, text).unwrap();
+            let local = Local::load(folder.path()).unwrap();
+            assert_eq!(local.nodes["a"].claude_session.as_deref(), Some("talk"));
+        }
+    }
+
+    #[test]
+    fn is_kept_out_of_git() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(Local::load(folder.path()).unwrap(), Local::default());
+        let local = Local::update(folder.path(), |local| {
+            local.nodes.entry("a".into()).or_default().terminal = Some(Terminal {
+                session: "s".into(),
+                block: "b".into(),
+            });
+        })
+        .unwrap();
+        assert_eq!(Local::load(folder.path()).unwrap(), local);
+        let text = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+        assert!(text.contains(r#"terminal = ["s", "b"]"#), "{text}");
+        let ignore = fs::read_to_string(folder.path().join(".cipo/.local/.gitignore")).unwrap();
+        assert_eq!(ignore, "*\n");
+        write_local(folder.path(), "a/b.json", "{}").unwrap();
+        let written = fs::read_to_string(folder.path().join(".cipo/.local/a/b.json"));
+        assert_eq!(written.unwrap(), "{}");
+        // A later change keeps the ones before it.
+        let both = Local::update(folder.path(), |local| {
+            local.nodes.entry("c".into()).or_default();
+        });
+        let mut both = both.unwrap();
+        assert_eq!(both.nodes["a"], local.nodes["a"]);
+
+        let terminal = both.nodes["a"].terminal.clone().unwrap();
+        both.closing = vec![terminal.clone()];
+        let text = toml::to_string(&both).unwrap();
+        assert_eq!(toml::from_str::<Local>(&text).unwrap(), both);
+        let nobody = project(&[]);
+        assert_eq!(both.to_close(&nobody), both.closing);
+        assert!(both.to_close(&project(&[("a", "")])).is_empty());
+        both.closed(&terminal);
+        assert_eq!(both.terminals().count(), 0);
+    }
+
+    #[test]
+    fn knows_which_nodes_are_in_the_trash_without_saving_it() {
+        let folder = tempfile::tempdir().unwrap();
+        write_local(folder.path(), "trash/3fa9.md", "+++\n+++\n").unwrap();
+        write_local(folder.path(), "trash/notes.txt", "").unwrap();
+        let local = Local::update(folder.path(), |_| {}).unwrap();
+        assert_eq!(local.trashed, ["3fa9".to_owned()].into());
+        assert_eq!(Local::load(folder.path()).unwrap(), local);
+        let text = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+        assert!(!text.contains("3fa9"), "{text}");
+    }
+}

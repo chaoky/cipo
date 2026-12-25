@@ -1,0 +1,155 @@
+import { Theme } from "theme.slint";
+import { Pattern } from "types.slint";
+import { Icon, Press } from "parts.slint";
+import { Sample } from "lines.slint";
+
+component MenuItem inherits Press {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <Pattern> pattern;
+    in property <bool> has-pattern;
+    in property <string> refused;
+    in property <bool> current;
+    border-radius: 8px;
+    more: root.refused;
+    // It would cover the other items, so only for a reason.
+    tip: "";
+    enabled: root.refused == "";
+    background: root.current ? Theme.paper-hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 10px;
+        opacity: root.enabled ? 1 : 0.5;
+
+        if root.has-icon: Icon {
+            source: root.icon;
+            width: 18px;
+            color: Theme.card-asleep;
+        }
+
+        if root.has-pattern: VerticalLayout {
+            alignment: center;
+
+            Sample {
+                pattern: root.pattern;
+                ink: Theme.card-asleep;
+            }
+        }
+
+        Text {
+            text: root.label;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+    }
+}
+
+// A list of items near a place in the window. It has the keyboard while it's open. A click anywhere else
+// dismisses it, and Escape does so for every menu, in `AppWindow`.
+export component Menu inherits TouchArea {
+    in property <length> place-x;
+    in property <length> place-y;
+    in property <int> count;
+    pure callback label(index: int) -> string;
+    // Whether there's room for icons. An item can still go without.
+    in property <bool> icons: true;
+    pure callback icon(index: int) -> image;
+    // Whether each item is about a pattern, and which.
+    in property <bool> patterns;
+    pure callback pattern(index: int) -> Pattern;
+    // Why an item can't be chosen now. Empty when it can.
+    pure callback refused(index: int) -> string;
+    callback chosen(index: int);
+    callback dismissed();
+    private property <int> current;
+    // An item has just become another one, so the user can't have read it yet.
+    private property <bool> unread;
+
+    reading := Timer {
+        interval: 500ms;
+        running: root.unread;
+        triggered => {
+            root.unread = false;
+        }
+    }
+
+    // A click on an item that's greyed out leaves the menu open, so that the reason can be read.
+    function choose(index: int) {
+        if (!root.unread && index < root.count && root.refused(index) == "") {
+            root.chosen(index);
+        }
+    }
+
+    clicked => {
+        root.dismissed();
+    }
+
+    keys := FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                root.current = mod(root.current + 1, max(1, root.count));
+            } else if (event.text == Key.UpArrow) {
+                root.current = mod(root.current + root.count - 1, max(1, root.count));
+            } else if (event.text == Key.Home) {
+                root.current = 0;
+            } else if (event.text == Key.End) {
+                root.current = root.count - 1;
+            } else if (event.text == Key.Tab || event.text == Key.Backtab) {
+                root.dismissed();
+            } else if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat) {
+                    root.choose(root.current);
+                }
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+    }
+
+    Rectangle {
+        x: clamp(root.place-x, 8px, root.width - self.width - 8px);
+        y: clamp(root.place-y, 8px, root.height - self.height - 8px);
+        width: 200px;
+        height: items.preferred-height;
+        background: Theme.paper;
+        border-radius: 12px;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        items := VerticalLayout {
+            padding: 6px;
+
+            for index in root.count: MenuItem {
+                label: root.label(index);
+                icon: root.icon(index);
+                has-icon: root.icons;
+                pattern: root.pattern(index);
+                has-pattern: root.patterns;
+                // All of them fit in a low window.
+                height: clamp((root.height - 28px) / max(1, root.count), 24px, 42px);
+                refused: root.refused(index);
+                current: index == root.current;
+                changed label => {
+                    root.unread = true;
+                    reading.restart();
+                }
+                changed hovered => {
+                    if (self.hovered) {
+                        root.current = index;
+                    }
+                }
+                clicked => {
+                    root.choose(index);
+                }
+            }
+        }
+    }
+}

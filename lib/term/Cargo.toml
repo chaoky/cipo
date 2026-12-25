@@ -1,0 +1,17 @@
+[package]
+name = "term"
+version.workspace = true
+edition.workspace = true
+description = "A terminal's screen: state from ghostty-vt, drawn to one image per row"
+
+[dependencies]
+anyhow = { workspace = true }
+cosmic-text = { workspace = true }
+ghostty-vt = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }
+
+[lints]
+workspace = true

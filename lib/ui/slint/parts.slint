@@ -1,0 +1,275 @@
+import { Theme } from "theme.slint";
+import { Keyboard, Kind, Cipo } from "types.slint";
+
+export component Icon inherits Image {
+    in property <color> color: Theme.text;
+    colorize: root.color;
+    image-fit: contain;
+}
+
+export component KindIcon inherits Icon {
+    in property <Kind> kind;
+    source: kind == Kind.agent ? @image-url("icons/agent.svg") : kind == Kind.note ? @image-url("icons/note.svg") : @image-url("icons/terminal.svg");
+}
+
+// The hover tip: a name in bold, and more below it.
+export component Tip inherits Rectangle {
+    in property <string> name;
+    in property <string> more;
+    background: Theme.paper;
+    border-radius: 8px;
+    max-width: 320px;
+
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 2px;
+
+        if root.name != "": Text {
+            text: root.name;
+            color: Theme.ink;
+            font-family: Theme.font;
+            font-size: 14px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+
+        if root.more != "": Text {
+            text: root.more;
+            color: Theme.ink;
+            font-family: Theme.font;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Anything that can be clicked: by mouse, by keyboard, or by a screen reader.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <string> more;
+    // The hover tip, a bold line and what's below it. Without both, there's none. A screen reader always gets
+    // the two above, and the tip leaves out what can be seen anyway.
+    in property <string> tip: root.label;
+    in property <string> tip-more: root.more;
+    in property <bool> enabled: true;
+    // Leaves what's being typed open.
+    in property <bool> keeps-typing;
+    // For something that can go away while it has the keyboard, or be made anew: what it is, and which one.
+    in property <Keyboard> part;
+    in property <string> part-key;
+    in property <color> ring: Theme.yellow;
+    in property <length> ring-radius: self.border-radius;
+    out property <bool> hovered: touch.has-hover;
+    // Also called for each click of a double click.
+    callback clicked();
+    callback double-clicked();
+    // With the keyboard or a screen reader. The same as a click, unless it's replaced.
+    callback activated();
+    callback key-pressed(event: KeyEvent) -> EventResult;
+    callback got-keyboard();
+
+    activated => {
+        root.clicked();
+    }
+
+    public function take-keyboard() {
+        scope.focus();
+    }
+
+    function take-back() {
+        if (root.part != Keyboard.other && Cipo.keyboard == root.part && (root.part-key == "" || Cipo.keyboard-key == root.part-key)) {
+            root.take-keyboard();
+        }
+    }
+
+    property <int> turn: Cipo.keyboard-turn;
+    changed turn => {
+        root.take-back();
+    }
+    init => {
+        root.take-back();
+    }
+    changed part-key => {
+        // The same element is about something else now, and still has the keyboard.
+        if (scope.has-focus) {
+            Cipo.keyboard-key = root.part-key;
+        } else {
+            root.take-back();
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.more;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.activate();
+    }
+
+    function activate() {
+        if (root.enabled) {
+            root.end-typing();
+            root.activated();
+        }
+    }
+
+    function end-typing() {
+        if (!root.keeps-typing) {
+            Cipo.end-typing();
+        }
+    }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        focus-gained(reason) => {
+            if (!root.keeps-typing) {
+                Cipo.entering(root.part);
+                Cipo.took-keyboard();
+                Cipo.keyboard-key = root.part-key;
+                Cipo.keyboard = root.part;
+            }
+            root.got-keyboard();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                // Held down, it's still about what had the keyboard before.
+                if (!event.repeat) {
+                    root.activate();
+                }
+                return accept;
+            }
+            return root.key-pressed(event);
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : not-allowed;
+        clicked => {
+            if (root.enabled) {
+                root.end-typing();
+                root.clicked();
+            }
+        }
+        double-clicked => {
+            if (root.enabled) {
+                root.double-clicked();
+            }
+        }
+
+        if root.tip != "" || root.tip-more != "": Tooltip {
+            Tip {
+                name: root.tip;
+                more: root.tip-more;
+            }
+        }
+    }
+
+    @children
+
+    if scope.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: root.ring;
+        border-radius: root.ring-radius;
+    }
+}
+
+// A node's name while it's edited.
+export component NameField inherits TextInput {
+    // The key of the row it's in, or empty in the bar.
+    in property <string> row-key;
+    // It's done in the bar, which takes the keyboard back.
+    callback left();
+
+    vertical-alignment: center;
+    text <=> Cipo.name;
+    selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.ink;
+    accessible-role: text-input;
+    accessible-label: "Name";
+    accessible-value <=> self.text;
+
+    function take-keyboard() {
+        if (Cipo.keyboard == Keyboard.name) {
+            self.focus();
+        }
+    }
+
+    property <int> turn: Cipo.keyboard-turn;
+    changed turn => {
+        self.take-keyboard();
+    }
+    changed has-focus => {
+        if (self.has-focus) {
+            Cipo.keyboard = Keyboard.name;
+        }
+    }
+
+    init => {
+        self.take-keyboard();
+        if (Cipo.naming-touched) {
+            // The field was made anew while the user typed, because its row has moved.
+            self.set-selection-offsets(self.text.character-count * 4, self.text.character-count * 4);
+        } else {
+            self.select-all();
+        }
+    }
+
+    edited => {
+        Cipo.name-typed(self.text);
+    }
+
+    key-pressed(event) => {
+        // Its new name can move the row, and this field is gone with the old one.
+        let row = root.row-key;
+        if (event.text == Key.Return) {
+            // Held down, it's still about the menu that made the node.
+            if (!event.repeat) {
+                Cipo.name-done();
+                root.leave(row);
+            }
+            return accept;
+        }
+        if (event.text == Key.Escape) {
+            Cipo.name-cancelled();
+            root.leave(row);
+            return accept;
+        }
+        return reject;
+    }
+
+    function leave(row: string) {
+        // What comes after it can have the keyboard already.
+        if (Cipo.naming || Cipo.keyboard != Keyboard.name) {
+            return;
+        }
+        if (Cipo.naming-new && Cipo.focus) {
+            Cipo.give-keyboard(Keyboard.content);
+        } else if (row != "") {
+            Cipo.keyboard-key = row;
+            Cipo.give-keyboard(Keyboard.row);
+        } else {
+            root.left();
+        }
+    }
+}
+
+// A round button with an icon, for the bar.
+export component IconButton inherits Press {
+    in property <image> icon;
+    in property <bool> on;
+    width: 44px;
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1.5px;
+    border-color: root.on ? Theme.active : Theme.outline;
+    background: root.on ? Theme.active : root.hovered && root.enabled ? Theme.hover : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+
+    Icon {
+        source: root.icon;
+        width: 20px;
+        height: 20px;
+    }
+}

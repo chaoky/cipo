@@ -1,0 +1,69 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cipo } from "types.slint";
+
+// Every problem in full, under the bar. The text can be scrolled and copied. A click anywhere else
+// dismisses it.
+export component Problems inherits TouchArea {
+    in property <length> top;
+    callback dismissed();
+
+    clicked => {
+        root.dismissed();
+    }
+
+    Rectangle {
+        x: root.width - self.width - 8px;
+        y: root.top;
+        width: min(560px, root.width - 16px);
+        height: min(text.preferred-height + 32px, min(240px, root.height - self.y - 8px));
+        background: Theme.side;
+        border-radius: 12px;
+        border-width: 1.5px;
+        border-color: Theme.line;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        // A click beside the text isn't one elsewhere.
+        TouchArea { }
+
+        scroll := ScrollView {
+            x: 16px;
+            y: 16px;
+            width: parent.width - 32px;
+            height: parent.height - 32px;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, text.preferred-height);
+
+            text := TextInput {
+                width: scroll.visible-width;
+                height: 100%;
+                text: Cipo.problems;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: 15px;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.ink;
+                accessible-role: text-input;
+                accessible-label: "Problems";
+                accessible-value: self.text;
+                accessible-read-only: true;
+                init => {
+                    self.focus();
+                }
+                // The arrow keys scroll by moving the cursor.
+                cursor-position-changed(place) => {
+                    if (place.y + scroll.content-y < 0) {
+                        scroll.content-y = -place.y;
+                    } else if (place.y + 20px + scroll.content-y > scroll.visible-height) {
+                        scroll.content-y = scroll.visible-height - place.y - 20px;
+                    }
+                }
+            }
+        }
+    }
+}

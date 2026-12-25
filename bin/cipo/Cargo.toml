@@ -1,0 +1,32 @@
+[package]
+name = "cipo"
+version.workspace = true
+edition.workspace = true
+description = "The cipo window: a mind map of Claude Code agents, notes and terminals"
+
+[features]
+# Development only, for `devenv up`. Also needs SLINT_LIVE_PREVIEW set while compiling. Named here so
+# that its crates are in Cargo.lock.
+live-preview = ["slint/live-preview"]
+
+[dependencies]
+anyhow = { workspace = true }
+claude = { workspace = true }
+mcp-client = { workspace = true }
+notify = { workspace = true }
+rex = { workspace = true }
+rustix = { workspace = true }
+serde_json = { workspace = true }
+slint = { workspace = true }
+cipo-core = { workspace = true }
+cipo-ui = { workspace = true }
+term = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+rex = { workspace = true, features = ["testing"] }
+tempfile = { workspace = true }
+i-slint-backend-testing = { workspace = true }
+
+[lints]
+workspace = true

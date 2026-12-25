@@ -1,0 +1,94 @@
+import { Theme } from "theme.slint";
+import { Keyboard, Cipo } from "types.slint";
+import { Press } from "parts.slint";
+
+export component ToastButton inherits Press {
+    in property <Keyboard> holds;
+    // What it does something about. Just after that has changed, the user can't have read it yet, and meant
+    // what was there before.
+    in property <string> about;
+    callback chosen();
+    private property <bool> unread;
+    changed about => {
+        root.unread = true;
+        reading.restart();
+    }
+
+    reading := Timer {
+        interval: 500ms;
+        running: root.unread;
+        triggered => {
+            root.unread = false;
+        }
+    }
+
+    clicked => {
+        if (!root.unread) {
+            root.chosen();
+        }
+    }
+    keeps-typing: true;
+    tip: "";
+    got-keyboard => {
+        if (Cipo.keyboard != root.holds) {
+            Cipo.before-toast = Cipo.keyboard;
+            Cipo.keyboard = root.holds;
+        }
+    }
+    ring: Theme.ink-soft;
+    border-radius: 8px;
+    min-width: words.preferred-width + 24px;
+    height: 44px;
+    background: self.hovered ? Theme.paper-hover : transparent;
+
+    words := Text {
+        text: root.label;
+        font-size: 15px;
+        font-weight: 700;
+        color: Theme.ink;
+    }
+}
+
+// Something that has happened, with buttons for what to do about it.
+export component ToastView inherits Rectangle {
+    in property <string> text;
+    // How many others there are behind it.
+    in property <int> more;
+    height: 52px;
+    background: Theme.paper;
+    border-radius: 12px;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Theme.shadow;
+    accessible-role: region;
+    accessible-label: root.more == 0 ? root.text : root.text + ", and " + root.more + " more";
+    accessible-live-region: polite;
+
+    HorizontalLayout {
+        padding: 4px;
+        padding-left: 16px;
+        // Buttons bring their own room.
+        padding-right: 6px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            horizontal-stretch: 1;
+            min-width: 0;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            color: Theme.ink;
+        }
+
+        // Apart, so that a long title doesn't hide it.
+        if root.more > 0: Text {
+            text: "+" + root.more;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.ink-soft;
+        }
+
+        @children
+    }
+}
