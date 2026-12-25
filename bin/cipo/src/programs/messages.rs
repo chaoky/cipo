@@ -55,6 +55,8 @@ pub enum Ask {
     Start(String),
     /// Ends it.
     Sleep(String),
+    /// Ends it, unless something would be lost. A refusal isn't told.
+    Doze(String),
     /// Finds out what the programs of these nodes are doing. The answer is `News::Looked`, with the command that
     /// needs it.
     LookFirst {

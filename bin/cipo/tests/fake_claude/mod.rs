@@ -137,7 +137,8 @@ pub(crate) fn cipo(hook: &str) -> Command {
     cipo
 }
 
-/// Claude would read what it says, so it says nothing.
+/// Claude would read what it says, so it says nothing but, as JSON that the model doesn't see, the name
+/// that the session is to have.
 pub(crate) fn run_hook(hook: &mut Command, input: &str) {
     let hook = hook.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
     let mut hook = hook.unwrap();
@@ -147,7 +148,13 @@ pub(crate) fn run_hook(hook: &mut Command, input: &str) {
         .write_all(input.as_bytes())
         .unwrap();
     let output = hook.wait_with_output().unwrap();
-    assert!(output.status.success() && output.stdout.is_empty());
+    assert!(output.status.success());
+    let said = String::from_utf8_lossy(&output.stdout);
+    let is_name = |said: &str| {
+        let said: serde_json::Value = serde_json::from_str(said).unwrap_or_default();
+        said["hookSpecificOutput"]["sessionTitle"].is_string()
+    };
+    assert!(said.is_empty() || is_name(&said), "{said}");
 }
 
 pub(crate) fn write_node(project: &Path, id: &str, kind: &str, body: &str) {

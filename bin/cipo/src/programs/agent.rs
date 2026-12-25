@@ -6,7 +6,9 @@ use super::{
 };
 use crate::Config;
 use anyhow::{Context, Result, bail};
-use cipo_core::Local;
+use cipo_core::{
+    Actor, Command, Edit, Local, Names, Programs, Project, agree, session_name, store, title_in,
+};
 use claude::Opened;
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
@@ -23,9 +25,13 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
     let (client, mut events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
     let on = start(config, &client, &session, Wanted::new(id)).await?;
+    let name = Project::load(&config.project).map_or_else(
+        |_| on.node.title.clone(),
+        |project| session_name(&project, &on.node),
+    );
     let answer = first_answer(&client, &mut events, &on.block);
     Ok(Started {
-        name: on.node.title,
+        name,
         session: on.claude_session.unwrap_or_default(),
         readiness: tokio::time::timeout(PATIENCE, answer)
             .await
@@ -56,6 +62,8 @@ pub fn note_turn(project: &Path, node: &str, session: String) -> Result<()> {
         let running = local.nodes.entry(node.into()).or_default();
         running.follow(session, false);
         running.unused = false;
+        // A message is a node's first use, so a pin from `New node` has done its job.
+        local.used(node);
     })
     .map(drop)
 }
@@ -81,5 +89,87 @@ async fn changed(events: &mut Events, block: &Block) -> Result<()> {
             Event::Closed(id) if id == block.id => bail!("its terminal was closed"),
             _ => {}
         }
+    }
+}
+
+/// Gives the node and its Claude Code session the same name, from a hook. `told` is the session's name now.
+/// Returns the name that Claude Code is to take, if it's to change. If both sides changed it, the node's wins.
+pub fn agree_on_name(project: &Path, node: &str, told: Option<&str>) -> Result<Option<String>> {
+    let nodes = Project::load(project)?;
+    let Some(it) = nodes.get(node) else {
+        return Ok(None);
+    };
+    let local = Local::load(project)?;
+    let agreed = local
+        .nodes
+        .get(node)
+        .and_then(|running| running.agreed_name.as_deref());
+    let own = session_name(&nodes, it);
+    let (name, tell) = match agree(&own, told, agreed) {
+        Names::Same => (own, None),
+        Names::ToClaude(own) => (own.clone(), Some(own)),
+        Names::ToCipo(name) => {
+            let name = title_in(&name, it).to_owned();
+            let rename = Edit {
+                node: node.into(),
+                seen: it.version(),
+                title: Some(name.clone()),
+                text: None,
+                dir: None,
+            };
+            let actor = Actor::Agent(node.into());
+            store::change(project, Command::Edit(rename), &actor, &Programs::new())??;
+            (name, None)
+        }
+    };
+    Local::update(project, |local| {
+        local.nodes.entry(node.into()).or_default().agreed_name = Some(name);
+    })?;
+    Ok(tell)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rename_on_either_side_reaches_the_other() {
+        let folder = tempfile::tempdir().unwrap();
+        let nodes = folder.path().join(".cipo/nodes");
+        std::fs::create_dir_all(&nodes).unwrap();
+        let agent = "+++\nkind = \"agent\"\ntitle = \"Pay\"\n+++\n";
+        std::fs::write(nodes.join("a.md"), agent).unwrap();
+        let project = folder.path();
+        let title = || {
+            Project::load(project)
+                .unwrap()
+                .get("a")
+                .unwrap()
+                .title
+                .clone()
+        };
+
+        // Claude Code first hears the node's title, then only when it changes.
+        assert_eq!(
+            agree_on_name(project, "a", None).unwrap(),
+            Some("Pay".into())
+        );
+        assert_eq!(agree_on_name(project, "a", Some("Pay")).unwrap(), None);
+        // /rename in Claude Code.
+        assert_eq!(agree_on_name(project, "a", Some("Payments")).unwrap(), None);
+        assert_eq!(title(), "Payments");
+        // Renamed in the window, while Claude Code still has the old name.
+        let local = Local::load(project).unwrap();
+        assert_eq!(local.nodes["a"].agreed_name.as_deref(), Some("Payments"));
+        let file = nodes.join("a.md");
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Payments", "Card");
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(
+            agree_on_name(project, "a", Some("Payments")).unwrap(),
+            Some("Card".into())
+        );
+        assert_eq!(title(), "Card");
     }
 }

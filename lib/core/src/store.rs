@@ -84,6 +84,20 @@ pub fn change(
     }
 }
 
+/// What the settings screen chose, written into `cipo.toml`. It's not in the change log, because it's
+/// the user's own choice, made in plain sight.
+pub fn save_settings(folder: &Path, chosen: crate::settings::Chosen) -> Result<()> {
+    let _lock = lock(folder)?;
+    let path = cipo_folder(folder).join(crate::settings::SETTINGS);
+    let old = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("{} can't be read", path.display())),
+    };
+    let text = crate::settings::with_chosen(old.as_deref(), chosen)?;
+    files::write(&path, &text)
+}
+
 /// Takes back a change. What came later stays as it is, or this is refused.
 pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Done, Refusal>> {
     let _lock = lock(folder)?;

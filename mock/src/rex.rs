@@ -236,10 +236,11 @@ impl Rex {
         self.publish();
     }
 
-    fn sleep(&self, id: &str) {
+    /// `tell` says whether a refusal is told, which it isn't for automatic sleep.
+    fn sleep(&self, id: &str, tell: bool) {
         let programs = self.programs(&[id.into()]);
         let command = Command::Sleep { node: id.into() };
-        self.carry_out(command, &Actor::User, &programs);
+        self.carry_out(command, &Actor::User, &programs, tell);
     }
 
     /// An agent writes its recap a moment later.
@@ -265,7 +266,7 @@ impl Rex {
                 dir: None,
             };
             let programs = rex.programs(std::slice::from_ref(&id));
-            rex.carry_out(Command::Edit(edit), &Actor::Agent(id.clone()), &programs);
+            rex.carry_out(Command::Edit(edit), &Actor::Agent(id.clone()), &programs, true);
             rex.change(&id, |running| {
                 running.lines.push(script::recapped());
                 running.doing = Doing::Idle;
@@ -274,7 +275,7 @@ impl Rex {
     }
 
     /// Changes the files, closes what the change says, and has the window read them again.
-    fn carry_out(&self, command: Command, actor: &Actor, programs: &Programs) {
+    fn carry_out(&self, command: Command, actor: &Actor, programs: &Programs, refusals: bool) {
         let project = self.0.borrow().project.clone();
         match store::change(&project, command, actor, programs) {
             Ok(Ok(done)) => {
@@ -282,7 +283,8 @@ impl Rex {
                     self.close(terminal);
                 }
             }
-            Ok(Err(refusal)) => tell(News::Refused(refusal.to_string())),
+            Ok(Err(refusal)) if refusals => tell(News::Refused(refusal.to_string())),
+            Ok(Err(_)) => {}
             Err(error) => tell(News::Refused(format!("{error:#}"))),
         }
         let app = self.0.borrow().app.upgrade();
@@ -296,7 +298,8 @@ impl app::Rex for Rex {
     fn ask(&self, ask: Ask) {
         match ask {
             Ask::Start(id) => self.start(&id, None),
-            Ask::Sleep(id) => self.sleep(&id),
+            Ask::Sleep(id) => self.sleep(&id, true),
+            Ask::Doze(id) => self.sleep(&id, false),
             Ask::Close(terminal) => self.close(&terminal),
             Ask::LookFirst { command, nodes } => {
                 let programs = self.programs(&nodes);
@@ -309,5 +312,15 @@ impl app::Rex for Rex {
 
     fn transcripts(&self) -> BTreeSet<String> {
         self.0.borrow().sessions.clone()
+    }
+
+    /// Only the folder: there's no git in the browser.
+    fn worktree(&self, project: &Path, _dir: &Path, id: &str) -> anyhow::Result<String> {
+        let relative = format!(".cipo/.local/worktrees/{id}");
+        #[cfg(not(unix))]
+        cipo_core::memory::create_dir_all(project.join(&relative))?;
+        #[cfg(unix)]
+        std::fs::create_dir_all(project.join(&relative))?;
+        Ok(relative)
     }
 }

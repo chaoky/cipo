@@ -66,6 +66,14 @@ export struct NodeInfo {
     attention: string,
 }
 
+// A link that the terminal shows, numbered for the keyboard.
+export struct TermLink {
+    number: int,
+    text: string,
+    // Where it goes, as a site.
+    site: string,
+}
+
 export struct TreeRow {
     // A node can have several rows, and each has its own.
     key: string,
@@ -76,6 +84,7 @@ export struct TreeRow {
     inside-tip: string,
     // They're listed at another row of the same node.
     repeated: bool,
+    pinned: bool,
     collapsed: bool,
     selected: bool,
     // Another row of the selected node.
@@ -154,7 +163,7 @@ export struct Conflict {
 }
 
 // What can be done with a node, from its menu.
-export enum Verb { resume, sleep, recap, archive, restore, delete }
+export enum Verb { resume, fork, worktree, sleep, recap, archive, restore, delete }
 
 export struct NodeAction {
     verb: Verb,
@@ -220,6 +229,9 @@ export global Cipo {
     // Agents at work, and how many the user wants at most. There can be more.
     in property <int> working;
     in property <int> max-working;
+    // Minutes before an idle agent sleeps by itself, or 0 when none does.
+    in property <int> sleep-after;
+    callback save-settings(max-working: int, sleep-after: int);
     // Something the user should know, such as Rex not running: one line, and everything in full.
     in property <string> problem;
     in property <string> problems;
@@ -231,6 +243,13 @@ export global Cipo {
     callback deselect();
     callback open(id: string);
     callback toggle(id: string);
+    callback pin(id: string);
+    // A card was dragged this far, in the map's own pixels.
+    callback place-card(id: string, dx: float, dy: float);
+    // Alt with an arrow key on a row: "up", "down", "in" or "out".
+    callback move-row(key: string, way: string);
+    // A dragged row was let go this many rows from the top of the tree.
+    callback drop-row(key: string, at: float, ctrl: bool);
     callback switch-view();
     callback next-needing();
     // The node whose edge leads to the new one, or an empty text for none.
@@ -501,6 +520,12 @@ export global Cipo {
     in property <string> about-text;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
+    // A block of a note edited where it's shown, as it looks, without its markdown marks.
+    in property <int> block-line: -1;
+    in property <string> block-text;
+    callback edit-block(line: int, lines: int);
+    callback block-done(text: string);
+    callback block-cancelled();
     callback edit-text();
     callback tick(line: int);
     // The source of a note is open for editing.
@@ -517,6 +542,14 @@ export global Cipo {
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;
+    // The terminal's links after Ctrl+Shift+O, and what to know before one opens.
+    in property <[TermLink]> terminal-links;
+    in property <string> link-question;
+    callback open-link(number: int);
+    // Ctrl+Shift+F: what's searched for in the terminal, and how many matches there are.
+    in property <bool> find-shown;
+    in property <string> find-text;
+    in property <string> find-count;
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);

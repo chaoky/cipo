@@ -156,3 +156,27 @@ fn dragging_selects_text() {
     screen.copy();
     assert_eq!(copied(&events), "hello");
 }
+
+#[test]
+fn a_search_selects_matches_newest_first_and_copies_like_a_selection() {
+    let (screen, events) = screen();
+    screen.start(1, NONCE);
+    screen.data(snapshot(
+        "cargo test\r\nok: 3 passed\r\nFAILED: one\r\nok again",
+    ));
+    let found = || loop {
+        if let Event::Found { total, at } = next(&events) {
+            return (total, at);
+        }
+    };
+    screen.find(Some("ok".into()));
+    assert_eq!(found(), (2, Some(1)), "the newest first");
+    screen.copy();
+    assert_eq!(copied(&events), "ok");
+    screen.find_next(true);
+    assert_eq!(found(), (2, Some(2)));
+    screen.find_next(true);
+    assert_eq!(found(), (2, Some(1)), "round again");
+    screen.find(Some("nothing like it".into()));
+    assert_eq!(found(), (0, None));
+}

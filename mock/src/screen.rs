@@ -193,6 +193,9 @@ impl app::Screen for Screen {
     fn mouse(&self, _event: &PointerEvent, _at: (f32, f32)) {}
 
     fn wheel(&self, _event: &PointerScrollEvent, _at: (f32, f32)) {}
+
+    /// The stand-in's terminals list no links.
+    fn open_link(&self, _number: usize) {}
 }
 
 fn paint(

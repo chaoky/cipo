@@ -410,3 +410,54 @@ fn a_new_node_with_a_new_kind_gets_its_look_too() {
     by_user(folder.path(), Command::Create(new)).unwrap();
     assert!(settings(folder.path()).unwrap().contains("[edges.blocks]"));
 }
+
+#[test]
+fn a_moved_edge_can_be_undone() {
+    let folder = shop(None);
+    let folder = folder.path();
+    let moving = crate::EdgeMove {
+        link: Link {
+            from: "a".into(),
+            to: "b".into(),
+            kind: "needs".into(),
+        },
+        to: crate::Moved::Under("c".into()),
+    };
+    let refused = change(
+        folder,
+        Command::MoveEdge(moving.clone()),
+        &Actor::User,
+        &Programs::new(),
+    );
+    assert!(
+        matches!(refused.unwrap(), Err(Refusal::SameEdge(_))),
+        "c needs b already"
+    );
+    let moving = crate::EdgeMove {
+        link: Link {
+            kind: "groups".into(),
+            ..moving.link
+        },
+        ..moving
+    };
+    let moved = change(
+        folder,
+        Command::MoveEdge(moving),
+        &Actor::User,
+        &Programs::new(),
+    );
+    let moved = moved.unwrap().unwrap();
+    let kinds = |project: &Project, id: &str| {
+        let node = project.get(id).unwrap();
+        node.edges
+            .iter()
+            .map(|e| e.kind.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(&moved.loaded.project, "a"), ["needs"]);
+    assert_eq!(kinds(&moved.loaded.project, "c"), ["needs", "groups"]);
+    let offer = &moved.loaded.undo[0];
+    let undone = undo(folder, offer, &Actor::User).unwrap().unwrap();
+    assert_eq!(kinds(&undone.loaded.project, "a"), ["needs", "groups"]);
+    assert_eq!(kinds(&undone.loaded.project, "c"), ["needs"]);
+}

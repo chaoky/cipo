@@ -7,13 +7,16 @@ use slint::{
     Image, ModelRc,
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 /// Rex, and what it runs. What comes of an ask arrives later as `News`, through [`crate::tell`].
 pub trait Rex {
     fn ask(&self, ask: Ask);
     /// The IDs of Claude Code's conversations, so that an agent only resumes one that's there.
     fn transcripts(&self) -> BTreeSet<String>;
+    /// Makes a git worktree for the node `id` from the repo that `dir` is in, and returns its folder as
+    /// it's written in the node: from the project's folder.
+    fn worktree(&self, project: &Path, dir: &Path, id: &str) -> anyhow::Result<String>;
 }
 
 /// The terminal in Focus: rows of pixels out, keys and the mouse in.
@@ -28,4 +31,6 @@ pub trait Screen {
     fn key(&self, event: &KeyEvent, down: bool);
     fn mouse(&self, event: &PointerEvent, at: (f32, f32));
     fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32));
+    /// Opens a link of the list that Ctrl+Shift+O shows, by its number there, counted from 1.
+    fn open_link(&self, number: usize);
 }

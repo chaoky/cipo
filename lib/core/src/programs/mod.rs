@@ -3,4 +3,5 @@
 
 pub(crate) mod local;
 pub mod locks;
+pub(crate) mod names;
 pub(crate) mod talk;

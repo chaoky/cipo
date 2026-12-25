@@ -8,7 +8,7 @@ use crate::{
     update::update, view::view, window::Window,
 };
 use anyhow::Result;
-use cipo_core::{Actor, Command, Done, Local, Programs, Refusal, store};
+use cipo_core::{Actor, Command, Done, Edit, Local, Programs, Refusal, store};
 #[cfg(feature = "native")]
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
@@ -92,6 +92,8 @@ pub struct App {
     settle: Timer,
     /// Runs while a file may be only half saved.
     files_settle: Timer,
+    /// Once a minute, for automatic sleep.
+    minute: Timer,
 }
 
 /// The real Rex, through the thread that talks to it.
@@ -110,6 +112,10 @@ impl Rex for Real {
 
     fn transcripts(&self) -> BTreeSet<String> {
         claude::transcripts(&self.claude_folder)
+    }
+
+    fn worktree(&self, project: &Path, dir: &Path, id: &str) -> Result<String> {
+        programs::worktree::make(project, dir, id)
     }
 }
 
@@ -148,7 +154,12 @@ impl App {
             hide: Timer::default(),
             settle: Timer::default(),
             files_settle: Timer::default(),
+            minute: Timer::default(),
         });
+        app.minute
+            .start(TimerMode::Repeated, Duration::from_secs(60), || {
+                with_current(|app| app.send(Message::Minute(cipo_core::clock::seconds())));
+            });
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
         app.show();
@@ -223,6 +234,40 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::SavePlaces => {
+                let places = self.model.borrow().local.places.clone();
+                let saved = Local::update(&self.project, |local| local.places = places);
+                if let Ok(local) = saved {
+                    self.send(Message::Local(local));
+                }
+            }
+            Effect::SavePins => {
+                let pins = self.model.borrow().local.pins.clone();
+                if let Ok(local) = Local::update(&self.project, |local| local.pins = pins) {
+                    self.send(Message::Local(local));
+                }
+            }
+            Effect::SaveSettings(chosen) => {
+                match store::save_settings(&self.project, chosen) {
+                    Ok(()) => self.reload(),
+                    Err(error) => {
+                        let why = format!("The settings weren't saved: {error:#}");
+                        self.send(Message::News(News::Refused(why)));
+                    }
+                }
+            }
+            Effect::Worktree(node) => {
+                let applied = self.worktree(&node);
+                self.send(Message::Applied(applied));
+            }
+            Effect::Fork { command, from } => {
+                let applied = self.apply(command).and_then(|done| {
+                    self.note_fork(&done.node, from)
+                        .map_err(|error| Failed::Broken(format!("{error:#}")))?;
+                    Ok(done)
+                });
+                self.send(Message::Applied(applied));
+            }
             Effect::ApplyKnowing(command, programs) => {
                 let applied = self.apply_knowing(command, &programs);
                 self.send(Message::Applied(applied));
@@ -282,6 +327,7 @@ impl App {
             Effect::Close(terminal) => self.rex.ask(Ask::Close(terminal)),
             Effect::Start(node) => self.rex.ask(Ask::Start(node)),
             Effect::Sleep(node) => self.rex.ask(Ask::Sleep(node)),
+            Effect::Doze(node) => self.rex.ask(Ask::Doze(node)),
             Effect::Recap(node) => self.rex.ask(Ask::Recap(node)),
         }
     }
@@ -333,6 +379,35 @@ impl App {
         let shown = view(&self.model.borrow());
         self.screen.follow(shown.focus.as_ref());
         self.window.show(shown);
+    }
+
+    /// Makes it, and then moves the node there.
+    fn worktree(&self, id: &str) -> Result<Done, Failed> {
+        let broken = |error: anyhow::Error| Failed::Broken(format!("No worktree: {error:#}"));
+        let model = self.model.borrow();
+        let node = model
+            .project
+            .get(id)
+            .ok_or_else(|| Failed::Refused(Refusal::NoNode(id.into())))?;
+        let (dir, seen) = (model.project.dir_of(node), node.version());
+        drop(model);
+        let new = self.rex.worktree(&self.project, &dir, id).map_err(broken)?;
+        let edit = Edit {
+            node: id.into(),
+            seen,
+            title: None,
+            text: None,
+            dir: Some(new),
+        };
+        self.apply(Command::Edit(edit))
+    }
+
+    /// Before anybody can open the fork.
+    fn note_fork(&self, node: &str, from: String) -> Result<()> {
+        Local::update(&self.project, |local| {
+            local.nodes.entry(node.into()).or_default().fork_of = Some(from);
+        })
+        .map(drop)
     }
 
     fn apply(&self, command: Command) -> Result<Done, Failed> {

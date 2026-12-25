@@ -13,6 +13,8 @@ mod app;
 mod backend;
 #[cfg(feature = "native")]
 mod config;
+mod dozing;
+mod dragging;
 mod edges;
 mod editing;
 mod model;
@@ -43,8 +45,8 @@ pub use edges::TableMessage;
 pub use programs::{Ask, Doing, News, Seen};
 #[cfg(feature = "native")]
 pub use programs::{
-    ask_programs, check_message, close_terminal, follow_session, note_turn, start_agent,
-    start_terminal, stop,
+    agree_on_name, ask_programs, check_message, close_terminal, follow_session, note_turn,
+    start_agent, start_terminal, stop,
 };
 pub use update::{Failed, Message, Place};
 pub use view::Focus;

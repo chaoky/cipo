@@ -4,6 +4,7 @@
 //! `ghostty-vt`'s objects can't leave their thread, so [`Screen`] owns one. Commands go in, and
 //! finished pixels come out through the callback.
 
+mod links;
 mod queue;
 mod render;
 mod screen;
@@ -11,5 +12,6 @@ mod selection;
 mod stream;
 mod worker;
 
+pub use links::Link;
 pub use render::{Renderer, installed_font};
 pub use screen::{Event, Frame, Screen};
