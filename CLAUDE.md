@@ -116,7 +116,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 
 ## Slint
 
-- `slint`, `slint-build` and `i-slint-backend-testing` must be the same version; bump them together.
+- `slint`, `slint-build`, `i-slint-backend-testing` and `i-slint-core` must be the same version; bump them together.
 - UI files live in `lib/ui/slint`. `slint-project.json` there sets the main file and the edition.
 - `cipo-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
   those types. `cargo check` does.

@@ -190,6 +190,14 @@ impl app::Screen for Screen {
         self.draw();
     }
 
+    fn text_from_input_method(&self, text: &str) {
+        let Some(id) = self.showing() else {
+            return;
+        };
+        self.rex.typed(&id, text);
+        self.draw();
+    }
+
     fn mouse(&self, _event: &PointerEvent, _at: (f32, f32)) {}
 
     fn wheel(&self, _event: &PointerScrollEvent, _at: (f32, f32)) {}

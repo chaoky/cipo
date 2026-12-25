@@ -562,6 +562,8 @@ export global Cipo {
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);
     callback screen-key(event: KeyEvent, down: bool);
+    // Text that an input method or a dead key put together, such as 日本 or ç, which no single key typed.
+    callback screen-text-from-input-method(text: string);
     callback screen-mouse(event: PointerEvent, x: float, y: float);
     callback screen-wheel(event: PointerScrollEvent, x: float, y: float);
 
