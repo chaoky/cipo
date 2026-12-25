@@ -30,6 +30,8 @@ pub(crate) struct Model {
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, Seen>,
+    /// For automatic sleep.
+    pub dozing: crate::dozing::Dozing,
     /// The conversations that can go on, by Claude Code's ID.
     pub transcripts: BTreeSet<String>,
     /// The kind of edge that the tree and the map follow.
@@ -151,6 +153,7 @@ impl Model {
             at,
             notice: None,
             programs: BTreeMap::new(),
+            dozing: Default::default(),
             transcripts: BTreeSet::new(),
             collapsed: Collapsed::new(),
             archive: false,
@@ -171,11 +174,12 @@ impl Model {
 
     /// The nodes in the tree.
     pub(crate) fn tree(&self) -> Graph<'_> {
-        if self.archive {
+        let graph = if self.archive {
             Graph::archive(&self.project, &self.followed)
         } else {
             self.graph()
-        }
+        };
+        graph.pinned(&self.local.pinned())
     }
 
     /// Every kind to choose from. The followed one is there too when its last edge is gone.

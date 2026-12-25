@@ -23,6 +23,12 @@ pub struct Local {
     pub closing: Vec<Terminal>,
     #[serde(default)]
     pub nodes: BTreeMap<String, Running>,
+    /// Cards that the user has put on the map themselves, by node, in the map's own whole pixels.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, [i32; 2]>,
+    /// Nodes that lead the tree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<crate::pins::Pin>,
     /// Deleted nodes whose files are in `.local/trash/`. No new node gets one of their IDs, or undoing the
     /// deletion would find it taken, and deleting the new one would replace the old file there.
     #[serde(skip)]
@@ -46,6 +52,13 @@ pub struct Running {
     /// only a process number, so it can be somebody else's later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<PathBuf>,
+    /// The conversation it's a copy of, until its own is on this computer. Claude Code only writes that with
+    /// the first prompt, so until then each start copies again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_of: Option<String>,
+    /// The last name that the node and its Claude Code session agreed on, to tell which side changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_name: Option<String>,
 }
 
 impl Running {
@@ -55,12 +68,16 @@ impl Running {
         if self.claude_session.as_ref() == Some(&session) {
             return;
         }
+        // The first conversation of a fork is its copy. After /clear, it has another.
+        let fork_of = self.claude_session.is_none().then(|| self.fork_of.take());
         *self = Self {
             claude_session: Some(session),
             terminal: self.terminal.take(),
             messaged: self.messaged,
             unused: is_new,
             socket: None,
+            fork_of: fork_of.flatten(),
+            agreed_name: self.agreed_name.take(),
         };
     }
 

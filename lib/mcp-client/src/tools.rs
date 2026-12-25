@@ -12,8 +12,8 @@ use crate::{
 };
 use anyhow::Result;
 use cipo_core::{
-    Actor, Command, DEFAULT_EDGE, Done, Edit, Effect, Kind, Link, NewEdge, NewNode, Node, Other,
-    Programs, Project, Query, Refusal, SearchText, Source, Way, store,
+    Actor, Command, DEFAULT_EDGE, Done, Edit, Effect, Kind, Link, Local, NewEdge, NewNode, Node,
+    Other, Programs, Project, Query, Refusal, SearchText, Source, Way, store,
 };
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router};
 use serde_json::{Value, json};
@@ -167,6 +167,26 @@ impl Tools {
         let mut answer = json!({ "archived": moved(&done) });
         self.close_programs(&mut answer, done.effects).await;
         Ok(with_warning(answer, done.warning))
+    }
+
+    /// Pin a node, so it leads the user's tree for every kind of edge. Only the order of rows changes, and only
+    /// for the user of this computer.
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true))]
+    fn pin_node(&self, Parameters(Program { id }): Parameters<Program>) -> Result<String, String> {
+        self.node_on_the_map(&id)?;
+        let now = cipo_core::clock::seconds();
+        Local::update(&self.project, |local| local.pin(&id, now, false)).map_err(explain)?;
+        Ok(json!({}).to_string())
+    }
+
+    /// Take a node's pin away. Its row goes back to its place in the tree.
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true))]
+    fn unpin_node(
+        &self,
+        Parameters(Program { id }): Parameters<Program>,
+    ) -> Result<String, String> {
+        Local::update(&self.project, |local| local.unpin(&id)).map_err(explain)?;
+        Ok(json!({}).to_string())
     }
 
     /// Bring a node and everything inside it back from the archive, with their edges. Nothing starts.

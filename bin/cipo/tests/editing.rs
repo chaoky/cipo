@@ -35,10 +35,17 @@ fn a_text_with_a_link_can_be_double_clicked_and_the_link_still_leads_on() {
     shop.click(place(200.));
     assert!(!cipo.get_writing(), "two slow clicks aren't a double click");
     shop.click(place(200.));
-    assert!(cipo.get_writing());
+    // The block is edited as it looks, in place, and not as markdown source.
+    assert!(!cipo.get_writing() && cipo.get_block_line() >= 0);
     shop.write("!");
-    assert!(cipo.get_draft().ends_with("more of it!"));
-    shop.keys(&[Key::Escape]);
+    shop.keys(&[Key::Return]);
+    mock_elapsed_time(FRAME);
+    assert!(
+        shop.body("a").ends_with("more of it!"),
+        "{}",
+        shop.body("a")
+    );
+    assert_eq!(cipo.get_block_line(), -1);
     mock_elapsed_time(PAUSE);
 
     shop.click(place(45.));
@@ -756,7 +763,9 @@ fn a_text_that_is_opened_while_a_name_is_stuck_gets_the_keyboard() {
     shop.click(place);
     shop.click(place);
     shop.write("kept");
-    assert!(cipo.get_draft().ends_with("kept"), "{}", cipo.get_draft());
+    shop.keys(&[Key::Return]);
+    mock_elapsed_time(FRAME);
+    assert!(shop.body("a").contains("kept"), "{}", shop.body("a"));
     assert_eq!(cipo.get_name(), "Mine");
 }
 

@@ -17,6 +17,18 @@ pub(crate) fn cipo_folder(project: &Path) -> PathBuf {
     project.join(".cipo")
 }
 
+/// The nearest folder above this one with a map, when this one has none. Opening a folder inside a
+/// project, as a terminal in its repo would, would otherwise start a second, empty map there.
+pub fn map_above(folder: &Path) -> Option<PathBuf> {
+    if cipo_folder(folder).is_dir() {
+        return None;
+    }
+    let mut above = folder.ancestors().skip(1);
+    above
+        .find(|above| cipo_folder(above).is_dir())
+        .map(Path::to_path_buf)
+}
+
 /// A path inside Cipó's folder. A link on the way could lead out of the project, and a project from
 /// somebody else can bring one, so it's refused.
 pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
@@ -136,4 +148,22 @@ pub(crate) fn local_folder(project: &Path) -> Result<PathBuf> {
         write(&ignore, "*\n")?;
     }
     Ok(local)
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_a_map_finds_the_one_above() {
+        let top = tempfile::tempdir().unwrap();
+        let inner = top.path().join("shop/src");
+        fs::create_dir_all(&inner).unwrap();
+        assert_eq!(map_above(&inner), None, "nothing anywhere");
+        fs::create_dir(top.path().join(".cipo")).unwrap();
+        assert_eq!(map_above(&inner).as_deref(), Some(top.path()));
+        assert_eq!(map_above(top.path()), None, "it has its own");
+        fs::create_dir(inner.join(".cipo")).unwrap();
+        assert_eq!(map_above(&inner), None, "started here on purpose");
+    }
 }

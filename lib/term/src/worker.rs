@@ -9,7 +9,8 @@ use crate::{
 };
 use anyhow::{Context, Error, Result, bail};
 use ghostty_vt::{
-    Terminal, screen::Screen as ActiveScreen, snapshot::Decoder, terminal::ScrollViewport,
+    Terminal, screen::Screen as ActiveScreen, search::Search, snapshot::Decoder,
+    terminal::ScrollViewport,
 };
 use std::{
     cell::RefCell,
@@ -29,6 +30,8 @@ pub(crate) struct Worker<'a> {
     terminal: Option<Terminal>,
     splitter: Splitter,
     selector: Selector,
+    /// While somebody searches. It belongs to the terminal it was made for.
+    search: Option<Search>,
     view: u64,
 }
 
@@ -46,6 +49,7 @@ impl<'a> Worker<'a> {
             terminal: None,
             splitter: Splitter::new(0),
             selector: Selector::new()?,
+            search: None,
             view: 0,
         };
         worker.report_cell();
@@ -111,8 +115,8 @@ impl<'a> Worker<'a> {
             Command::Stop => {}
             command => {
                 if let Some(terminal) = &mut self.terminal {
-                    return use_terminal(command, terminal, &self.renderer, &mut self.selector)
-                        .map(|done| self.finish(done));
+                    let tools = (&self.renderer, &mut self.selector, &mut self.search);
+                    return use_terminal(command, terminal, tools).map(|done| self.finish(done));
                 }
             }
         }
@@ -126,6 +130,14 @@ impl<'a> Worker<'a> {
             Done::Copied(text) => {
                 (self.events)(Event::Copied(text));
                 false
+            }
+            Done::Links(links) => {
+                (self.events)(Event::Links(links));
+                false
+            }
+            Done::Found { total, at } => {
+                (self.events)(Event::Found { total, at });
+                true
             }
         }
     }
@@ -153,6 +165,7 @@ impl<'a> Worker<'a> {
             };
         }
         self.selector = Selector::new()?;
+        self.search = None;
         self.renderer.invalidate();
         let terminal = decoder.terminal_mut().context("no terminal")?;
         send_frame(self.view, &mut self.renderer, terminal, self.events)?;
@@ -205,14 +218,15 @@ enum Done {
     Changed,
     Nothing,
     Copied(String),
+    Links(Vec<crate::Link>),
+    Found { total: usize, at: Option<usize> },
 }
 
 /// The commands that need a terminal.
 fn use_terminal(
     command: Command,
     terminal: &mut Terminal,
-    renderer: &Renderer,
-    selector: &mut Selector,
+    (renderer, selector, search): (&Renderer, &mut Selector, &mut Option<Search>),
 ) -> Result<Done> {
     let cell = renderer.cell();
     match command {
@@ -229,9 +243,44 @@ fn use_terminal(
         Command::Copy => {
             return Ok(selected_text(terminal)?.map_or(Done::Nothing, Done::Copied));
         }
+        Command::Links => return Ok(Done::Links(crate::links::links(terminal)?)),
+        Command::Find(None) => {
+            *search = None;
+            terminal.set_selection(None)?;
+        }
+        Command::Find(Some(needle)) => {
+            let search = match search {
+                Some(search) => search,
+                None => search.insert(Search::new(terminal)?),
+            };
+            search.set_needle(terminal, Some(&needle))?;
+            search.run(terminal)?;
+            return found(terminal, search, true);
+        }
+        Command::FindNext { older } => {
+            if let Some(search) = search {
+                search.run(terminal)?;
+                return found(terminal, search, older);
+            }
+        }
         _ => {}
     }
     Ok(Done::Changed)
+}
+
+/// Goes on to the next match, selects it and says where it is. The search scrolls to it.
+fn found(terminal: &mut Terminal, search: &mut Search, older: bool) -> Result<Done> {
+    let moved = if older {
+        search.select_next(terminal)?
+    } else {
+        search.select_prev(terminal)?
+    };
+    let selected = search.selected_match(terminal)?;
+    terminal.set_selection(selected.filter(|_| moved).as_ref())?;
+    Ok(Done::Found {
+        total: search.total_matches()?,
+        at: search.selected_index()?.map(|at| at + 1),
+    })
 }
 
 fn obey(terminal: &mut Terminal, marker: Marker) -> Result<()> {

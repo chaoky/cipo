@@ -9,8 +9,9 @@ mod limit;
 mod recap;
 mod sleep;
 mod start;
+pub(crate) mod worktree;
 
-pub use agent::{follow_session, note_turn, start_agent};
+pub use agent::{agree_on_name, follow_session, note_turn, start_agent};
 pub use close::{ask_programs, close_terminal};
 use close::{close_noted, look_at};
 pub(crate) use connection::{Ask, News, View, start};
@@ -112,7 +113,8 @@ impl<'a> Programs<'a> {
     }
 
     /// Ends a node's program.
-    async fn sleep(&mut self, node: &str) -> Result<()> {
+    /// `tell` says whether a refusal is told, which it isn't for automatic sleep.
+    async fn sleep(&mut self, node: &str, tell: bool) -> Result<()> {
         let (client, session) = (&self.client, &self.session);
         let slept = sleep::sleep(self.config, client, session, node, &Actor::User).await;
         self.reload()?;
@@ -121,6 +123,7 @@ impl<'a> Programs<'a> {
             .retain(|_, seen| local.terminals().any(|left| *left == seen.terminal));
         self.report();
         if let Err(error) = &slept
+            && tell
             && !self.client.is_closed()
         {
             (self.news)(News::Refused(format!("{error:#}")));
