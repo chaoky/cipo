@@ -266,7 +266,12 @@ impl Rex {
                 dir: None,
             };
             let programs = rex.programs(std::slice::from_ref(&id));
-            rex.carry_out(Command::Edit(edit), &Actor::Agent(id.clone()), &programs, true);
+            rex.carry_out(
+                Command::Edit(edit),
+                &Actor::Agent(id.clone()),
+                &programs,
+                true,
+            );
             rex.change(&id, |running| {
                 running.lines.push(script::recapped());
                 running.doing = Doing::Idle;
