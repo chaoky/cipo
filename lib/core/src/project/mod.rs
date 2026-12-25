@@ -5,7 +5,7 @@ pub(crate) mod header;
 pub(crate) mod node;
 
 use crate::{
-    Edge, Node, Refusal, Settings, files::cipo_folder, mistake::in_file, mistake::unreadable,
+    Edge, Node, Refusal, Settings, files::cipo_folder, fs, mistake::in_file, mistake::unreadable,
     store::lock_for_reading, undo::entry::ARCHIVE, undo::entry::NODES, undo::entry::Place,
     undo::entry::Shelf,
 };
@@ -13,7 +13,6 @@ use anyhow::{Context, Result};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
-    fs,
     io::ErrorKind,
     path::{Path, PathBuf},
 };
@@ -73,8 +72,7 @@ impl Project {
 
     /// Also gives the exact text of each file.
     pub(crate) fn read_with_texts(folder: &Path) -> Result<(Self, Texts)> {
-        let folder = folder
-            .canonicalize()
+        let folder = fs::canonicalize(folder)
             .with_context(|| format!("{} can't be opened", folder.display()))?;
         let files = node_files(&folder)?;
         let files: Vec<_> = files
@@ -372,7 +370,7 @@ fn twin(place: &Place, files: &[(Place, PathBuf)]) -> Option<Flaw> {
 /// `None` if somebody has taken it away since the folder was listed.
 fn read(place: &Place, path: &Path) -> Option<Result<(Shelf, Node, String), Flaw>> {
     let text = match fs::read_to_string(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => return None,
+        Err(error) if error.kind() == ErrorKind::NotFound && !fs::is_symlink(path) => return None,
         text => text.map_err(unreadable),
     };
     let read = text.and_then(|text| {

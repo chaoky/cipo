@@ -1,0 +1,91 @@
+//! The cipo window in a browser, with a stand-in for Rex.
+//!
+//! Everything but Rex and its programs is the app's own code: model, view, rules, undo and files, with
+//! the files kept in memory where there is no disk (`cipo_core::memory`). `rex` plays Rex: it starts
+//! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
+//! `screen` draws their terminals. `script` is what they say.
+
+mod rex;
+mod screen;
+mod script;
+
+use anyhow::Result;
+use app::{App, Outside};
+use slint::ComponentHandle;
+use std::{path::Path, rc::Rc};
+
+pub use app::Message;
+
+include!(concat!(env!("OUT_DIR"), "/example.rs"));
+
+/// Where the example goes in the browser's files.
+pub const PROJECT: &str = "/bike-shop";
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+pub fn start() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        cipo_core::clock::set_source(browser_clock);
+        // A panic in WebAssembly says nothing by itself. The page shows what reaches the console.
+        std::panic::set_hook(Box::new(|info| console::error(&info.to_string())));
+    }
+    let app = open(Path::new(PROJECT)).expect("the example can't be opened");
+    app.window().run().expect("the window can't run");
+}
+
+/// Writes the example into `folder` and opens it, with the stand-ins.
+pub fn open(folder: &Path) -> Result<Rc<App>> {
+    write_example(folder)?;
+    let rex = rex::Rex::new(folder);
+    let app = App::with(folder, |ui| Outside {
+        rex: Box::new(rex.clone()),
+        screen: Rc::new(screen::Screen::new(ui.as_weak(), rex.clone())),
+    })?;
+    rex.begin(&app);
+    Ok(app)
+}
+
+#[cfg(target_arch = "wasm32")]
+mod console {
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn error(message: &str);
+    }
+}
+
+/// Since 1970, and always later than the time before.
+#[cfg(target_arch = "wasm32")]
+fn browser_clock() -> std::time::Duration {
+    use std::cell::Cell;
+    thread_local! {
+        static LAST: Cell<u64> = const { Cell::new(0) };
+    }
+    let now = (js_sys::Date::now() * 1e6) as u64;
+    let now = LAST.with(|last| {
+        let now = now.max(last.get() + 1);
+        last.set(now);
+        now
+    });
+    std::time::Duration::from_nanos(now)
+}
+
+fn write_example(folder: &Path) -> Result<()> {
+    for (name, bytes) in EXAMPLE {
+        let path = folder.join(name);
+        let parent = path.parent().unwrap_or(folder);
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(parent)?;
+            std::fs::write(&path, bytes)?;
+        }
+        #[cfg(not(unix))]
+        {
+            cipo_core::memory::create_dir_all(parent)?;
+            cipo_core::memory::write(&path, bytes)?;
+        }
+    }
+    Ok(())
+}

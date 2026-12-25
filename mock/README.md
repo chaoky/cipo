@@ -1,0 +1,23 @@
+# Cipó mock
+
+The real window in a browser. It's the `cipo` crate (`bin/cipo`) built without its `native` feature: the same
+model, view, rules, undo and files, with a stand-in for Rex and the programs it runs.
+
+- **Real:** everything in `bin/cipo` and `lib/core`, and `lib/ui` as it is. Files live in memory where there
+  is no disk (`cipo_core::memory`), so creating, editing, deleting, archiving and undo all go through
+  `store` as they do on a computer.
+- **Made up:** Rex and its programs (`src/rex.rs`, `src/screen.rs`, `src/script.rs`). It starts
+  programs, says what they're doing, keeps `running.toml` and changes files through `store`, as the
+  real Rex and Claude Code do. An agent answers anything typed to it with a line of its own, writes a
+  made-up recap, and sleeps. The nodes are `examples/bike-shop`, read at build time.
+
+## Loop
+
+1. Change a `.slint` file, the app, or `src/script.rs` for other programs.
+2. `mock/shot.sh` draws the window after the clicks in `src/bin/shot.rs` into `mock/shots/*.png`,
+   with no display or browser. On a computer it uses a temporary folder in place of memory.
+3. `mock/build.sh` builds `mock/dist` (index.html, JS, .wasm). Open it with
+   `python3 -m http.server -d mock/dist`, or publish the three files as a page.
+
+Needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version
+0.2.130` (the same version as the `wasm-bindgen` crate). `wasm-opt`, if found, makes the .wasm smaller.

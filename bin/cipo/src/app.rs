@@ -1,22 +1,32 @@
+#[cfg(feature = "native")]
 use crate::{
-    Config, editing::Save, model::Closing, model::Model, programs, programs::Ask, programs::News,
-    terminal::Pane, terminal::Unreadable, ui::AppWindow, update::Effect, update::Failed,
-    update::Message, update::update, view::view, watch::watch, window::Window,
+    Config, programs, terminal::Pane, terminal::Unreadable, watch::watch, window::terminal_theme,
+};
+use crate::{
+    backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model, programs::Ask,
+    programs::News, ui::AppWindow, update::Effect, update::Failed, update::Message,
+    update::update, view::view, window::Window,
 };
 use anyhow::Result;
 use cipo_core::{Actor, Command, Done, Edit, Local, Programs, Refusal, store};
+#[cfg(feature = "native")]
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+#[cfg(feature = "native")]
+use std::collections::BTreeSet;
 use std::{
     cell::RefCell,
-    path::Path,
+    path::{Path, PathBuf},
     rc::{Rc, Weak},
     time::Duration,
 };
+#[cfg(feature = "native")]
 use term::Event;
+#[cfg(feature = "native")]
 use tokio::sync::mpsc::UnboundedSender;
 
 /// How long a terminal that can't be read is left alone.
+#[cfg(feature = "native")]
 const RETRY: Duration = Duration::from_secs(1);
 
 /// How long typed text may be only in the window. Each save is written through to the disk, so it isn't
@@ -52,13 +62,28 @@ fn with_current(run: impl FnOnce(&App)) {
     }
 }
 
+/// Passes on what Rex's side has to tell, from any thread.
+pub fn tell(news: News) {
+    post(|app| app.hear(news));
+}
+
+/// What the window is connected to: Rex and the terminal in Focus, real or a stand-in.
+pub struct Outside {
+    pub rex: Box<dyn Rex>,
+    pub screen: Rc<dyn Screen>,
+    /// The same as `screen`, for what only the real one does.
+    #[cfg(feature = "native")]
+    pub(crate) pane: Option<Rc<Pane>>,
+}
+
 pub struct App {
-    config: Config,
+    project: PathBuf,
     model: RefCell<Model>,
     window: Window,
-    pane: Pane,
-    /// For the thread that talks to Rex.
-    ask: UnboundedSender<Ask>,
+    rex: Box<dyn Rex>,
+    screen: Rc<dyn Screen>,
+    #[cfg(feature = "native")]
+    pane: Option<Rc<Pane>>,
     /// Runs while there's typed text to save.
     save: Timer,
     /// Runs while there's a toast that goes by itself.
@@ -71,23 +96,66 @@ pub struct App {
     minute: Timer,
 }
 
+/// The real Rex, through the thread that talks to it.
+#[cfg(feature = "native")]
+struct Real {
+    ask: UnboundedSender<Ask>,
+    harness: harness::Harness,
+    /// Where the harness keeps its transcripts.
+    harness_folder: PathBuf,
+}
+
+#[cfg(feature = "native")]
+impl Rex for Real {
+    fn ask(&self, ask: Ask) {
+        // Fails only once the thread has stopped.
+        let _ = self.ask.send(ask);
+    }
+
+    fn transcripts(&self) -> BTreeSet<String> {
+        self.harness.transcripts(&self.harness_folder)
+    }
+
+    fn worktree(&self, project: &Path, dir: &Path, id: &str) -> Result<String> {
+        programs::worktree::make(project, dir, id)
+    }
+}
+
 impl App {
-    /// Builds the window without showing it.
+    /// Builds the window without showing it, connected to Rex.
+    #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        let model = Model::new(store::load(&config.project)?);
+        Self::with(&config.project.clone(), |ui| {
+            let ask = programs::start(config.clone(), terminal_theme(ui), tell);
+            let pane = Rc::new(Pane::new(ui.as_weak(), ask.clone(), |event| {
+                post(|app| app.terminal_event(event));
+            }));
+            let (harness, harness_folder) = (config.harness, config.harness_folder);
+            Outside {
+                rex: Box::new(Real {
+                    ask,
+                    harness,
+                    harness_folder,
+                }),
+                screen: pane.clone(),
+                pane: Some(pane),
+            }
+        })
+    }
+
+    /// Builds the window without showing it, connected to what `connect` gives.
+    pub fn with(project: &Path, connect: impl FnOnce(&AppWindow) -> Outside) -> Result<Rc<Self>> {
+        let model = Model::new(store::load(project)?);
         let window = Window::new(&model.project.name())?;
-        let ask = programs::start(config.clone(), window.terminal_theme(), |news: News| {
-            post(|app| app.hear(news));
-        });
-        let pane = Pane::new(window.ui.as_weak(), ask.clone(), |event| {
-            post(|app| app.terminal_event(event));
-        });
+        let outside = connect(&window.ui);
         let app = Rc::new(Self {
-            config,
+            project: project.to_owned(),
             model: RefCell::new(model),
             window,
-            pane,
-            ask,
+            rex: outside.rex,
+            screen: outside.screen,
+            #[cfg(feature = "native")]
+            pane: outside.pane,
             save: Timer::default(),
             hide: Timer::default(),
             settle: Timer::default(),
@@ -109,8 +177,9 @@ impl App {
     }
 
     /// Follows what other programs do to the project's files, for as long as the answer is kept.
+    #[cfg(feature = "native")]
     pub fn watch(&self) -> Result<impl Sized + use<>> {
-        let local = Local::folder(&self.config.project)?;
+        let local = Local::folder(&self.project)?;
         // With what's in it: git can add the folder of the archive, or make one anew.
         let shared = local.parent().unwrap_or(&local).to_owned();
         let is_shared = {
@@ -126,9 +195,10 @@ impl App {
     }
 
     /// An agent that another program has started is only noted there after Rex has told about it.
+    #[cfg(feature = "native")]
     fn follow_local(&self) {
         self.reload_local();
-        let _ = self.ask.send(Ask::LookAtNew);
+        self.rex.ask(Ask::LookAtNew);
     }
 
     /// The one way to change something.
@@ -143,8 +213,7 @@ impl App {
     }
 
     fn look_for_transcripts(&self) {
-        let config = &self.config;
-        let transcripts = config.harness.transcripts(&config.harness_folder);
+        let transcripts = self.rex.transcripts();
         self.take(Message::Transcripts(transcripts));
     }
 
@@ -173,19 +242,19 @@ impl App {
             }
             Effect::SavePlaces => {
                 let places = self.model.borrow().local.places.clone();
-                let saved = Local::update(&self.config.project, |local| local.places = places);
+                let saved = Local::update(&self.project, |local| local.places = places);
                 if let Ok(local) = saved {
                     self.send(Message::Local(local));
                 }
             }
             Effect::SavePins => {
                 let pins = self.model.borrow().local.pins.clone();
-                if let Ok(local) = Local::update(&self.config.project, |local| local.pins = pins) {
+                if let Ok(local) = Local::update(&self.project, |local| local.pins = pins) {
                     self.send(Message::Local(local));
                 }
             }
             Effect::SaveSettings(chosen) => {
-                match store::save_settings(&self.config.project, chosen) {
+                match store::save_settings(&self.project, chosen) {
                     Ok(()) => self.reload(),
                     Err(error) => {
                         let why = format!("The settings weren't saved: {error:#}");
@@ -210,10 +279,10 @@ impl App {
                 self.send(Message::Applied(applied));
             }
             Effect::LookFirst { command, nodes } => {
-                drop(self.ask.send(Ask::LookFirst { command, nodes }));
+                self.rex.ask(Ask::LookFirst { command, nodes });
             }
             Effect::Undo(change) => {
-                let undone = self.finish(store::undo(&self.config.project, &change, &Actor::User));
+                let undone = self.finish(store::undo(&self.project, &change, &Actor::User));
                 self.send(Message::Undone(change, undone));
             }
             Effect::HideNoticeSoon => {
@@ -260,15 +329,12 @@ impl App {
                 self.save_in(SAVE_AFTER);
             }
             Effect::SaveLater => self.save_in(SAVE_AGAIN_AFTER),
-            Effect::Close(terminal) => {
-                // Fails only once the thread has stopped. The terminal is noted in `running.toml`, so
-                // the next one closes it.
-                let _ = self.ask.send(Ask::Close(terminal));
-            }
-            Effect::Start(node) => drop(self.ask.send(Ask::Start(node))),
-            Effect::Sleep(node) => drop(self.ask.send(Ask::Sleep(node))),
-            Effect::Doze(node) => drop(self.ask.send(Ask::Doze(node))),
-            Effect::Recap(node) => drop(self.ask.send(Ask::Recap(node))),
+            // If the thread has stopped, the terminal is noted in `running.toml`, so the next one closes it.
+            Effect::Close(terminal) => self.rex.ask(Ask::Close(terminal)),
+            Effect::Start(node) => self.rex.ask(Ask::Start(node)),
+            Effect::Sleep(node) => self.rex.ask(Ask::Sleep(node)),
+            Effect::Doze(node) => self.rex.ask(Ask::Doze(node)),
+            Effect::Recap(node) => self.rex.ask(Ask::Recap(node)),
         }
     }
 
@@ -281,8 +347,10 @@ impl App {
         }
     }
 
+    #[cfg(feature = "native")]
     fn terminal_event(&self, event: Event) {
-        let Some(unreadable) = self.pane.event(event) else {
+        let Some(pane) = &self.pane else { return };
+        let Some(unreadable) = pane.event(event) else {
             return;
         };
         let Unreadable {
@@ -291,12 +359,14 @@ impl App {
             number,
         } = unreadable;
         self.send(Message::Unreadable { node, reason });
-        Timer::single_shot(RETRY, move || post(move |app| app.pane.retry(number)));
+        Timer::single_shot(RETRY, move || {
+            post(move |app| app.pane.iter().for_each(|pane| pane.retry(number)));
+        });
     }
 
     /// Reads again what only this computer knows.
     pub fn reload_local(&self) {
-        if let Ok(local) = Local::load(&self.config.project) {
+        if let Ok(local) = Local::load(&self.project) {
             self.look_for_transcripts();
             self.send(Message::Local(local));
         }
@@ -305,7 +375,7 @@ impl App {
     /// Reads the project's files again.
     pub fn reload(&self) {
         self.look_for_transcripts();
-        let loaded = store::load(&self.config.project);
+        let loaded = store::load(&self.project);
         self.send(Message::Loaded(
             loaded.map_err(|error| format!("{error:#}")),
         ));
@@ -313,7 +383,7 @@ impl App {
 
     fn show(&self) {
         let shown = view(&self.model.borrow());
-        self.pane.follow(shown.focus.as_ref());
+        self.screen.follow(shown.focus.as_ref());
         self.window.show(shown);
     }
 
@@ -327,7 +397,7 @@ impl App {
             .ok_or_else(|| Failed::Refused(Refusal::NoNode(id.into())))?;
         let (dir, seen) = (model.project.dir_of(node), node.version());
         drop(model);
-        let new = programs::worktree::make(&self.config.project, &dir, id).map_err(broken)?;
+        let new = self.rex.worktree(&self.project, &dir, id).map_err(broken)?;
         let edit = Edit {
             node: id.into(),
             seen,
@@ -340,7 +410,7 @@ impl App {
 
     /// Before anybody can open the fork.
     fn note_fork(&self, node: &str, from: String) -> Result<()> {
-        Local::update(&self.config.project, |local| {
+        Local::update(&self.project, |local| {
             local.nodes.entry(node.into()).or_default().fork_of = Some(from);
         })
         .map(drop)
@@ -352,8 +422,12 @@ impl App {
     }
 
     fn apply_knowing(&self, command: Command, programs: &Programs) -> Result<Done, Failed> {
-        let project = &self.config.project;
-        self.finish(store::change(project, command, &Actor::User, programs))
+        self.finish(store::change(
+            &self.project,
+            command,
+            &Actor::User,
+            programs,
+        ))
     }
 
     fn finish(&self, done: Result<Result<Done, Refusal>>) -> Result<Done, Failed> {
@@ -390,7 +464,7 @@ impl App {
         let app = Rc::downgrade(self);
         self.window.on_terminal(move |run| {
             if let Some(app) = app.upgrade() {
-                run(&app.pane);
+                run(&*app.screen);
             }
         });
     }

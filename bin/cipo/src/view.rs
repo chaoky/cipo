@@ -127,7 +127,7 @@ pub(crate) struct Map {
     pub new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop,
 }
 
-pub(crate) enum Focus {
+pub enum Focus {
     Terminal {
         node: Node,
         dir: PathBuf,

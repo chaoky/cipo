@@ -1,9 +1,11 @@
 //! The changes made to a project on this computer, one JSON object per line and the oldest first.
 
-use crate::files::{cipo_folder, inside, local_folder, remove, without_link};
+use crate::{
+    files::{cipo_folder, inside, local_folder, remove, without_link},
+    fs::{self, File, OpenOptions},
+};
 use anyhow::Result;
 use std::{
-    fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
@@ -52,7 +54,7 @@ pub(crate) fn fall_behind(project: &Path) -> Result<()> {
 
 fn is_behind(project: &Path) -> bool {
     let note = cipo_folder(project).join(BEHIND);
-    note.symlink_metadata().is_ok()
+    fs::symlink_metadata(&note).is_ok()
 }
 
 /// The lines from the newest to the oldest. None if the last one isn't whole, or missing. They end early where the
@@ -78,7 +80,7 @@ struct Backwards {
 
 impl Backwards {
     fn open(path: &Path) -> Option<Self> {
-        let about = path.symlink_metadata().ok()?;
+        let about = fs::symlink_metadata(path).ok()?;
         let mut log = Self {
             file: File::open(path).ok().filter(|_| about.is_file())?,
             start: about.len(),

@@ -20,7 +20,8 @@ i-slint-backend-testing = "=1.19.1"
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
 harness = { path = "lib/harness" }
 mcp-client = { path = "lib/mcp-client" }
-rex = { path = "lib/rex" }
+# Members that talk to Rex turn on its `client` feature.
+rex = { path = "lib/rex", default-features = false }
 cipo-core = { path = "lib/core" }
 cipo-ui = { path = "lib/ui" }
 term = { path = "lib/term" }

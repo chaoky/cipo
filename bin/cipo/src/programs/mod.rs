@@ -1,37 +1,68 @@
 //! The programs of nodes. Rex runs them; this starts them, follows what they're doing, and connects
 //! one at a time to a screen.
+//!
+//! Without the `native` feature only what the window and Rex's side tell each other is here, for a
+//! stand-in to use.
 
+#[cfg(feature = "native")]
 mod agent;
+#[cfg(feature = "native")]
 mod close;
+#[cfg(feature = "native")]
 mod connection;
 mod doing;
+#[cfg(feature = "native")]
 mod limit;
+mod messages;
+#[cfg(feature = "native")]
 mod recap;
+#[cfg(feature = "native")]
 mod sleep;
+#[cfg(feature = "native")]
 mod start;
+#[cfg(feature = "native")]
 pub(crate) mod worktree;
 
+#[cfg(feature = "native")]
 pub use agent::{agree_on_name, follow_session, note_turn, start_agent};
+#[cfg(feature = "native")]
 pub use close::{ask_programs, close_terminal};
+#[cfg(feature = "native")]
 use close::{close_noted, look_at};
-pub(crate) use connection::{Ask, News, View, start};
-pub(crate) use doing::{Doing, Seen};
+#[cfg(feature = "native")]
+pub(crate) use connection::start;
+pub use doing::{Doing, Seen};
+#[cfg(feature = "native")]
 pub use limit::check_message;
+#[cfg(feature = "native")]
+pub(crate) use messages::View;
+pub use messages::{Ask, News};
+#[cfg(feature = "native")]
 pub use sleep::stop;
+#[cfg(feature = "native")]
 pub use start::start_terminal;
+#[cfg(feature = "native")]
 use start::{On, Wanted};
 
+#[cfg(feature = "native")]
 use crate::Config;
+#[cfg(feature = "native")]
 use anyhow::{Result, ensure};
+#[cfg(feature = "native")]
 use cipo_core::{Actor, Command, Kind, Local, Running, Terminal, store};
+#[cfg(feature = "native")]
 use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
+#[cfg(feature = "native")]
 use std::{collections::BTreeMap, time::Duration};
 
 /// Rex's name for the group of Cipó's terminals.
+#[cfg(feature = "native")]
 const SESSION: &str = "cipo";
+#[cfg(feature = "native")]
 const ENDED: &[u8] = b"\r\n\x1b[0;2mEnded. Press Enter to start again.\x1b[0m\x1b[?25l";
 
 /// For as long as one connection to Rex lasts.
+#[cfg(feature = "native")]
 struct Programs<'a> {
     config: &'a Config,
     theme: Theme,
@@ -42,6 +73,7 @@ struct Programs<'a> {
     seen: BTreeMap<String, Seen>,
 }
 
+#[cfg(feature = "native")]
 impl<'a> Programs<'a> {
     /// Finds out what's left of the programs started before.
     async fn recover(
@@ -388,6 +420,7 @@ impl<'a> Programs<'a> {
 }
 
 /// The saved terminals that Rex no longer has.
+#[cfg(feature = "native")]
 fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
     let terminals = saved.terminals();
     terminals
@@ -397,6 +430,7 @@ fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
 }
 
 /// Forgets the terminals that are gone, which is all of them after Rex restarts.
+#[cfg(feature = "native")]
 fn settle(local: &mut Local, server: &str, gone: &[Terminal]) {
     let restarted = local.rex != server;
     let saved: Vec<_> = local.terminals().cloned().collect();
@@ -406,11 +440,13 @@ fn settle(local: &mut Local, server: &str, gone: &[Terminal]) {
     local.rex = server.into();
 }
 
+#[cfg(feature = "native")]
 fn is_in(local: &Local, block: &Block) -> bool {
     let mut terminals = local.terminals();
     terminals.any(|terminal| from_saved(terminal) == *block)
 }
 
+#[cfg(feature = "native")]
 fn node_of(local: &Local, block: &str) -> Option<String> {
     let has_block = |running: &Running| running.terminal.as_ref().is_some_and(|t| t.block == block);
     let mut nodes = local.nodes.iter();
@@ -419,6 +455,7 @@ fn node_of(local: &Local, block: &str) -> Option<String> {
         .map(|(node, _)| node.clone())
 }
 
+#[cfg(feature = "native")]
 fn from_saved(terminal: &Terminal) -> Block {
     Block {
         session: terminal.session.clone(),
@@ -426,6 +463,7 @@ fn from_saved(terminal: &Terminal) -> Block {
     }
 }
 
+#[cfg(feature = "native")]
 fn to_saved(block: &Block) -> Terminal {
     Terminal {
         session: block.session.clone(),

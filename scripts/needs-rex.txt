@@ -1,0 +1,48 @@
+# Tests that start a Rex server (`rex::testing::Server`). `devenv test` skips them when `rex` isn't on
+# the PATH, as in CI; with `rex` it runs them all. One exact test name per line.
+# A new test that needs Rex goes here too, or a run without `rex` fails with "these tests need `rex`
+# on the PATH".
+
+# lib/rex/tests/server.rs
+a_restarted_server_has_a_new_name
+a_shell_takes_input_and_reports_back
+a_terminal_outlives_its_connection
+programs_that_connect_at_once_share_a_session
+the_screen_is_read_below_a_long_scrollback
+
+# bin/cipo/tests/agents.rs
+the_window_follows_an_agent_it_did_not_start
+
+# bin/cipo/tests/archive_programs.rs
+archiving_closes_all_the_programs_inside_or_none
+
+# bin/cipo/tests/asleep.rs
+agents_sleep_and_wake_up_and_only_recap_talks_to_them
+
+# bin/cipo/tests/broken_agent.rs
+a_running_agent_outlives_a_mistake_in_its_file
+
+# bin/cipo/tests/closing.rs
+only_the_terminals_of_deleted_nodes_are_closed
+
+# bin/cipo/tests/start_and_stop.rs
+a_node_deleted_while_it_starts_leaves_no_program_behind
+a_terminal_starts_and_stops_too
+an_archived_node_does_not_start
+many_starts_at_once_make_one_program
+sleep_only_closes_the_agent
+starts_and_stops_that_overlap_leave_no_program_behind
+what_cannot_go_on_does_not_start_anew
+what_is_working_or_unsent_stays_on
+
+# bin/cipo/tests/started_elsewhere.rs
+the_window_shows_what_another_program_starts
+
+# bin/cipo/tests/terminal.rs
+a_shell_in_the_window
+
+# bin/cipo/tests/two_windows.rs
+a_terminal_that_closes_is_forgotten_and_a_newer_one_is_not
+
+# bin/cipo/tests/undone.rs
+a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one

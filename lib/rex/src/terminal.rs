@@ -1,6 +1,8 @@
 //! What Rex can do with terminals.
 
+#[cfg(feature = "client")]
 use crate::{Client, Input, Spawn, Theme};
+#[cfg(feature = "client")]
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
@@ -57,6 +59,7 @@ pub enum Activity {
     Ended,
 }
 
+#[cfg(feature = "client")]
 impl Client {
     /// Subscribes to every event, and finds or creates the session with this name.
     pub async fn open_session(&self, label: &str) -> Result<Session> {
