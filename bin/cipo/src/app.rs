@@ -176,6 +176,15 @@ impl App {
                     self.send(Message::Local(local));
                 }
             }
+            Effect::SaveSettings(chosen) => {
+                match store::save_settings(&self.config.project, chosen) {
+                    Ok(()) => self.reload(),
+                    Err(error) => {
+                        let why = format!("The settings weren't saved: {error:#}");
+                        self.send(Message::News(News::Refused(why)));
+                    }
+                }
+            }
             Effect::Worktree(node) => {
                 let applied = self.worktree(&node);
                 self.send(Message::Applied(applied));

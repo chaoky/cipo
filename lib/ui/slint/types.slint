@@ -229,6 +229,9 @@ export global Cipo {
     // Agents at work, and how many the user wants at most. There can be more.
     in property <int> working;
     in property <int> max-working;
+    // Minutes before an idle agent sleeps by itself, or 0 when none does.
+    in property <int> sleep-after;
+    callback save-settings(max-working: int, sleep-after: int);
     // Something the user should know, such as Rex not running: one line, and everything in full.
     in property <string> problem;
     in property <string> problems;

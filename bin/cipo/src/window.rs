@@ -7,6 +7,7 @@ use crate::{
     view::Name, view::NewLink, view::Shown, view::Table,
 };
 use anyhow::Result;
+use cipo_core::Chosen;
 use cipo_core::{Kind, Pattern, Verb, layout};
 use slint::{Color, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -115,6 +116,7 @@ impl Window {
         cipo.set_needing(shown.needing as i32);
         cipo.set_working(shown.working as i32);
         cipo.set_max_working(shown.max_working as i32);
+        cipo.set_sleep_after(shown.sleep_after.map_or(0, |minutes| minutes as i32));
         cipo.set_problem(shown.problem.into());
         cipo.set_problems(shown.problems.into());
         cipo.set_has_selection(shown.selected.is_some());
@@ -376,6 +378,15 @@ impl Window {
         cipo.on_open(with_text(Message::Open));
         cipo.on_toggle(with_text(Message::Toggle));
         cipo.on_pin(with_text(Message::Pin));
+        cipo.on_save_settings({
+            let send = send.clone();
+            move |max, sleep| {
+                send(Message::SaveSettings(Chosen {
+                    max_working_agents: max.max(1) as usize,
+                    sleep_after_minutes: u32::try_from(sleep).ok().filter(|minutes| *minutes > 0),
+                }))
+            }
+        });
         cipo.on_move_row({
             let send = send.clone();
             move |key, way| {

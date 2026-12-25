@@ -74,9 +74,59 @@ impl Settings {
     }
 }
 
+/// What the settings screen changes. Each value is written only where it differs from the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    pub max_working_agents: usize,
+    pub sleep_after_minutes: Option<u32>,
+}
+
+/// The file's text with these values, and its comments and everything else as they were.
+pub(crate) fn with_chosen(old: Option<&str>, chosen: Chosen) -> Result<String> {
+    let mut document: toml_edit::DocumentMut = old.unwrap_or_default().parse()?;
+    let max = i64::try_from(chosen.max_working_agents)?;
+    if chosen.max_working_agents == Settings::default().max_working_agents {
+        document.remove("max_working_agents");
+    } else {
+        document["max_working_agents"] = toml_edit::value(max);
+    }
+    match chosen.sleep_after_minutes {
+        Some(minutes) => document["sleep_after_minutes"] = toml_edit::value(i64::from(minutes)),
+        None => drop(document.remove("sleep_after_minutes")),
+    }
+    let text = document.to_string();
+    Settings::parse(&text)?;
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chosen_values_go_into_the_file_and_its_comments_stay() {
+        let old = "# Ours\nmax_working_agents = 3 # not more\n\n[edges.needs]\nline = \"dots\"\n";
+        let chosen = |max, sleep| Chosen {
+            max_working_agents: max,
+            sleep_after_minutes: sleep,
+        };
+        let text = with_chosen(Some(old), chosen(4, Some(30))).unwrap();
+        assert!(
+            text.contains("# Ours") && text.contains("[edges.needs]"),
+            "{text}"
+        );
+        let settings = Settings::parse(&text).unwrap();
+        assert_eq!(
+            (settings.max_working_agents, settings.sleep_after_minutes),
+            (4, Some(30))
+        );
+        let back = with_chosen(Some(&text), chosen(9, None)).unwrap();
+        assert!(
+            !back.contains("max_working_agents") && !back.contains("sleep_after"),
+            "{back}"
+        );
+        assert!(with_chosen(None, chosen(0, None)).is_err());
+    }
 
     #[test]
     fn what_is_left_out_keeps_its_default() {

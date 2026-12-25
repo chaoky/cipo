@@ -46,6 +46,8 @@ pub enum Message {
     DropRow(String, Drop),
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
+    /// What the settings screen chose.
+    SaveSettings(cipo_core::Chosen),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -172,6 +174,8 @@ pub(crate) enum Effect {
     Close(Terminal),
     /// Change the pins, as the model has them now.
     SavePins,
+    /// Write these into `cipo.toml`.
+    SaveSettings(cipo_core::Chosen),
     /// Make a git worktree for the node, and move its folder there.
     Worktree(String),
     /// Make the node for a fork. Its program copies this conversation when it first starts.
@@ -346,6 +350,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::MoveRow(key, way) => return dragging::step(model, &key, way),
         Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
         Message::Minute(now) => return dozing::tick(model, now),
+        Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -400,6 +405,7 @@ impl Message {
             // The user can go on typing after it.
             | Self::Undo
             | Self::Minute(_)
+            | Self::SaveSettings(_)
             | Self::HideNotice
             | Self::Settled
             | Self::FilesSettled

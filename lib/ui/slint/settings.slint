@@ -1,0 +1,108 @@
+import { SpinBox, CheckBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cipo } from "types.slint";
+import { Press } from "parts.slint";
+
+// The settings of the project, from Ctrl+comma: what `cipo.toml` says, but for the looks of edges.
+// Escape or a click beside it closes it without saving.
+export component Settings inherits TouchArea {
+    callback dismissed();
+    private property <int> max: Cipo.max-working;
+    private property <bool> sleeps: Cipo.sleep-after > 0;
+    private property <int> minutes: Cipo.sleep-after > 0 ? Cipo.sleep-after : 30;
+
+    clicked => {
+        root.dismissed();
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 80px;
+        width: 380px;
+        height: column.preferred-height;
+        background: Theme.side;
+        border-radius: 12px;
+        border-width: 1.5px;
+        border-color: Theme.line;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+
+        TouchArea { }
+
+        column := VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            Text {
+                text: "Settings";
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: "Working agents, at most";
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                }
+                SpinBox {
+                    width: 110px;
+                    minimum: 1;
+                    maximum: 99;
+                    value <=> root.max;
+                    accessible-label: "Working agents, at most";
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                CheckBox {
+                    text: "Idle agents sleep after";
+                    checked <=> root.sleeps;
+                    horizontal-stretch: 1;
+                }
+                SpinBox {
+                    width: 110px;
+                    enabled: root.sleeps;
+                    minimum: 1;
+                    maximum: 1440;
+                    value <=> root.minutes;
+                    accessible-label: "Minutes before an idle agent sleeps";
+                }
+                Text {
+                    text: "min";
+                    vertical-alignment: center;
+                    color: Theme.resting;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                Press {
+                    width: 90px;
+                    height: 34px;
+                    label: "Save";
+                    border-radius: 8px;
+                    clicked => {
+                        Cipo.save-settings(root.max, root.sleeps ? root.minutes : 0);
+                        root.dismissed();
+                    }
+                    Rectangle {
+                        background: Theme.accent;
+                        border-radius: 8px;
+                        Text {
+                            text: "Save";
+                            font-weight: 700;
+                            color: Theme.ink;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

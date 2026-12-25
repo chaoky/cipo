@@ -33,7 +33,7 @@ pub use programs::talk::{Talk, Talks, talk};
 pub use project::node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, Flaw, Project};
 pub use search::{Query, SearchText};
-pub use settings::Settings;
+pub use settings::{Chosen, Settings};
 pub use store::{Done, Loaded};
 pub use undo::Undoable;
 pub use undo::entry::Place;
