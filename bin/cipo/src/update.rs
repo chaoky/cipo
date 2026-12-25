@@ -1,17 +1,26 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
-    model::notice,
-    model::search,
-    model::table::{self, Field, TableMessage},
-    model::typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
-    model::{Closing, LostName, Model, NotOpen, RenamedKind, Unopened, mistakes},
+    edges,
+    edges::Field,
+    edges::TableMessage,
+    editing::Leave,
+    editing::Save,
+    editing::update::{
+        edit_text, leave_name, rename, save, saved, start_naming, stop_typing, tick, use_done,
+    },
+    model::Closing,
+    model::LostName,
+    model::Model,
+    model::NotOpen,
+    model::Unopened,
+    model::mistakes,
     programs::News,
-    view::text,
+    search, undo,
 };
 use cipo_core::{
-    Collapsed, Command, Done, Edit, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode,
-    Node, Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
+    Collapsed, Command, Done, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode, Node,
+    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, layout, renamed,
 };
 use std::{collections::BTreeSet, fmt, mem};
 
@@ -203,7 +212,7 @@ pub(crate) fn update(model: &mut Model, message: Message) -> Vec<Effect> {
     };
     let effects = take(model, message);
     end_opening(model);
-    if let Some(reason) = table::drop_renamed(model) {
+    if let Some(reason) = edges::drop_renamed(model) {
         model.problems.lost_name = Some(LostName::Left(reason));
     }
     effects
@@ -249,9 +258,9 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return effects;
         }
         Message::Do { verb, node } => return act(model, verb, node),
-        Message::Undo => return notice::undo(model),
+        Message::Undo => return undo::undo(model),
         Message::HideNotice => model.notice = None,
-        Message::Table(message) => return table::update(model, message),
+        Message::Table(message) => return edges::update(model, message),
         Message::Settled => model.born = None,
         Message::FilesSettled => model.problems.mistakes = mistakes(&model.project),
         Message::GoToMain(id) => return go_to_main(model, &id),
@@ -263,7 +272,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Follow(kind) => {
             model.followed = kind;
             model.born = None;
-            table::reset(model);
+            edges::reset(model);
             search::follow(model);
             show_selected(model);
         }
@@ -275,7 +284,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::NameDone => return leave_name(model, Leave::Enter),
         Message::NameCancelled => {
-            let kind = model.typing.named_kind().map(table::key_of);
+            let kind = model.typing.named_kind().map(edges::key_of);
             model.typing.naming = None;
             return kind.map(Effect::FocusKind).into_iter().collect();
         }
@@ -292,7 +301,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return new.map_or_else(|| save(model, None), |new| vec![Effect::Save(new)]);
         }
         Message::UseTheirs(node) => {
-            let told = notice::dropped(model, &node);
+            let told = undo::dropped(model, &node);
             model.typing.use_theirs(&model.project, &node);
             close_missing(model);
             return told.into_iter().collect();
@@ -506,7 +515,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
         model.typing.drop_name_of(&node);
     }
     if verb == Verb::RemoveEdge {
-        effects.extend(table::removed(model, &done));
+        effects.extend(edges::removed(model, &done));
     }
     let before = done.before.clone();
     effects.extend(use_done(model, done));
@@ -523,7 +532,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
         Verb::Restore => effects.extend(show_back(model, &node)),
         Verb::AddEdge => {
             search::added(model, &before);
-            effects.extend(table::added(model, &before));
+            effects.extend(edges::added(model, &before));
         }
         Verb::RemoveEdge | Verb::EditKind => {}
         // The others aren't the window's commands, or have an answer of their own.
@@ -594,88 +603,6 @@ fn main_row(model: &Model, id: &str) -> Option<String> {
     row.map(|row| row.key)
 }
 
-fn rename(model: &mut Model, node: &str, row: Option<String>) -> Vec<Effect> {
-    // The bar shows the selected node.
-    let effects = match row {
-        Some(_) => vec![],
-        None => select(model, node),
-    };
-    start_naming(model, node, row, false);
-    effects
-}
-
-/// A name that couldn't be saved keeps its field, or it would be lost.
-fn start_naming(model: &mut Model, node: &str, row: Option<String>, new: bool) {
-    let node = model.project.get(node);
-    if let (Some(node), None) = (node, &model.typing.naming) {
-        model.typing.naming = Some(Naming {
-            new,
-            ..Naming::node_at(node, row)
-        });
-    }
-}
-
-fn leave_name(model: &mut Model, leave: Leave) -> Vec<Effect> {
-    let alone = model
-        .typing
-        .naming
-        .as_ref()
-        .is_some_and(|naming| naming.alone);
-    let kind = model.typing.named_kind().map(table::key_of);
-    match model.typing.finish_name(&model.project, leave) {
-        Some(NewName::Node(name)) => save(model, Some(name)),
-        Some(NewName::Kind(name)) => {
-            let kind = Effect::Save(Save::Kind(name));
-            save(model, None).into_iter().chain([kind]).collect()
-        }
-        None => {
-            let mut effects = save(model, None);
-            // The field has closed, because it has the old name.
-            if leave == Leave::Enter && model.typing.naming.is_none() {
-                effects.extend(kind.map(Effect::FocusKind));
-                if alone {
-                    effects.extend(table::enter(model));
-                }
-            }
-            effects
-        }
-    }
-}
-
-/// The row with the field is about to go.
-pub(crate) fn leave_kind(model: &mut Model) -> Vec<Effect> {
-    if model.typing.named_kind().is_some() {
-        leave_name(model, Leave::Elsewhere)
-    } else {
-        vec![]
-    }
-}
-
-fn stop_typing(model: &mut Model) -> Vec<Effect> {
-    model.typing.editing = None;
-    model.typing.tidy();
-    close_missing(model);
-    leave_name(model, Leave::Elsewhere)
-}
-
-/// Saves every text that can be, and this name.
-fn save(model: &mut Model, name: Option<String>) -> Vec<Effect> {
-    let edits = model.typing.edits(&model.project, name);
-    let edits = edits.into_iter().map(Save::Edit);
-    edits.map(Effect::Save).collect()
-}
-
-fn edit_text(model: &mut Model, place: Option<Place>) {
-    let line = place.map(|place| text::clicked_line(&place));
-    if let Some(node) = model
-        .project
-        .get(model.selected.as_deref().unwrap_or_default())
-        && node.kind == Kind::Note
-    {
-        model.typing.edit(node, line);
-    }
-}
-
 fn open(model: &mut Model) {
     model.opening = model.selected.clone();
     open_empty(model);
@@ -696,29 +623,6 @@ fn open_empty(model: &mut Model) {
     if model.focus && model.selected().is_some_and(empty) {
         edit_text(model, None);
     }
-}
-
-fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
-    let Some(id) = &model.selected else {
-        return vec![];
-    };
-    if let Some(draft) = model.typing.drafts.get_mut(id) {
-        if let Some(text) = text::ticked(&draft.text, line) {
-            draft.text = text;
-        }
-        return save(model, None);
-    }
-    let node = model.project.get(id).filter(|node| node.kind == Kind::Note);
-    let edit = node.and_then(|node| {
-        Some(Effect::Apply(Command::Edit(Edit {
-            node: node.id.clone(),
-            seen: node.version(),
-            title: None,
-            text: Some(text::ticked(&node.body, line)?),
-            dir: None,
-        })))
-    });
-    edit.into_iter().collect()
 }
 
 /// Stays open once if something typed isn't saved, and shows it.
@@ -743,94 +647,6 @@ fn close(model: &mut Model) -> Vec<Effect> {
     let effects = select(model, &id);
     model.focus = true;
     effects
-}
-
-fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Effect> {
-    match (save, result) {
-        (Save::Edit(edit), Ok(done)) => {
-            let naming = model
-                .typing
-                .naming
-                .as_ref()
-                .filter(|_| edit.title.is_some());
-            let goes_on = naming.is_some_and(|n| n.alone && n.left == Some(Leave::Enter));
-            model.typing.saved(&edit);
-            let mut effects = use_done(model, done);
-            if goes_on {
-                effects.extend(table::enter(model));
-            }
-            effects
-        }
-        (Save::Kind(name), Ok(done)) => {
-            model.typing.naming = None;
-            model.renamed = Some(RenamedKind {
-                from: name.link.kind.clone(),
-                to: name.name.clone(),
-            });
-            let mut effects = use_done(model, done);
-            if name.left == Leave::Enter {
-                effects.push(Effect::FocusKind(new_row(name)));
-            }
-            effects
-        }
-        // The user is somewhere else already, and there's no field for it any more.
-        (Save::Kind(name), Err(failed)) if name.left == Leave::Elsewhere => {
-            model.typing.naming = None;
-            model.problems.lost_name = Some(LostName::Leaving(failed.to_string()));
-            vec![]
-        }
-        (Save::New { lost, .. }, Ok(done)) => {
-            model.typing.drafts.remove(&lost);
-            let was_open = model.typing.editing.take_if(|open| open.node == lost);
-            let id = done.node.clone();
-            let mut effects = use_done(model, done);
-            if model.typing.editing.is_some() {
-                // The user is writing in another note.
-                return effects;
-            }
-            effects.extend(select(model, &id));
-            if was_open.is_some() {
-                model.focus = true;
-                edit_text(model, None);
-            }
-            effects
-        }
-        // The newer files are here by now, so what still fits is sent once more.
-        (Save::Edit(edit), Err(Failed::Refused(Refusal::Changed { .. })))
-            if is_newer(model, &edit) =>
-        {
-            match edit.title {
-                Some(_) => leave_name(model, Leave::Elsewhere),
-                None => self::save(model, None),
-            }
-        }
-        (save, Err(failed)) => {
-            let problem = TextProblem {
-                reason: failed.to_string(),
-                can_pass: !matches!(failed, Failed::Refused(Refusal::Wrong(_))),
-            };
-            model.typing.not_saved(&save, problem);
-            let later = model.typing.is_waiting().then_some(Effect::SaveLater);
-            later.into_iter().collect()
-        }
-    }
-}
-
-fn use_done(model: &mut Model, done: Done) -> Vec<Effect> {
-    let effects = use_loaded(model, done.loaded);
-    model.problems.refused = done.warning;
-    effects
-}
-
-/// The key that a row has once its kind has another name.
-fn new_row(KindName { link, name, .. }: KindName) -> String {
-    table::key_of(&cipo_core::Link { kind: name, ..link })
-}
-
-/// Whether the node isn't as it was for this edit.
-fn is_newer(model: &Model, edit: &Edit) -> bool {
-    let node = model.project.get(&edit.node);
-    node.is_none_or(|node| !node.version().same_content(edit.seen))
 }
 
 impl fmt::Display for Failed {
@@ -864,7 +680,7 @@ pub(crate) fn select(model: &mut Model, id: &str) -> Vec<Effect> {
         model.selected = id;
         model.selected_row = None;
         model.opening = model.selected.clone();
-        table::reset(model);
+        edges::reset(model);
     }
     show_selected(model);
     open_empty(model);
@@ -925,10 +741,10 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
     }
 }
 
-fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
+pub(crate) fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
     let again = use_project(model, loaded.project);
     model.local = loaded.local;
-    let told = notice::follow(model, loaded.undo, loaded.at);
+    let told = undo::follow(model, loaded.undo, loaded.at);
     again.into_iter().chain(told).collect()
 }
 
@@ -951,11 +767,11 @@ fn use_project(model: &mut Model, project: Project) -> Option<Effect> {
     if let Some(name) = renamed(&before, &model.project, &model.followed) {
         model.followed = name;
     }
-    table::follow(model, &before);
+    edges::follow(model, &before);
     leave_restored(model, &before);
     close_missing(model);
     search::reload(model);
-    if let Some(kind) = table::keep_name(model) {
+    if let Some(kind) = edges::keep_name(model) {
         let reason = format!("\"{kind}\" isn't renamed: its edge is gone.");
         model.problems.refused = Some(reason);
     }
@@ -990,7 +806,7 @@ fn leave_restored(model: &mut Model, before: &Project) {
 
 /// An archived node is only there in the archive. The text of a deleted note stays open while the user still has to
 /// choose what becomes of it.
-fn close_missing(model: &mut Model) {
+pub(crate) fn close_missing(model: &mut Model) {
     let is_shown = |node: &Node| model.archive || !model.is_archived(node);
     if !model.selected().is_some_and(is_shown) && !model.typing.is_orphan() {
         deselect(model);
@@ -1043,8 +859,8 @@ fn opened(model: &mut Model, node: &str) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::model::notice::Loss;
     use crate::programs::{Doing, Seen};
+    use crate::undo::Loss;
     use cipo_core::{Actor, Program, Running};
     use std::{iter, path::Path};
 

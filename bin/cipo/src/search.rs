@@ -1,10 +1,7 @@
 //! The search in the tree and on the map: which nodes match, and which collapsed ones are open to show them.
 //! Nothing here touches the window or the files.
 
-use crate::{
-    model::Model,
-    model::update::{Effect, select, show_selected},
-};
+use crate::{model::Model, update::Effect, update::select, update::show_selected};
 use cipo_core::{Collapsed, Graph, Node, Project, Query, SearchText};
 use std::{collections::HashSet, mem};
 
@@ -272,12 +269,7 @@ impl Search {
 mod tests {
     use super::*;
     use crate::{
-        model::update::{
-            Message,
-            tests::{loaded, sample},
-            update,
-        },
-        view::view,
+        update::Message, update::tests::loaded, update::tests::sample, update::update, view::view,
     };
     use cipo_core::Kind;
 

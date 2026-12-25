@@ -1,6 +1,6 @@
 //! Which nodes a new edge could lead to, or come from.
 
-use crate::{Graph, Node, Project, Way, project::graph::Tree};
+use crate::{Graph, Node, Project, Way, map::graph::Tree};
 use std::collections::{HashMap, HashSet};
 
 /// How soon a node is offered.
@@ -95,7 +95,7 @@ fn taken<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::graph::tests::project;
+    use crate::map::graph::tests::project;
 
     fn ids(project: &Project, node: &str, way: Way, kind: Option<&str>) -> String {
         let nodes = offers(project, "leads to", node, way, kind);

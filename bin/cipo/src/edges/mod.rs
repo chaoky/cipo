@@ -1,11 +1,11 @@
 //! The edges table: the selected node's edges, and a last row that adds one. What the user types there is only
 //! a wish until they pick something from the list. Nothing here touches the window or the files.
 
+pub(crate) mod view;
+
 use crate::{
-    model::search,
-    model::typing::{NameProblem, Named, Naming},
-    model::update::{Effect, leave_kind},
-    model::{Model, RenamedKind},
+    editing::NameProblem, editing::Named, editing::Naming, editing::update::leave_kind,
+    model::Model, model::RenamedKind, search, update::Effect,
 };
 use cipo_core::{
     Command, Done, Edge, Graph, Link, Look, NewEdge, Node, Other, Pattern, Project, Way,
@@ -641,7 +641,7 @@ pub(crate) fn keep_name(model: &mut Model) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::update::{Failed, Message, tests::sample, update};
+    use crate::{update::Failed, update::Message, update::tests::sample, update::update};
     use cipo_core::{Loaded, Local, Verb};
 
     fn open_at(id: &str) -> Model {

@@ -1,6 +1,6 @@
 //! Where nodes go: the rows of the tree, and the cards and lines of the map.
 
-use crate::{Collapsed, Edge, Graph, Link, Node, Project, project::graph::Tree};
+use crate::{Collapsed, Edge, Graph, Link, Node, Project, map::graph::Tree};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     iter,
@@ -553,7 +553,7 @@ fn centre(card: &Card) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Project, project::graph::tests::project};
+    use crate::{Project, map::graph::tests::project};
 
     fn sample() -> Project {
         project(&[

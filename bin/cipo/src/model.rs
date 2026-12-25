@@ -1,18 +1,8 @@
-//! The window's state, and how each message changes it. Nothing here touches Slint, files or Rex, so new
-//! behaviour is tested here first.
-
-pub(crate) mod notice;
-pub(crate) mod search;
-pub(crate) mod table;
-pub(crate) mod typing;
-pub(crate) mod update;
+//! The window's state. `update` changes it and `view` shows it. Nothing here touches Slint, files or Rex, so
+//! new behaviour is tested here first.
 
 use crate::{
-    model::notice::Notice,
-    model::search::Search,
-    model::table::Table,
-    model::typing::Typing,
-    programs::{Doing, Seen},
+    edges::Table, editing::Typing, programs::Doing, programs::Seen, search::Search, undo::Notice,
 };
 use cipo_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,

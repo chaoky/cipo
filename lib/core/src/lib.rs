@@ -1,27 +1,34 @@
 //! Nodes, the files they live in, and where they go in the tree and on the map. Knows nothing of Rex,
 //! Claude or the UI.
 
-mod change;
 pub mod clock;
+mod command;
+mod edges;
 mod files;
+mod map;
+mod mistake;
+mod programs;
 mod project;
+mod search;
+mod settings;
+pub mod store;
+mod undo;
 
-pub use change::command::{
+pub use command::{
     Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
     Programs, Refusal, Source, Verb, Way, available,
 };
-pub use change::entry::Place;
-pub use change::store;
-pub use change::undo::Undoable;
-pub use files::local::{Local, Running, Terminal, write_local};
-pub use files::locks;
-pub use files::settings::Settings;
-pub use project::graph::{Collapsed, Graph};
-pub use project::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
-pub use project::layout;
+pub use edges::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
+pub use edges::offers::offers;
+pub use map::graph::{Collapsed, Graph};
+pub use map::layout;
+pub use programs::local::{Local, Running, Terminal, write_local};
+pub use programs::locks;
+pub use programs::talk::{Talk, Talks, talk};
 pub use project::node::{Edge, Kind, Node, Version, plain};
-pub use project::offers::offers;
-pub use project::search::{Query, SearchText};
-pub use project::talk::{Talk, Talks, talk};
 pub use project::{DEFAULT_EDGE, Flaw, Project};
+pub use search::{Query, SearchText};
+pub use settings::Settings;
 pub use store::{Done, Loaded};
+pub use undo::Undoable;
+pub use undo::entry::Place;

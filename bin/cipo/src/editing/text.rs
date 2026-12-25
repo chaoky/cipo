@@ -1,10 +1,7 @@
 //! Markdown as blocks. Slint's styled text draws what's within a paragraph; headings, checkboxes and
 //! code are drawn by the UI.
 
-use crate::{
-    model::update::Place,
-    ui::{BlockKind, TextBlock},
-};
+use crate::{ui::BlockKind, ui::TextBlock, update::Place};
 use slint::StyledText;
 use std::{
     iter::{self, Enumerate, Peekable},

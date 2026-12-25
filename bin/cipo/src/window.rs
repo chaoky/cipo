@@ -1,12 +1,9 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
 use crate::{
-    model::table::{Field, TableMessage},
-    model::update::{Message, Place},
-    terminal::Pane,
-    ui::{self, AppWindow, Cipo, Keyboard, Theme},
-    view::source,
-    view::{Focus, Map, Name, NewLink, Shown, Table},
+    edges::Field, edges::TableMessage, editing::source, terminal::Pane, ui, ui::AppWindow,
+    ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
+    view::Name, view::NewLink, view::Shown, view::Table,
 };
 use anyhow::Result;
 use cipo_core::{Kind, Pattern, Verb, layout};

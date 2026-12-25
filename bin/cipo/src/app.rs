@@ -1,14 +1,7 @@
 use crate::{
-    Config,
-    model::typing::Save,
-    model::update::{Effect, Failed, Message, update},
-    model::{Closing, Model},
-    programs::{self, Ask, News},
-    terminal::{Pane, Unreadable},
-    ui::AppWindow,
-    view::view,
-    watch::watch,
-    window::Window,
+    Config, editing::Save, model::Closing, model::Model, programs, programs::Ask, programs::News,
+    terminal::Pane, terminal::Unreadable, ui::AppWindow, update::Effect, update::Failed,
+    update::Message, update::update, view::view, watch::watch, window::Window,
 };
 use anyhow::Result;
 use cipo_core::{Actor, Command, Done, Local, Programs, Refusal, store};

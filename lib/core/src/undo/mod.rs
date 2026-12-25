@@ -3,14 +3,14 @@
 //! Only the parts that the change touched are put back, and only if they're still as it left them: a title, a
 //! text, a folder, or single edges. So what came later stays, and the changes needn't be undone in order.
 
+pub(crate) mod entry;
+pub(crate) mod log;
+
 use crate::{
-    Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb,
-    change::entry::{Entry, FileChange, Place, Shelf},
-    change::log,
-    files::settings::StoredLook,
-    is_same_kind, label,
-    project::Texts,
-    project::kinds::{Restyle, find_look, settled},
+    Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb, edges::kinds::Restyle,
+    edges::kinds::find_look, edges::kinds::settled, is_same_kind, label, project::Texts,
+    settings::StoredLook, undo::entry::Entry, undo::entry::FileChange, undo::entry::Place,
+    undo::entry::Shelf,
 };
 use anyhow::Result;
 use serde::Deserialize;
@@ -546,9 +546,8 @@ fn settings(
 mod tests {
     use super::*;
     use crate::{
-        Command, Edit, Kind, Local, NewNode, Programs, Terminal, Version,
-        change::store::{self, Done, load, trash_file},
-        project::tests::sample,
+        Command, Edit, Kind, Local, NewNode, Programs, Terminal, Version, project::tests::sample,
+        store, store::Done, store::load, store::trash_file,
     };
     use std::{fs, path::PathBuf};
 

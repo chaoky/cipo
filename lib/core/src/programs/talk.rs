@@ -35,7 +35,7 @@ pub fn talk(node: &Node, running: Option<&Running>, has_transcript: bool) -> Tal
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::graph::tests::project;
+    use crate::map::graph::tests::project;
 
     #[test]
     fn a_conversation_is_here_or_there_is_a_reason() {

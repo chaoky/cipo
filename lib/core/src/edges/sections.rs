@@ -1,9 +1,8 @@
 //! Changes the `[edges.…]` sections of `cipo.toml` without rewriting it, because it's the user's file too.
 
 use crate::{
-    files::comments::{give_to_next, split_off_loose},
-    files::settings::StoredLook,
-    project::kinds::is_same_kind,
+    edges::kinds::is_same_kind, project::comments::give_to_next,
+    project::comments::split_off_loose, settings::StoredLook,
 };
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -193,7 +192,7 @@ fn keep_comments(file: &mut DocumentMut, section: &Item) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Settings, project::kinds::Hue, project::kinds::Pattern};
+    use crate::{Settings, edges::kinds::Hue, edges::kinds::Pattern};
 
     const FILE: &str = r#"# Our shop
 max_working_agents = 3 # not more

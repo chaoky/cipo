@@ -1,10 +1,7 @@
 //! Changes a node's header without rewriting it, because it's the user's file too: their comments, the
 //! order of the fields and the spacing stay.
 
-use crate::{
-    Edge, Node,
-    files::comments::{give_to_next, split_off_loose},
-};
+use crate::{Edge, Node, project::comments::give_to_next, project::comments::split_off_loose};
 use anyhow::Result;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 

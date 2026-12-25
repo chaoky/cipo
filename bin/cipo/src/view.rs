@@ -1,24 +1,33 @@
 //! What the window shows, worked out from the model.
 
-pub(crate) mod source;
-pub(crate) mod text;
-
 use crate::{
-    model::notice::{Loss, Notice},
-    model::search::{self, Search},
-    model::table::{self, Field, Pick},
-    model::typing::{DraftState, Named},
-    model::update::what_became_of,
-    model::{Model, NotOpen, RenamedKind},
+    edges,
+    edges::Field,
+    edges::view::{hue, kinds, pattern, table},
+    editing::view::{conflict, editor, name},
+    model::Model,
+    model::NotOpen,
+    model::RenamedKind,
     programs::Doing,
-    ui::{
-        self, Card, Conflict, EdgeKind, EdgeRow, MapLine, NodeAction, NodeInfo, Offer, Status,
-        TextBlock, Toast, TreeRow,
-    },
+    search,
+    search::Search,
+    ui,
+    ui::Card,
+    ui::Conflict,
+    ui::EdgeKind,
+    ui::EdgeRow,
+    ui::MapLine,
+    ui::NodeAction,
+    ui::NodeInfo,
+    ui::Offer,
+    ui::Status,
+    ui::TextBlock,
+    ui::Toast,
+    ui::TreeRow,
+    undo::toast,
 };
 use cipo_core::{
-    Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Refusal, Undoable, Verb, Way,
-    label,
+    Graph, Kind, Link, Node, Refusal, Verb,
     layout::{self, Row},
 };
 use std::{
@@ -162,7 +171,7 @@ pub(crate) fn view(model: &Model) -> Shown {
         no_matches: search.is_some_and(Search::finds_nothing),
         in_archive: search.map_or(0, Search::in_archive),
         archive: model.archive,
-        read_only: table::is_read_only(model),
+        read_only: edges::is_read_only(model),
         naming: name(model, &rows, &loose),
         rows: rows
             .iter()
@@ -194,103 +203,6 @@ pub(crate) fn view(model: &Model) -> Shown {
     }
 }
 
-fn name(model: &Model, rows: &[Row], loose: &[Row]) -> Option<Name> {
-    let naming = model.typing.naming.as_ref()?;
-    let is_shown = |key: &&String| rows.iter().chain(loose).any(|row| row.key == **key);
-    let (row, of_kind) = match &naming.what {
-        Named::Node { row, .. } => (row.as_ref().filter(is_shown).cloned(), false),
-        Named::Kind(link) => (Some(table::key_of(link)), true),
-    };
-    Some(Name {
-        row,
-        of_kind,
-        text: naming.text.clone(),
-        touched: naming.text != naming.was,
-        stuck: naming.problem.is_some(),
-        new: naming.new,
-    })
-}
-
-fn conflict(model: &Model) -> Option<Conflict> {
-    let (id, draft) = model.typing.conflict(model.selected.as_deref())?;
-    let as_new = ("Keep as new", "Drop");
-    let (what, (keep, drop)) = match draft.state {
-        DraftState::Deleted => (what_became_of(&model.project, id), as_new),
-        DraftState::NotANote => ("is no longer a note", as_new),
-        _ => ("was changed", ("Keep mine", "Use theirs")),
-    };
-    Some(Conflict {
-        node: id.into(),
-        text: format!("\"{}\" {what}", draft.title).into(),
-        keep: keep.into(),
-        drop: drop.into(),
-    })
-}
-
-fn toast(model: &Model, notice: &Notice) -> Toast {
-    let latest = notice.first().map(|loss| what_happened(model, loss));
-    Toast {
-        text: latest.unwrap_or_default().into(),
-        more: notice.len().saturating_sub(1) as i32,
-    }
-}
-
-fn what_happened(model: &Model, loss: &Loss) -> String {
-    let change = match loss {
-        Loss::Change(change) => change,
-        Loss::Text(text) => return format!("Dropped your text of \"{}\"", text.draft.title),
-    };
-    let what = what_changed(change);
-    match &change.by {
-        Actor::Agent(id) if is_own_edit(change, id) => {
-            format!("\"{}\" changed itself", change.title)
-        }
-        Actor::User => label(&what),
-        Actor::Agent(id) => match model.project.node(id) {
-            Some(agent) => format!("\"{}\" {what}", agent.title),
-            None => format!("An agent {what}"),
-        },
-    }
-}
-
-/// As when an agent saves its recap.
-fn is_own_edit(change: &Undoable, agent: &str) -> bool {
-    change.did == Verb::Edit && change.detail.is_none() && change.node == agent
-}
-
-fn what_changed(change: &Undoable) -> String {
-    let title = &change.title;
-    match (&change.detail, change.did) {
-        (Some(Detail::Edge { from, to }), did) => {
-            let what = if did == Verb::AddEdge {
-                "added"
-            } else {
-                "removed"
-            };
-            format!("{what} \"{from}\" → \"{to}\"")
-        }
-        (Some(Detail::NewNote { title }), _) => format!("added \"{title}\""),
-        (Some(Detail::Renamed { from, to }), did) => {
-            let (from, to) = (name_of(did, from), name_of(did, to));
-            format!("renamed \"{from}\" to \"{to}\"")
-        }
-        (Some(Detail::Inside(count)), _) => format!("archived \"{title}\" with {count} inside"),
-        (_, Verb::Archive) => format!("archived \"{title}\""),
-        (_, Verb::Delete) => format!("deleted \"{title}\""),
-        (_, Verb::EditKind) => format!("changed the line of \"{title}\""),
-        _ => format!("changed \"{title}\""),
-    }
-}
-
-/// A kind of edge is shown with a capital letter, and a node's title as it is.
-fn name_of(did: Verb, name: &str) -> String {
-    if did == Verb::EditKind {
-        label(name)
-    } else {
-        name.into()
-    }
-}
-
 /// Creating has a button of its own, and editing happens in place.
 fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
     let actions = model.actions(node).into_iter();
@@ -319,16 +231,6 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
     named.collect()
 }
 
-/// Also for a note that was deleted while the user typed.
-fn editor(model: &Model) -> Option<Focus> {
-    let (editing, draft) = model.typing.open_draft().filter(|_| model.focus)?;
-    Some(Focus::Editor {
-        node: editing.node.clone(),
-        text: draft.text.clone(),
-        caret: editing.caret,
-    })
-}
-
 /// One line, for the bar.
 fn summary(problems: &[&str]) -> String {
     let worst = problems.first().and_then(|worst| worst.lines().next());
@@ -338,168 +240,11 @@ fn summary(problems: &[&str]) -> String {
     }
 }
 
-fn kinds(model: &Model) -> Vec<EdgeKind> {
-    let kinds = model.kinds();
-    let looks = model.project.looks(kinds.iter().copied());
-    kinds
-        .iter()
-        .map(|kind| edge_kind(kind, looks.of(kind)))
-        .collect()
-}
-
-fn edge_kind(name: &str, look: Look) -> EdgeKind {
-    EdgeKind {
-        name: name.into(),
-        label: label(name).into(),
-        pattern: pattern(look.line),
-        hue: hue(look.color),
-    }
-}
-
-fn pattern(pattern: Pattern) -> ui::Pattern {
-    match pattern {
-        Pattern::Solid => ui::Pattern::Solid,
-        Pattern::Dashes => ui::Pattern::Dashes,
-        Pattern::DashDot => ui::Pattern::DashDot,
-        Pattern::ShortDashes => ui::Pattern::ShortDashes,
-        Pattern::LongDashes => ui::Pattern::LongDashes,
-        Pattern::DenseDots => ui::Pattern::DenseDots,
-        Pattern::DashTwoDots => ui::Pattern::DashTwoDots,
-        Pattern::Dots => ui::Pattern::Dots,
-    }
-}
-
-fn hue(hue: Hue) -> ui::Hue {
-    match hue {
-        Hue::Rose => ui::Hue::Rose,
-        Hue::Lavender => ui::Hue::Lavender,
-        Hue::Orange => ui::Hue::Orange,
-        Hue::Green => ui::Hue::Green,
-        Hue::Yellow => ui::Hue::Yellow,
-        Hue::Pink => ui::Hue::Pink,
-        Hue::Blue => ui::Hue::Blue,
-    }
-}
-
-fn table(model: &Model, inside: &Inside, map: &layout::Map) -> Option<Table> {
-    let node = model.selected().filter(|_| model.table.open)?;
-    let looks = model.project.looks([]);
-    let rows = table::rows(model);
-    let rows = rows.iter().filter_map(|link| {
-        let kind = edge_kind(&link.kind, looks.of(&link.kind));
-        edge_row(model, inside, map, node, link, kind)
-    });
-    Some(Table {
-        rows: rows.collect(),
-        link: new_link(model),
-    })
-}
-
-fn edge_row(
-    model: &Model,
-    inside: &Inside,
-    map: &layout::Map,
-    node: &Node,
-    link: &Link,
-    kind: EdgeKind,
-) -> Option<EdgeRow> {
-    let from = model.project.node(&link.from)?;
-    let to = model.project.node(&link.to);
-    let out = from.id == node.id;
-    let end = if out { to } else { Some(from) };
-    // A card that a collapsed node hides has no line.
-    let line = layout::line_of(&model.project, &model.followed, map, link, &node.id);
-    let line = line.unwrap_or_default();
-    Some(EdgeRow {
-        key: table::key_of(link).into(),
-        out,
-        tip: format!("{} → {}", from.title, to.map_or(&link.to, |to| &to.title)).into(),
-        missing: end.is_none(),
-        other: end.map_or_else(
-            || NodeInfo {
-                title: format!("Missing: {}", link.to).into(),
-                ..Default::default()
-            },
-            |end| info(model, inside, end),
-        ),
-        line: line.lines.into(),
-        arrows: line.arrows.into(),
-        kind,
-    })
-}
-
-fn new_link(model: &Model) -> NewLink {
-    let link = &model.table.link;
-    let (is_new, look) = table::look(model);
-    let kind = link.picked.as_deref().unwrap_or(&link.kind);
-    NewLink {
-        out: link.way == Way::Out,
-        kind: link.kind.clone(),
-        node: link.node.clone(),
-        look: edge_kind(kind, look),
-        // Text that was only typed can still become any kind.
-        is_new: is_new && link.picked.is_some(),
-        list: link.list.as_ref().map(|list| {
-            let picks = table::picks(model);
-            List {
-                field: list.field,
-                offers: offers(model, &picks),
-                marked: picks
-                    .iter()
-                    .position(|pick| Some(pick) == list.marked.as_ref()),
-                nothing: table::nothing(model),
-            }
-        }),
-    }
-}
-
-fn offers(model: &Model, picks: &[Pick]) -> Vec<Offer> {
-    let looks = model.project.looks(model.kinds());
-    let titles = Titles::new(model);
-    let offer = |pick: &Pick| {
-        let offer = Offer {
-            key: pick.key().into(),
-            ..Default::default()
-        };
-        match pick {
-            Pick::Kind(name) => Offer {
-                label: label(name).into(),
-                look: edge_kind(name, looks.of(name)),
-                has_look: true,
-                ..offer
-            },
-            Pick::Node(id) => {
-                let node = model.project.get(id);
-                Offer {
-                    label: node
-                        .map(|node| node.title.as_str().into())
-                        .unwrap_or_default(),
-                    more: node
-                        .map(|node| titles.more(model, node).into())
-                        .unwrap_or_default(),
-                    node: node.map(|node| kind(node.kind)).unwrap_or_default(),
-                    has_node: true,
-                    ..offer
-                }
-            }
-            Pick::NewKind(name) => Offer {
-                label: format!("Create \"{}\"", label(name)).into(),
-                ..offer
-            },
-            Pick::NewNote(title) => Offer {
-                label: format!("Create note \"{title}\"").into(),
-                ..offer
-            },
-        }
-    };
-    picks.iter().map(offer).collect()
-}
-
 /// How many nodes have each title, in any case.
-struct Titles(HashMap<String, usize>);
+pub(crate) struct Titles(HashMap<String, usize>);
 
 impl Titles {
-    fn new(model: &Model) -> Self {
+    pub(crate) fn new(model: &Model) -> Self {
         let nodes = model.project.nodes.iter();
         let counts = nodes.fold(HashMap::new(), |mut counts, node| {
             *counts.entry(node.title.to_lowercase()).or_default() += 1;
@@ -509,7 +254,7 @@ impl Titles {
     }
 
     /// What tells a node from others with its title: what it's in, its ID, or both.
-    fn more(&self, model: &Model, node: &Node) -> String {
+    pub(crate) fn more(&self, model: &Model, node: &Node) -> String {
         if self
             .0
             .get(&node.title.to_lowercase())
@@ -543,7 +288,7 @@ fn source<'a>(model: &'a Model, node: &'a Node) -> Option<&'a str> {
 }
 
 /// What each node leads to, at any distance.
-struct Inside<'a>(HashMap<&'a str, HashSet<&'a str>>);
+pub(crate) struct Inside<'a>(HashMap<&'a str, HashSet<&'a str>>);
 
 impl<'a> Inside<'a> {
     fn new(model: &'a Model, graph: &Graph<'a>) -> Self {
@@ -698,7 +443,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
         let draft = model.typing.drafts.get(&node.id);
         let text = draft.map_or(&node.body, |draft| &draft.text);
         Focus::Text {
-            blocks: text::blocks(text),
+            blocks: crate::editing::text::blocks(text),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),
         }
@@ -740,7 +485,7 @@ fn ended(model: &Model, node: &Node) -> bool {
     has_ended || has_failed && !model.is_on(&node.id)
 }
 
-fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
+pub(crate) fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
     let doing = model.doing(node);
     NodeInfo {
         id: node.id.as_str().into(),
@@ -752,7 +497,7 @@ fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
     }
 }
 
-fn kind(kind: Kind) -> ui::Kind {
+pub(crate) fn kind(kind: Kind) -> ui::Kind {
     match kind {
         Kind::Agent => ui::Kind::Agent,
         Kind::Note => ui::Kind::Note,
@@ -827,12 +572,8 @@ fn attention(model: &Model, inside: &Inside, node: &Node) -> String {
 mod tests {
     use super::*;
     use crate::{
-        model::update::{
-            Effect, Message,
-            tests::{ask, sample, says, terminal_of},
-            update,
-        },
-        programs::News,
+        programs::News, update::Effect, update::Message, update::tests::ask, update::tests::sample,
+        update::tests::says, update::tests::terminal_of, update::update,
     };
     use cipo_core::{Edge, Local, Running};
 
@@ -1178,70 +919,6 @@ mod tests {
                 .iter()
                 .all(|(_, selected, also)| !selected && !also)
         );
-    }
-
-    #[test]
-    fn a_toast_says_who_did_it() {
-        let mut model = sample();
-        for (by, text) in [
-            (Actor::User, "Deleted \"Email receipts\""),
-            (
-                Actor::Agent("pay".into()),
-                "\"Checkout\" deleted \"Email receipts\"",
-            ),
-            (
-                Actor::Agent("gone".into()),
-                "An agent deleted \"Email receipts\"",
-            ),
-        ] {
-            model.notice = Some(vec![Loss::Change(Undoable {
-                id: 1,
-                by,
-                did: Verb::Delete,
-                node: "mail".into(),
-                title: "Email receipts".into(),
-                detail: None,
-            })]);
-            let toast = view(&model).toast.unwrap();
-            assert_eq!(toast.text, text);
-        }
-    }
-
-    #[test]
-    fn an_agent_that_saves_its_recap_is_named_once() {
-        let mut model = sample();
-        let mut told = |by: &str| {
-            model.notice = Some(vec![Loss::Change(Undoable {
-                id: 1,
-                by: Actor::Agent(by.into()),
-                did: Verb::Edit,
-                node: "pay".into(),
-                title: "Checkout".into(),
-                detail: None,
-            })]);
-            view(&model).toast.unwrap().text
-        };
-        assert_eq!(told("pay"), "\"Checkout\" changed itself");
-        assert_eq!(told("mail"), "\"Email receipts\" changed \"Checkout\"");
-    }
-
-    #[test]
-    fn an_edge_is_named_whether_it_is_new_or_gone() {
-        for (did, what) in [(Verb::AddEdge, "added"), (Verb::RemoveEdge, "removed")] {
-            let change = Undoable {
-                id: 1,
-                by: Actor::User,
-                did,
-                node: "pay".into(),
-                title: "Checkout".into(),
-                detail: Some(Detail::Edge {
-                    from: "Checkout".into(),
-                    to: "Email".into(),
-                }),
-            };
-            let edge = "\"Checkout\" → \"Email\"";
-            assert_eq!(what_changed(&change), format!("{what} {edge}"));
-        }
     }
 
     #[test]

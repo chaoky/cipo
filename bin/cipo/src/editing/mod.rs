@@ -1,7 +1,12 @@
 //! What the user is typing: a node's name, and the texts of notes. Files change under it all the time, by
 //! Claude, git or an editor. So what's typed is only given up once a file has it, or the user says so.
 
-use crate::view::text::end_of_line;
+pub(crate) mod source;
+pub(crate) mod text;
+pub(crate) mod update;
+pub(crate) mod view;
+
+use crate::editing::text::end_of_line;
 use cipo_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 use std::collections::BTreeMap;
 

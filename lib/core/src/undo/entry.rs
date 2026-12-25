@@ -1,9 +1,8 @@
 //! A change as it's written down: before it's made, so that it can be finished, and in the log.
 
 use crate::{
-    Actor, Detail, Node, Terminal, Verb,
-    files::settings::SETTINGS,
-    files::{inside, move_file, read_bytes, remove, write},
+    Actor, Detail, Node, Terminal, Verb, files::inside, files::move_file, files::read_bytes,
+    files::remove, files::write, settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};

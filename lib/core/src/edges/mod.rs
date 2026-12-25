@@ -1,11 +1,13 @@
 //! What the commands about edges and their kinds change. Every kind works alike: none has rules of its own.
 
+pub(crate) mod kinds;
+pub(crate) mod offers;
+pub(crate) mod sections;
+
 use crate::{
     Actor, Detail, Edge, Kind, Link, NewEdge, NewNode, Node, Now, Other, Pattern, Refusal, Verb,
-    Way,
-    change::command::{Change, Write, allowed, edge_kind, one_line, plan, with_edge},
-    is_same_kind, label,
-    project::kinds::Restyle,
+    Way, command::Change, command::Write, command::allowed, command::edge_kind, command::one_line,
+    command::plan, command::with_edge, edges::kinds::Restyle, is_same_kind, label,
 };
 
 pub(crate) fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
@@ -188,9 +190,8 @@ fn named(kind: &str, from: &str, to: &str) -> Link {
 mod tests {
     use super::*;
     use crate::{
-        Command, Local, Program, Programs, Project, Running,
-        change::command::{NO_TALKS, apply, tests::terminal_of},
-        project::graph::tests::project,
+        Command, Local, Program, Programs, Project, Running, command::NO_TALKS, command::apply,
+        command::tests::terminal_of, map::graph::tests::project,
     };
 
     fn sample() -> Project {

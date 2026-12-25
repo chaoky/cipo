@@ -16,11 +16,16 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
 - `bin/cipo` is the program: the window, and the subcommands that Claude Code starts. Everything else is a
   library in `lib/`: `core`, `rex`, `claude`, `mcp-client`, `term`, and `ui`, whose Slint files are in
   `lib/ui/slint`.
-- `core` has three parts. `project/` is a project as it's read: nodes, edges, the tree, the map and search.
-  `files/` reads and writes the files safely. `change/` is everything that changes nodes: the rules, the log,
-  undo and `store`.
-- In `cipo`, `model/` is the window's state and `update`, `view/` works out what to show, and the files at
-  the top run them against Slint, Rex and the files.
+- Inside a crate, code is grouped by feature, not by layer: one folder or file has a feature's state, its
+  rules and how it's shown. Only what every feature shares stays at the top.
+  - `core`: `project/` (nodes and their headers), `map/` (the tree and the map), `edges/` (edge commands and
+    kinds), `undo/` (the change log and undo), `programs/` (terminals, sessions and locks on this computer),
+    `search.rs` and `mistake.rs`. Shared by all: `command.rs` (the rules), `store.rs`, `files.rs`,
+    `settings.rs`.
+  - `cipo`: `editing/` (names and notes: typing, saving, markdown), `edges/` (the edges table), `undo.rs`
+    (the toast), `search.rs`, `programs/` (starting and ending agents and terminals) and `terminal/` (the
+    terminal in Focus). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
+    the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
 - `mcp-client` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
 
 ## Code style
@@ -39,17 +44,17 @@ Write for the reader: the flow of data should be clear at a glance.
 
 ## How data flows in `cipo`
 
-- A click, a changed file or news from Rex becomes a `Message`. `model/update.rs` changes the model with it
-  and may return `Effect`s; `view/` works out what to show. Neither touches Slint, files or Rex,
+- A click, a changed file or news from Rex becomes a `Message`. `update.rs` changes the model with it
+  and may return `Effect`s; `view.rs` works out what to show. Neither touches Slint, files or Rex,
   so test new behaviour there first.
 - `app.rs` runs that loop, and `window.rs` puts the result into Slint.
-- `model/typing.rs` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
+- `editing/` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
   preceded by `StopTyping`, which saves. Never drop a draft before its file has it.
 - `Cipo.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.
-- `model/search.rs` is the search in the sidebar. `Query` in `core` says what matches, for Claude's `search_nodes` too.
-- `model/table.rs` is the table of edges. Its rows go by the edge they show, never by their place, because Claude
+- `search.rs` is the search in the sidebar. `Query` in `core` says what matches, for Claude's `search_nodes` too.
+- `edges/` is the table of edges. Its rows go by the edge they show, never by their place, because Claude
   and git move them.
 - `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
   pixels and keys go to and from Rex directly, not through the model.
@@ -65,7 +70,7 @@ Write for the reader: the flow of data should be clear at a glance.
   says in `Verb::is_destructive` whether it takes something away. Then it gets a toast with Undo. Before
   closing a deleted node's terminal, ask `store::start_closing`, because the node may be back.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
-  They hold the node's lock (`lib/core/src/files/locks.rs`), which is what stops two programs for one conversation.
+  They hold the node's lock (`lib/core/src/programs/locks.rs`), which is what stops two programs for one conversation.
 - **Only a click on Recap may message an agent**, because it costs the user a turn. `programs/recap.rs` checks
   that the node's own agent listens, and sends it. The line it writes (`message_line` in `lib/claude`) isn't
   documented by Claude Code, so after an update of that, run
