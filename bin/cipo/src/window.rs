@@ -374,6 +374,7 @@ impl Window {
         });
         cipo.on_open(with_text(Message::Open));
         cipo.on_toggle(with_text(Message::Toggle));
+        cipo.on_pin(with_text(Message::Pin));
         cipo.on_go_to_main(with_text(Message::GoToMain));
         cipo.on_go_to(with_text(Message::GoTo));
         cipo.on_follow(with_text(Message::Follow));

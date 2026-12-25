@@ -56,6 +56,8 @@ pub fn note_turn(project: &Path, node: &str, session: String) -> Result<()> {
         let running = local.nodes.entry(node.into()).or_default();
         running.follow(session, false);
         running.unused = false;
+        // A message is a node's first use, so a pin from `New node` has done its job.
+        local.used(node);
     })
     .map(drop)
 }

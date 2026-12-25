@@ -834,3 +834,26 @@ fn nobody_needs_the_user_while_rex_is_away() {
     update(&mut model, Message::News(News::Online));
     assert!(!update(&mut model, Message::NextNeeding).is_empty());
 }
+
+#[test]
+fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
+    let mut model = sample();
+    let first = |model: &Model| model.tree().roots[0].id.clone();
+    let mut made = model.project.clone();
+    let mut node = made.nodes[0].clone();
+    node.id = "fresh".into();
+    node.edges.clear();
+    made.nodes.push(node);
+    let effects = update(&mut model, done(Verb::Create, "fresh", made));
+    assert!(effects.iter().any(|e| matches!(e, Effect::SavePins)));
+    assert_eq!(first(&model), "fresh", "made with New node, so pinned");
+    assert!(model.local.pins[0].new);
+
+    model.local.pins[0].at = 0;
+    let effects = update(&mut model, Message::Pin("root".into()));
+    assert!(matches!(effects[..], [Effect::SavePins]));
+    assert_eq!(first(&model), "root", "the newest pin first");
+    update(&mut model, Message::Pin("root".into()));
+    assert_eq!(first(&model), "fresh");
+    assert!(!model.local.is_pinned("root"));
+}

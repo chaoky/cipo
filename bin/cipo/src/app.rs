@@ -163,6 +163,12 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::SavePins => {
+                let pins = self.model.borrow().local.pins.clone();
+                if let Ok(local) = Local::update(&self.config.project, |local| local.pins = pins) {
+                    self.send(Message::Local(local));
+                }
+            }
             Effect::Fork { command, from } => {
                 let applied = self.apply(command).and_then(|done| {
                     self.note_fork(&done.node, from)

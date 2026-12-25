@@ -171,11 +171,12 @@ impl Model {
 
     /// The nodes in the tree.
     pub(crate) fn tree(&self) -> Graph<'_> {
-        if self.archive {
+        let graph = if self.archive {
             Graph::archive(&self.project, &self.followed)
         } else {
             self.graph()
-        }
+        };
+        graph.pinned(&self.local.pinned())
     }
 
     /// Every kind to choose from. The followed one is there too when its last edge is gone.

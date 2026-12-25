@@ -20,7 +20,7 @@ use crate::{
 };
 use cipo_core::{
     Collapsed, Command, Done, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode, Node,
-    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, fork, layout, renamed,
+    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, clock, fork, layout, renamed,
 };
 use std::{collections::BTreeSet, fmt, mem};
 
@@ -36,6 +36,8 @@ pub enum Message {
     Open(String),
     /// Hides or shows what's inside a node.
     Toggle(String),
+    /// Pins the node, or takes its pin away.
+    Pin(String),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -160,6 +162,8 @@ pub(crate) enum Effect {
     SaveLater,
     /// End the program of a node that was deleted or archived.
     Close(Terminal),
+    /// Change the pins, as the model has them now.
+    SavePins,
     /// Make the node for a fork. Its program copies this conversation when it first starts.
     Fork {
         command: Command,
@@ -326,6 +330,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             model.problems.files = Some(format!("{reason}\n{shown}"));
         }
         Message::Local(local) => use_local(model, local),
+        Message::Pin(node) => return pin(model, &node),
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -353,6 +358,7 @@ impl Message {
             | Self::Deselect
             | Self::Open(_)
             | Self::Toggle(_)
+            | Self::Pin(_)
             | Self::SwitchView
             | Self::ToggleArchive
             | Self::NextNeeding
@@ -428,6 +434,16 @@ impl Message {
         );
         answers || self.ends_typing() && !matches!(self, Self::Closing)
     }
+}
+
+/// Only the order of rows changes.
+fn pin(model: &mut Model, node: &str) -> Vec<Effect> {
+    if model.local.is_pinned(node) {
+        model.local.unpin(node);
+    } else {
+        model.local.pin(node, clock::seconds(), false);
+    }
+    vec![Effect::SavePins]
 }
 
 /// What a menu does with a node.
@@ -543,6 +559,11 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
             start_naming(model, &node, row, true);
             if let Some(naming) = &mut model.typing.naming {
                 naming.alone = model.project.incoming(&node).next().is_none();
+            }
+            // Made with `New node`, so it would be lost among the loose ones.
+            if model.project.incoming(&node).next().is_none() {
+                model.local.pin(&node, clock::seconds(), true);
+                effects.push(Effect::SavePins);
             }
         }
         Verb::Delete | Verb::Archive => effects.extend(show_on_map(model, source.as_deref())),

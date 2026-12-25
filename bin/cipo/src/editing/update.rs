@@ -131,7 +131,12 @@ pub(crate) fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>)
                 .filter(|_| edit.title.is_some());
             let goes_on = naming.is_some_and(|n| n.alone && n.left == Some(Leave::Enter));
             model.typing.saved(&edit);
+            let used = edit.text.is_some() && model.local.is_new_pin(&edit.node);
+            if used {
+                model.local.used(&edit.node);
+            }
             let mut effects = use_done(model, done);
+            effects.extend(used.then_some(Effect::SavePins));
             if goes_on {
                 effects.extend(edges::enter(model));
             }

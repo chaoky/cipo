@@ -356,6 +356,7 @@ fn tree_row(
             format!("{count} inside").into()
         },
         repeated: row.repeated,
+        pinned: model.local.is_pinned(&row.node.id),
         collapsed: model.collapsed.contains(&row.node.id),
         selected: is_clicked,
         also: !is_clicked && model.is_selected(row.node),

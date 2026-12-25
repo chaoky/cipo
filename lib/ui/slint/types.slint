@@ -76,6 +76,7 @@ export struct TreeRow {
     inside-tip: string,
     // They're listed at another row of the same node.
     repeated: bool,
+    pinned: bool,
     collapsed: bool,
     selected: bool,
     // Another row of the selected node.
@@ -231,6 +232,7 @@ export global Cipo {
     callback deselect();
     callback open(id: string);
     callback toggle(id: string);
+    callback pin(id: string);
     callback switch-view();
     callback next-needing();
     // The node whose edge leads to the new one, or an empty text for none.

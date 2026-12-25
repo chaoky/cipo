@@ -7,7 +7,7 @@ component Row inherits Rectangle {
     in property <TreeRow> item;
     callback add(x: length, y: length);
     private property <bool> naming: Cipo.naming && Cipo.naming-row == root.item.key;
-    private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered;
+    private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered || pin.hovered;
 
     height: 40px;
     opacity: root.item.dim && !root.naming ? Theme.dim : 1;
@@ -140,7 +140,36 @@ component Row inherits Rectangle {
         }
 
         Rectangle {
-            width: plus.shown ? 28px : 0px;
+            width: (plus.shown ? 28px : 0px) + (pin.shown ? 28px : 0px);
+        }
+    }
+
+    // At the right of the row, on hover, or always once it's pinned.
+    pin := Rectangle {
+        property <bool> hovered: pin-it.hovered;
+        property <bool> shown: !Cipo.archive && (root.hovered || root.item.selected || root.item.pinned);
+        x: parent.width - self.width - (plus.shown ? 36px : 4px);
+        width: 32px;
+        visible: self.shown;
+
+        pin-it := Press {
+            label: (root.item.pinned ? "Unpin " : "Pin ") + root.item.node.title;
+            tip: root.item.pinned ? "Unpin" : "Pin";
+            border-radius: 8px;
+            got-keyboard => {
+                root.hold-keyboard();
+            }
+            clicked => {
+                Cipo.pin(root.item.node.id);
+            }
+
+            Text {
+                text: root.item.pinned ? "●" : "○";
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 13px;
+                color: root.item.selected ? Theme.ink : root.item.pinned ? Theme.yellow : Theme.text;
+            }
         }
     }
 

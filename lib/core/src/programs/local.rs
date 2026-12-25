@@ -23,6 +23,9 @@ pub struct Local {
     pub closing: Vec<Terminal>,
     #[serde(default)]
     pub nodes: BTreeMap<String, Running>,
+    /// Nodes that lead the tree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<crate::pins::Pin>,
     /// Deleted nodes whose files are in `.local/trash/`. No new node gets one of their IDs, or undoing the
     /// deletion would find it taken, and deleting the new one would replace the old file there.
     #[serde(skip)]
