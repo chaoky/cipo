@@ -92,7 +92,20 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some(arg) if arg.to_string_lossy().starts_with('-') => bail!(USAGE),
-        folder => cipo::run(folder.map_or_else(|| PathBuf::from("."), PathBuf::from)),
+        folder => {
+            let folder = folder.map_or_else(|| PathBuf::from("."), PathBuf::from);
+            let folder = folder.canonicalize().unwrap_or(folder);
+            if let Some(above) = cipo_core::map_above(&folder) {
+                bail!(
+                    "{} has no map, but {} has one. To open that: cipo {}\n\
+                     To start a map here anyway, make an empty .cipo folder in it.",
+                    folder.display(),
+                    above.display(),
+                    above.display()
+                );
+            }
+            cipo::run(folder)
+        }
     }
 }
 
