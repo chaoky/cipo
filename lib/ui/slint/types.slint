@@ -137,6 +137,8 @@ export struct Card {
     selected: bool,
     // The user searches for something else.
     dim: bool,
+    // It has a dot to drag edges from. Not in the archive.
+    can-get-new-edges: bool,
 }
 
 export enum BlockKind { heading, paragraph, bullet, task, done, code }
@@ -250,6 +252,12 @@ export global Cipo {
     callback move-row(key: string, way: string);
     // A dragged row was let go this many rows from the top of the tree.
     callback drop-row(key: string, at: float, ctrl: bool);
+    // The dot under a card was dragged and let go. At a place on the map, in its own pixels, the node of the card
+    // that's there, or nothing.
+    pure callback node-of-card-under-map-point(x: float, y: float) -> string;
+    // Why the menu of kinds greys out an edge of that kind between the two nodes. Empty when it can be added.
+    pure callback why-card-dot-drop-cannot-add-edge(from-node: string, to-node: string, kind: string) -> string;
+    callback add-edge-after-card-dot-drop(from-node: string, to-node: string, kind: string);
     callback switch-view();
     callback next-needing();
     // The node whose edge leads to the new one, or an empty text for none.

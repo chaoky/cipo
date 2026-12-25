@@ -1,5 +1,8 @@
 //! Dragging rows in the tree, and Alt with the arrow keys, which do the same. A row's key is the way from its
-//! root, so it tells which edge the row stands for: from the node before it in the key.
+//! root, so it tells which edge the row stands for: from the node before it in the key. Dragging from the dot under
+//! a card on the map is in `from_card_dot`.
+
+pub(crate) mod from_card_dot;
 
 use crate::{model::Model, update::Effect};
 use cipo_core::{Command, EdgeMove, Link, Moved, NewEdge, Other, Way, layout};

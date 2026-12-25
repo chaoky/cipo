@@ -1,6 +1,7 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
+    dragging::from_card_dot::NewEdgeRulesForCardDotDrop,
     edges,
     edges::Field,
     edges::view::{hue, kinds, pattern, table},
@@ -122,6 +123,8 @@ pub(crate) struct Map {
     pub cards: Vec<Card>,
     /// The faint ones come first.
     pub lines: Vec<MapLine>,
+    /// For the menu of kinds that opens when a card's dot is let go on another card.
+    pub new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop,
 }
 
 pub(crate) enum Focus {
@@ -422,6 +425,7 @@ fn map(model: &Model, inside: &Inside, map: layout::Map) -> Map {
             .iter()
             .filter_map(|place| Some(card(model, inside, model.project.get(&place.id)?, place)))
             .collect(),
+        new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop::from_model(model),
     }
 }
 
@@ -435,6 +439,8 @@ fn card(model: &Model, inside: &Inside, node: &Node, place: &layout::Card) -> Ca
         collapsed: model.collapsed.contains(&node.id),
         selected: model.is_selected(node),
         dim: search::is_dim(model, node),
+        // In the archive, nodes are only read, restored or deleted.
+        can_get_new_edges: !model.is_archived(node),
     }
 }
 
