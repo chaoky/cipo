@@ -307,8 +307,8 @@ Crates are split so that an edit rebuilds as little as possible. The libraries a
 | Crate | Role | Depends on |
 |---|---|---|
 | `core` | Nodes, rules, storage | |
-| `rex` | Rex client | |
-| `harness` | The program an agent runs in (Claude Code for now): starting it, its hooks, the message for a recap | |
+| `rex-client` | Rex client | |
+| `harness-client` | Starts and talks with the program an agent runs in (Claude Code for now): its command line, its hooks, the message for a recap | |
 | `mcp-client` | Claude's tools: the MCP server behind `cipo mcp` | `core` |
 | `term` | Terminal state from `ghostty-vt`, drawn to images | |
 | `ui` | Generated Slint code, from the files in `lib/ui/slint` | |

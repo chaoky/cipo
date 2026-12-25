@@ -6,9 +6,9 @@ mod fake_claude;
 use cipo::{App, Config, Message, stop, ui::Cipo};
 use cipo_core::{Actor, Command, Edit, Local, Programs, Project, Verb, store};
 use fake_claude::{FakeClaude, terminal, write_agent};
-use harness::{Harness, RECAP};
+use harness_client::{Harness, RECAP};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use rex::{Client, testing::Server};
+use rex_client::{Client, testing::Server};
 use slint::{
     ComponentHandle, Model, SharedString,
     platform::{Key, WindowEvent},

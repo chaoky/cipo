@@ -14,7 +14,7 @@ use cipo_core::{Project, Verb};
 use fake_api::FakeApi;
 use fake_claude::{terminal, write_node};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use rex::{
+use rex_client::{
     Block, Client,
     testing::{Server, text_when},
 };

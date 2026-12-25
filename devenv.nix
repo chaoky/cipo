@@ -89,8 +89,8 @@ in
       paths = [
         ./Cargo.toml
         ./lib/core
-        ./lib/rex
-        ./lib/harness
+        ./lib/rex-client
+        ./lib/harness-client
         ./lib/mcp-client
         ./lib/term
         ./lib/ui/build.rs

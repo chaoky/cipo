@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use harness::Harness;
+use harness_client::Harness;
 use std::{env, fs, path::PathBuf};
 
 #[derive(Clone, Debug)]
@@ -32,7 +32,8 @@ impl Config {
             project: folder
                 .canonicalize()
                 .with_context(|| format!("{} can't be opened", folder.display()))?,
-            socket: env::var_os(harness::SOCKET).map_or_else(rex::socket_path, Into::into),
+            socket: env::var_os(harness_client::SOCKET)
+                .map_or_else(rex_client::socket_path, Into::into),
             cipo: this_program()?,
             shell: user_shell(),
             stand_in: None,

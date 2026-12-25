@@ -13,7 +13,7 @@ use crate::{
 use cipo_core::Node;
 use input::{Act, Mode, Pointer, Wheel};
 use links::{Opening, opening};
-use rex::{Input, Place, Size};
+use rex_client::{Input, Place, Size};
 use slint::ComponentHandle;
 use slint::{
     Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,

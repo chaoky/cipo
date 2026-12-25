@@ -1,5 +1,5 @@
 [package]
-name = "rex"
+name = "rex-client"
 version.workspace = true
 edition.workspace = true
 description = "A client for Rex, which keeps shells and agents running while cipo is closed"
@@ -21,7 +21,7 @@ client = ["dep:anyhow", "dep:base64", "dep:futures-util", "dep:tokio", "dep:toki
 testing = ["client", "dep:tempfile", "tokio/process", "tokio/io-util"]
 
 [dev-dependencies]
-rex = { path = ".", features = ["testing"] }
+rex-client = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

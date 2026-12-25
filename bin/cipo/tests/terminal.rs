@@ -4,7 +4,7 @@
 use cipo::{App, Config, Message, ui::Cipo};
 use cipo_core::Local;
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use rex::{
+use rex_client::{
     Block, Client,
     testing::{Server, text_when},
 };

@@ -51,7 +51,7 @@ use anyhow::{Result, ensure};
 #[cfg(feature = "native")]
 use cipo_core::{Actor, Command, Kind, Local, Running, Terminal, store};
 #[cfg(feature = "native")]
-use rex::{Block, Client, Event, Input, Session, Size, Stream, Theme};
+use rex_client::{Block, Client, Event, Input, Session, Size, Stream, Theme};
 #[cfg(feature = "native")]
 use std::{collections::BTreeMap, time::Duration};
 

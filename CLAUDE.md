@@ -16,8 +16,8 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
 ## Where things are
 
 - `bin/cipo` is the program: the window, and the subcommands that Claude Code starts. Everything else is a
-  library in `lib/`: `core`, `rex`, `harness`, `mcp-client`, `term`, and `ui`, whose Slint files are in
-  `lib/ui/slint`.
+  library in `lib/`: `core`, `rex-client`, `harness-client`, `mcp-client`, `term`, and `ui`, whose Slint
+  files are in `lib/ui/slint`.
 - Inside a crate, code is grouped by feature, not by layer: one folder or file has a feature's state, its
   rules and how it's shown. Only what every feature shares stays at the top.
   - `core`: `project/` (nodes and their headers), `map/` (the tree and the map), `edges/` (edge commands and
@@ -29,9 +29,9 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
     terminal in Focus). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
 - `mcp-client` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
-- `harness` is the program an agent runs in. Callers go through `Harness` and never name Claude Code: its
-  command line, plugin, hook input and screen are in `claude_code/`. Another harness is another variant and
-  module there.
+- `harness-client` starts and talks with the program an agent runs in. Callers go through `Harness` and never
+  name Claude Code: its command line, plugin, hook input and screen are in `claude_code/`. Another harness is
+  another variant and module there.
 
 ## Code style
 
@@ -78,7 +78,7 @@ Write for the reader: the flow of data should be clear at a glance.
   They hold the node's lock (`lib/core/src/programs/locks.rs`), which is what stops two programs for one conversation.
 - **Only a click on Recap may message an agent**, because it costs the user a turn. `programs/recap.rs` checks
   that the node's own agent listens, and sends it. The line it writes for Claude Code (`message_line` in
-  `lib/harness/src/claude_code`) isn't documented, so after an update of Claude Code, run
+  `lib/harness-client/src/claude_code`) isn't documented, so after an update of Claude Code, run
   `cargo test -p cipo --test real_claude -- --ignored`. It's free: the API is made up, in a sandbox.
   If the `claude` on the PATH is a wrapper that needs the user's home, name the real one in `CIPO_TEST_CLAUDE`.
   Other tests use `tests/fake_claude`, which counts starts and messages.

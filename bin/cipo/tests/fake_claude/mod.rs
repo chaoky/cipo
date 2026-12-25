@@ -4,7 +4,7 @@
 
 use cipo::Config;
 use cipo_core::{Local, Running, Terminal};
-use harness::Harness;
+use harness_client::Harness;
 use serde_json::json;
 use std::{
     env,
@@ -96,7 +96,7 @@ fn plays_an_agent() {
     let Some(folder) = env::var_os(PLAYS).map(PathBuf::from) else {
         return;
     };
-    let node = env::var(harness::NODE).unwrap();
+    let node = env::var(harness_client::NODE).unwrap();
     let socket = folder.join(format!("{node}.sock"));
     let _ = fs::remove_file(&socket);
     let inbox = UnixListener::bind(&socket).unwrap();

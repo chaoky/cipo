@@ -14,8 +14,8 @@ use cipo_core::{
     store::{self, Started},
     talk, write_local,
 };
-use harness::{Agent, Conversation};
-use rex::{Activity, Block, Client, Program, Session, Size, Spawn, Theme};
+use harness_client::{Agent, Conversation};
+use rex_client::{Activity, Block, Client, Program, Session, Size, Spawn, Theme};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},

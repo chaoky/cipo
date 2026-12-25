@@ -4,7 +4,7 @@ use super::Seen;
 #[cfg(feature = "native")]
 use cipo_core::Node;
 use cipo_core::{Command, Terminal};
-use rex::{Input, Size};
+use rex_client::{Input, Size};
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::{path::PathBuf, sync::Arc};

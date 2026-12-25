@@ -1,7 +1,7 @@
 //! Against a real Rex server that lives as long as the test.
 
 use anyhow::Result;
-use rex::{
+use rex_client::{
     Action, Activity, Block, Client, Event, Input, Key, Mods, Program, Size, Status, Stream,
     testing::{Server, plain_shell, text_when},
 };

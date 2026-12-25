@@ -704,7 +704,7 @@ dependencies = [
  "anyhow",
  "cipo-core",
  "cipo-ui",
- "rex",
+ "rex-client",
  "serde_json",
  "slint",
 ]
@@ -3719,7 +3719,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rex"
+name = "rex-client"
 version = "0.1.0"
 dependencies = [
  "serde_json",

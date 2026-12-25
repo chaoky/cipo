@@ -1,6 +1,6 @@
 //! From Slint's keys to Rex's.
 
-use rex::{Action, Key, Mods};
+use rex_client::{Action, Key, Mods};
 use slint::platform::Key as Named;
 
 /// Rex's version of a key, or `None` for keys that mean nothing by themselves, such as Shift.

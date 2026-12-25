@@ -507,9 +507,9 @@ impl Window {
 
 /// The colours that programs in a terminal see.
 #[cfg(feature = "native")]
-pub(crate) fn terminal_theme(ui: &AppWindow) -> rex::Theme {
+pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
     let theme = Theme::get(ui);
-    rex::Theme {
+    rex_client::Theme {
         foreground: rgb(theme.get_terminal_text()),
         background: rgb(theme.get_terminal()),
         cursor: rgb(theme.get_yellow()),
@@ -617,7 +617,7 @@ fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
 }
 
 #[cfg(feature = "native")]
-fn rgb(color: Color) -> rex::Rgb {
+fn rgb(color: Color) -> rex_client::Rgb {
     [color.red(), color.green(), color.blue()]
 }
 

@@ -5,7 +5,7 @@ mod fake_claude;
 use cipo::{Config, close_terminal, start_agent, start_terminal, stop};
 use cipo_core::{Actor, Command, Kind, Local, Program, Refusal, store};
 use fake_claude::{FakeClaude, running, terminal, write_agent, write_node};
-use rex::{Client, testing::Server};
+use rex_client::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
 
 struct Shop {

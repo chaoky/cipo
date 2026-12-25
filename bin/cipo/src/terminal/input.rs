@@ -1,7 +1,7 @@
 //! What a key, a click or the wheel does in a terminal.
 
 use super::keys;
-use rex::{Action, Button, Input, Key, Mods, Mouse, Place};
+use rex_client::{Action, Button, Input, Key, Mods, Mouse, Place};
 use slint::{
     language::{KeyEvent, KeyboardModifiers, PointerEvent, PointerEventButton, PointerEventKind},
     platform::Key as Named,

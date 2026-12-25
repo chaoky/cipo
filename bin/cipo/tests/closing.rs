@@ -3,7 +3,7 @@
 use cipo::{App, Config, start_agent};
 use cipo_core::{Actor, Command, Local, Program, Terminal, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
-use rex::{Client, testing::Server};
+use rex_client::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
 
 async fn sleep(milliseconds: u64) {

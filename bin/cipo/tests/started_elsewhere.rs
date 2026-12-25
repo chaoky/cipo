@@ -6,7 +6,7 @@ use cipo::{App, Config, Message, start_agent, ui::Cipo};
 use cipo_core::store::{self, Started};
 use fake_claude::{FakeClaude, running, terminal, write_node};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use rex::{Client, Program, Spawn, testing::Server};
+use rex_client::{Client, Program, Spawn, testing::Server};
 use slint::{
     ComponentHandle, SharedString,
     platform::{Key, WindowEvent},
