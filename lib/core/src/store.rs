@@ -7,10 +7,10 @@
 use crate::{
     Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
     Verb, clock, command::Change, command::NO_TALKS, command::Write, command::apply,
-    edges::kinds::settled, files, files::cipo_folder, fs, fs::File, files::local_folder, files::read_bytes,
-    files::sync_folder, label, project::Texts, undo, undo::Undoable, undo::entry::Entry,
-    undo::entry::FileChange, undo::entry::Move, undo::entry::Place, undo::entry::Shelf,
-    undo::entry::State, undo::log, undo::undoables,
+    edges::kinds::settled, files, files::cipo_folder, files::local_folder, files::read_bytes,
+    files::sync_folder, fs, fs::File, label, project::Texts, undo, undo::Undoable,
+    undo::entry::Entry, undo::entry::FileChange, undo::entry::Move, undo::entry::Place,
+    undo::entry::Shelf, undo::entry::State, undo::log, undo::undoables,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
