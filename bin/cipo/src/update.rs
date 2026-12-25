@@ -1,7 +1,7 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::dozing;
-use crate::dragging::{self, Drop, Step};
+use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
 use crate::{
     edges,
     edges::Field,
@@ -44,6 +44,12 @@ pub enum Message {
     MoveRow(String, Step),
     /// A row with this key was dragged and let go.
     DropRow(String, Drop),
+    /// The dot under one card was dragged onto another, and this kind was chosen in the menu that opened.
+    AddEdgeAfterCardDotDrop {
+        from_node: String,
+        to_node: String,
+        kind: String,
+    },
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
     /// Edits this block of the selected note where it's shown.
@@ -365,6 +371,11 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Pin(node) => return pin(model, &node),
         Message::MoveRow(key, way) => return dragging::step(model, &key, way),
         Message::DropRow(key, drop) => return dragging::dropped(model, &key, drop),
+        Message::AddEdgeAfterCardDotDrop {
+            from_node,
+            to_node,
+            kind,
+        } => return add_edge_after_card_dot_drop(from_node, to_node, kind),
         Message::Minute(now) => return dozing::tick(model, now),
         Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
         Message::EditBlock { line, lines } => {
@@ -403,6 +414,7 @@ impl Message {
             | Self::Pin(_)
             | Self::MoveRow(..)
             | Self::DropRow(..)
+            | Self::AddEdgeAfterCardDotDrop { .. }
             | Self::SwitchView
             | Self::ToggleArchive
             | Self::NextNeeding

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Card, Keyboard, Kind, Status, Cipo } from "types.slint";
-import { KindIcon, Press } from "parts.slint";
+import { KindIcon, Press, Tip } from "parts.slint";
 
 // Slint's own borders can't be dashed.
 component DashedOutline inherits Path {
@@ -53,9 +53,86 @@ component Badge inherits Press {
     }
 }
 
+// The dot under a card. Dragged onto another card, it asks for a kind of edge to add. Dragged onto empty map, it
+// asks for a new node, which gets an edge of the followed kind. A click shows the node's edges in the table.
+component CardDot inherits Rectangle {
+    in property <string> title;
+    in property <float> zoom;
+    // The card is selected or under the pointer. The dot is there anyway, only unseen.
+    in property <bool> card-wants-dot-seen;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> dragged: touch.dragged;
+    // Where the pointer is in the window, while it's held further than a slip of the hand.
+    callback drag-moved(window-x: length, window-y: length);
+    callback let-go(window-x: length, window-y: length);
+    callback clicked();
+
+    width: max(16px, 30px * root.zoom);
+    height: self.width;
+    accessible-role: button;
+    accessible-label: "Edges of " + root.title;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        x: parent.width * 0.1;
+        y: self.x;
+        width: parent.width * 0.8;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.yellow;
+        border-width: max(1px, 2px * root.zoom);
+        border-color: Theme.stage;
+        opacity: root.card-wants-dot-seen || touch.has-hover || touch.dragged ? 1 : 0;
+    }
+
+    touch := TouchArea {
+        // It went further than a slip of the hand since the button went down, so it isn't a click.
+        property <bool> dragged;
+        mouse-cursor: crosshair;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                Cipo.end-typing();
+                self.dragged = false;
+            }
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.dragged) {
+                root.let-go(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        moved => {
+            if (!self.dragged && abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 6) {
+                self.dragged = true;
+            }
+            if (self.dragged) {
+                root.drag-moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            if (!self.dragged) {
+                root.clicked();
+            }
+        }
+
+        if !self.dragged: Tooltip {
+            Tip {
+                name: "Edges of " + root.title;
+                more: "Drag to a node to add an edge.\nDrag to empty map to add a child.\nClick to show its edges.";
+            }
+        }
+    }
+}
+
 export component CardView inherits Rectangle {
     in property <Card> card;
     in property <float> zoom;
+    // A drag from another card's dot would end on this one.
+    in property <bool> aimed-by-card-dot-drag;
+    // Its own dot is dragged, at a place in the window, and let go there.
+    callback card-dot-drag-moved(window-x: length, window-y: length);
+    callback card-dot-let-go(window-x: length, window-y: length);
+    callback card-dot-clicked();
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
     private property <bool> resting: root.card.node.status == Status.resting;
@@ -158,6 +235,33 @@ export component CardView inherits Rectangle {
                 font-size: (root.far ? 21px : 14px) * root.zoom;
                 color: root.card.selected ? Theme.ink-soft : Theme.yellow;
             }
+        }
+    }
+
+    if root.aimed-by-card-dot-drag: Rectangle {
+        x: -6px * root.zoom;
+        y: -6px * root.zoom;
+        width: parent.width + 12px * root.zoom;
+        height: parent.height + 12px * root.zoom;
+        border-width: max(2px, 4px * root.zoom);
+        border-color: Theme.yellow;
+        border-radius: root.radius + 6px * root.zoom;
+    }
+
+    if root.card.can-get-new-edges: CardDot {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height / 2;
+        title: root.card.node.title;
+        zoom: root.zoom;
+        card-wants-dot-seen: root.card.selected || face.hovered;
+        drag-moved(window-x, window-y) => {
+            root.card-dot-drag-moved(window-x, window-y);
+        }
+        let-go(window-x, window-y) => {
+            root.card-dot-let-go(window-x, window-y);
+        }
+        clicked => {
+            root.card-dot-clicked();
         }
     }
 

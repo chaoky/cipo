@@ -58,7 +58,8 @@ export {
     TreeRow,
     Verb,
 }
-enum Open { nothing, new-node, edge-kinds, actions, problems, patterns, settings }
+// `kinds-for-dot-edge`: the kinds of edge to choose from after a card's dot was let go on another card.
+enum Open { nothing, new-node, edge-kinds, kinds-for-dot-edge, actions, problems, patterns, settings }
 
 export component AppWindow inherits Window {
     in property <string> name: "cipo";
@@ -109,6 +110,8 @@ export component AppWindow inherits Window {
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
     private property <string> menu-node;
+    // For the menu of kinds after a card's dot was let go on another card: the node the new edge leads to.
+    private property <string> menu-edge-to-node;
     // The kind of edge it was opened for, which can be one without any edges yet.
     private property <EdgeKind> menu-edge;
     private property <bool> menu-edge-is-new;
@@ -233,6 +236,10 @@ export component AppWindow inherits Window {
                 root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
                 return accept;
             }
+            if (map.is-dragging-from-card-dot && event.text == Key.Escape) {
+                map.cancel-drag-from-card-dot();
+                return accept;
+            }
             if (root.menu != Open.nothing && event.text == Key.Escape) {
                 root.close-menu();
                 return accept;
@@ -301,6 +308,16 @@ export component AppWindow inherits Window {
                     map := Map {
                         visible: !Cipo.focus;
                         room: root.height - root.main-y - bar.height;
+                        card-dot-dropped-on-card(from-node, to-node, window-x, window-y) => {
+                            root.menu-node = from-node;
+                            root.menu-edge-to-node = to-node;
+                            root.open(Open.kinds-for-dot-edge, window-x, window-y);
+                        }
+                        // As the `+` on a row does: the new node gets an edge of the followed kind.
+                        card-dot-dropped-on-empty-map(from-node, window-x, window-y) => {
+                            root.menu-node = from-node;
+                            root.open(Open.new-node, window-x, window-y);
+                        }
                     }
 
                     // It makes room for a question, but not for what soon goes away: programs in a terminal
@@ -432,6 +449,33 @@ export component AppWindow inherits Window {
             chosen(index) => {
                 root.close-menu();
                 Cipo.create(self.kinds[index].kind, root.menu-node);
+            }
+        }
+
+        // Every kind of edge, for one from `menu-node` to `menu-edge-to-node`. One that can't be added is greyed out,
+        // with the reason.
+        if root.menu == Open.kinds-for-dot-edge: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.kinds.length;
+            icons: false;
+            patterns: true;
+            pattern(index) => {
+                return Cipo.kinds[index].pattern;
+            }
+            label(index) => {
+                return Cipo.kinds[index].label;
+            }
+            refused(index) => {
+                return Cipo.why-card-dot-drop-cannot-add-edge(root.menu-node, root.menu-edge-to-node, Cipo.kinds[index].name);
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let kind = Cipo.kinds[index].name;
+                root.close-menu();
+                Cipo.add-edge-after-card-dot-drop(root.menu-node, root.menu-edge-to-node, kind);
             }
         }
 

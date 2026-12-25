@@ -98,6 +98,80 @@ component ZoomButton inherits Press {
 export component Map inherits Rectangle {
     // How high it would be without the table.
     in property <length> room;
+    // The dot under a card was let go on another card, or on empty map. The places are in the window, for the menu
+    // that opens there.
+    callback card-dot-dropped-on-card(from-node: string, to-node: string, window-x: length, window-y: length);
+    callback card-dot-dropped-on-empty-map(from-node: string, window-x: length, window-y: length);
+
+    // The node whose card's dot is dragged, or nothing. Escape lets go of it.
+    private property <string> card-dot-drag-from-node;
+    out property <bool> is-dragging-from-card-dot: root.card-dot-drag-from-node != "";
+    // Where the line starts, under that card, and where the pointer is: on the map, in its own pixels.
+    private property <length> card-dot-drag-start-x;
+    private property <length> card-dot-drag-start-y;
+    private property <length> card-dot-drag-pointer-x;
+    private property <length> card-dot-drag-pointer-y;
+    // The card that the drag would end on, which is never the one it started from.
+    private property <string> card-dot-drag-aimed-node: root.is-dragging-from-card-dot ? root.other-node-of-card-under(root.card-dot-drag-pointer-x, root.card-dot-drag-pointer-y) : "";
+
+    // Set by Escape until the button goes up, so that the rest of that drag starts nothing.
+    private property <bool> card-dot-drag-was-cancelled;
+
+    public function cancel-drag-from-card-dot() {
+        if (root.is-dragging-from-card-dot) {
+            root.card-dot-drag-from-node = "";
+            root.card-dot-drag-was-cancelled = true;
+        }
+    }
+
+    pure function other-node-of-card-under(map-x: length, map-y: length) -> string {
+        let node = Cipo.node-of-card-under-map-point(map-x / 1px, map-y / 1px);
+        return node == root.card-dot-drag-from-node ? "" : node;
+    }
+
+    function move-drag-from-card-dot(card: Card, window-x: length, window-y: length) {
+        if (root.card-dot-drag-was-cancelled) {
+            return;
+        }
+        if (!root.is-dragging-from-card-dot) {
+            root.card-dot-drag-from-node = card.node.id;
+            root.card-dot-drag-start-x = card.x + Cipo.card-width / 2;
+            root.card-dot-drag-start-y = card.y + Cipo.card-height;
+        }
+        root.card-dot-drag-pointer-x = (window-x - world.absolute-position.x) / root.zoom;
+        root.card-dot-drag-pointer-y = (window-y - world.absolute-position.y) / root.zoom;
+    }
+
+    function let-go-of-card-dot(card: Card, window-x: length, window-y: length) {
+        root.move-drag-from-card-dot(card, window-x, window-y);
+        let from-node = root.card-dot-drag-from-node;
+        root.card-dot-drag-from-node = "";
+        root.card-dot-drag-was-cancelled = false;
+        let local-x = window-x - root.absolute-position.x;
+        let local-y = window-y - root.absolute-position.y;
+        let is-over-map = local-x >= 0 && local-y >= 0 && local-x <= root.width && local-y <= root.height;
+        if (from-node == "" || !is-over-map) {
+            return;
+        }
+        let to-node = Cipo.node-of-card-under-map-point(root.card-dot-drag-pointer-x / 1px, root.card-dot-drag-pointer-y / 1px);
+        if (to-node == from-node) {
+            return;
+        }
+        if (to-node != "") {
+            root.card-dot-dropped-on-card(from-node, to-node, window-x, window-y);
+        } else {
+            root.card-dot-dropped-on-empty-map(from-node, window-x, window-y);
+        }
+    }
+
+    // The card that the drag started from is gone, with its dot.
+    private property <bool> card-dot-drag-source-is-on-map: !root.is-dragging-from-card-dot || Cipo.has-card(root.card-dot-drag-from-node);
+    changed card-dot-drag-source-is-on-map => {
+        // No button comes up for it, so nothing waits for one.
+        if (!root.card-dot-drag-source-is-on-map) {
+            root.card-dot-drag-from-node = "";
+        }
+    }
     private property <float> zoom: 1;
     // Where the map's corner is in the view, and where it's going to be once it has moved there.
     private property <length> pan-x: root.to-x;
@@ -343,6 +417,35 @@ export component Map inherits Rectangle {
             for card in Cipo.cards: CardView {
                 card: card;
                 zoom: root.zoom;
+                aimed-by-card-dot-drag: root.card-dot-drag-aimed-node != "" && root.card-dot-drag-aimed-node == card.node.id;
+                card-dot-drag-moved(window-x, window-y) => {
+                    root.move-drag-from-card-dot(card, window-x, window-y);
+                }
+                card-dot-let-go(window-x, window-y) => {
+                    root.let-go-of-card-dot(card, window-x, window-y);
+                }
+                card-dot-clicked => {
+                    if (!card.selected) {
+                        Cipo.select(card.node.id);
+                    }
+                    Cipo.enter-table();
+                }
+            }
+
+            // From the dot under the card to the pointer, bending away from the card as the mock-up does.
+            if root.is-dragging-from-card-dot: Path {
+                property <float> x1: root.card-dot-drag-start-x / 1px;
+                property <float> y1: root.card-dot-drag-start-y / 1px;
+                property <float> x2: root.card-dot-drag-pointer-x / 1px;
+                property <float> y2: root.card-dot-drag-pointer-y / 1px;
+                property <float> bend: self.y2 > self.y1 ? -60 : 60;
+                width: 100%;
+                height: 100%;
+                viewbox-width: Cipo.map-width / 1px;
+                viewbox-height: Cipo.map-height / 1px;
+                stroke: Theme.yellow;
+                stroke-width: 3px;
+                commands: "M \{self.x1} \{self.y1} C \{self.x1} \{self.y1 + 60} \{self.x2} \{self.y2 + self.bend} \{self.x2} \{self.y2}";
             }
         }
     }

@@ -1,6 +1,9 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
-use crate::dragging::{Drop, Step};
+use crate::dragging::{
+    Drop, Step,
+    from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
+};
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
@@ -12,7 +15,7 @@ use cipo_core::{Kind, Pattern, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
 use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
 /// Here, a key took about 30 ms.
@@ -29,6 +32,7 @@ pub(crate) struct Window {
     lines: Rc<VecModel<ui::MapLine>>,
     edges: Rc<VecModel<ui::EdgeRow>>,
     offers: Rc<VecModel<ui::Offer>>,
+    new_edge_rules_for_card_dot_drop: Rc<RefCell<NewEdgeRulesForCardDotDrop>>,
 }
 
 impl Window {
@@ -44,6 +48,7 @@ impl Window {
             lines: Rc::default(),
             edges: Rc::default(),
             offers: Rc::default(),
+            new_edge_rules_for_card_dot_drop: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
@@ -61,7 +66,25 @@ impl Window {
         cipo.set_edges(ModelRc::from(window.edges.clone()));
         cipo.set_offers(ModelRc::from(window.offers.clone()));
         window.tell_what_is_there();
+        window.answer_card_dot_drops();
         Ok(window)
+    }
+
+    /// Where a card's dot was let go, and which kinds of edge the menu that opens there greys out.
+    fn answer_card_dot_drops(&self) {
+        let cipo = self.cipo();
+        let cards = self.cards.clone();
+        cipo.on_node_of_card_under_map_point(move |x, y| {
+            let point = MapPoint { x, y };
+            node_of_card_under_map_point(cards.iter(), point).unwrap_or_default()
+        });
+        let rules = self.new_edge_rules_for_card_dot_drop.clone();
+        cipo.on_why_card_dot_drop_cannot_add_edge(move |from_node, to_node, kind| {
+            let why = rules
+                .borrow()
+                .why_edge_cannot_be_added(&from_node, &to_node, &kind);
+            why.unwrap_or_default().into()
+        });
     }
 
     /// Whether an element that had the keyboard is still there. Slint asks again when the models change.
@@ -332,6 +355,7 @@ impl Window {
         cipo.set_has_selected_card(selected.is_some());
         cipo.set_selected_card(selected.unwrap_or_default());
         replace(&self.cards, map.cards, |a, b| a.node.id == b.node.id);
+        *self.new_edge_rules_for_card_dot_drop.borrow_mut() = map.new_edge_rules_for_card_dot_drop;
     }
 
     /// Moves the map if the selected card isn't in view.
@@ -408,6 +432,16 @@ impl Window {
         cipo.on_drop_row({
             let send = send.clone();
             move |key, at, ctrl| send(Message::DropRow(key.into(), Drop { at, ctrl }))
+        });
+        cipo.on_add_edge_after_card_dot_drop({
+            let send = send.clone();
+            move |from_node, to_node, kind| {
+                send(Message::AddEdgeAfterCardDotDrop {
+                    from_node: from_node.into(),
+                    to_node: to_node.into(),
+                    kind: kind.into(),
+                })
+            }
         });
         cipo.on_go_to_main(with_text(Message::GoToMain));
         cipo.on_go_to(with_text(Message::GoTo));
