@@ -37,7 +37,7 @@ pub(super) fn is(text: &str, key: Named) -> bool {
 }
 
 /// Slint keeps the keys it can't name in Unicode's private area and among the control codes.
-fn is_unnamed(c: char) -> bool {
+pub(super) fn is_unnamed(c: char) -> bool {
     c.is_control() || ('\u{f700}'..='\u{f8ff}').contains(&c)
 }
 

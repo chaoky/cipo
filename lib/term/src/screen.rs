@@ -22,6 +22,12 @@ pub(crate) enum Command {
     Copy,
     /// Answered with [`Event::Links`].
     Links,
+    /// Searches the whole history for this, or stops searching. Answered with [`Event::Found`].
+    Find(Option<String>),
+    /// The next match, older or newer.
+    FindNext {
+        older: bool,
+    },
     Stop,
 }
 
@@ -36,6 +42,11 @@ pub enum Event {
     Copied(String),
     /// What [`Screen::links`] found on the screen.
     Links(Vec<crate::Link>),
+    /// How many matches [`Screen::find`] has, and which one is selected and in view, counted from the newest.
+    Found {
+        total: usize,
+        at: Option<usize>,
+    },
     /// This stream can't be read any more. Start a new one.
     Unreadable {
         view: u64,
@@ -115,6 +126,13 @@ impl Screen {
     }
     pub fn drag(&self, x: f64, y: f64) {
         self.send(Command::Drag(x, y));
+    }
+    /// Selects the newest match of `needle` and brings it into view. `None` stops searching.
+    pub fn find(&self, needle: Option<String>) {
+        self.send(Command::Find(needle));
+    }
+    pub fn find_next(&self, older: bool) {
+        self.send(Command::FindNext { older });
     }
     /// Answers with [`Event::Links`]: the links that the screen shows now.
     pub fn links(&self) {

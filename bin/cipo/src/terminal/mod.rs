@@ -60,6 +60,8 @@ struct State {
     wheel: Wheel,
     /// The links that Ctrl+Shift+O listed, while the list shows.
     links: Option<Listed>,
+    /// What Ctrl+Shift+F searches for, while it does.
+    finding: Option<String>,
 }
 
 struct Listed {
@@ -200,6 +202,11 @@ impl Pane {
                 });
                 self.show_links("");
             }
+            Event::Found { total, at } => self.show_found(&match (total, at) {
+                (0, _) => "No matches".to_owned(),
+                (total, Some(at)) => format!("{at} of {total}"),
+                (total, None) => format!("{total} matches"),
+            }),
             Event::Unreadable { view, reason } => return self.unreadable(view, reason),
             // The thread is gone, and with it every terminal. That's a bug worth a loud end.
             Event::Broken(reason) => panic!("the terminal can't be drawn: {reason}"),
@@ -256,6 +263,12 @@ impl Pane {
     }
 
     pub(crate) fn key(&self, event: &KeyEvent, down: bool) {
+        if self.state.borrow().finding.is_some() {
+            if down {
+                self.find_key(event);
+            }
+            return;
+        }
         if self.state.borrow().links.is_some() {
             if down {
                 self.link_key(event);
@@ -298,7 +311,60 @@ impl Pane {
             Some(Act::Drag) => self.screen.drag(x, y),
             Some(Act::Restart) => self.show_again(true),
             Some(Act::Links) => self.screen.links(),
+            Some(Act::Find) => {
+                self.state.borrow_mut().finding = Some(String::new());
+                self.show_found("");
+            }
         }
+    }
+
+    /// While searching, the keys are for the search: letters change it, Enter goes to the next older
+    /// match, Shift+Enter to the newer one, and Escape stops.
+    fn find_key(&self, event: &KeyEvent) {
+        use slint::platform::Key as Named;
+        let text = event.text.as_str();
+        let mut state = self.state.borrow_mut();
+        let Some(needle) = &mut state.finding else {
+            return;
+        };
+        if keys::is(text, Named::Escape) {
+            state.finding = None;
+            drop(state);
+            self.screen.find(None);
+            self.show_found("");
+            return;
+        }
+        if keys::is(text, Named::Return) {
+            drop(state);
+            self.screen.find_next(!event.modifiers.shift);
+            return;
+        }
+        if keys::is(text, Named::Backspace) {
+            needle.pop();
+        } else if !event.modifiers.control
+            && !text.is_empty()
+            && !text.chars().any(keys::is_unnamed)
+        {
+            needle.push_str(text);
+        } else {
+            return;
+        }
+        let needle = needle.clone();
+        drop(state);
+        self.show_found("");
+        self.screen
+            .find(Some(needle).filter(|needle| !needle.is_empty()));
+    }
+
+    fn show_found(&self, count: &str) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let cipo = window.global::<crate::ui::Cipo>();
+        let finding = self.state.borrow().finding.clone();
+        cipo.set_find_shown(finding.is_some());
+        cipo.set_find_text(finding.unwrap_or_default().into());
+        cipo.set_find_count(count.into());
     }
 
     /// While the list of links shows, the keys are for it.
