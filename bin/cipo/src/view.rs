@@ -124,7 +124,7 @@ pub(crate) struct Map {
     pub lines: Vec<MapLine>,
 }
 
-pub(crate) enum Focus {
+pub enum Focus {
     Terminal {
         node: Node,
         dir: PathBuf,

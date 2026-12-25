@@ -4,8 +4,14 @@
 //! `update` changes the model with it, `view` works out what to show from the model, and `window`
 //! puts that on the screen. A terminal's pixels and keys don't pass through the model: `terminal`
 //! exchanges them with Rex directly.
+//!
+//! Rex and the terminal are behind the traits in `backend`. With the `native` feature, the default,
+//! they're the real ones. Without it, the crate builds for a browser too, and whoever runs the window
+//! gives it a stand-in, as the mock in `mock/` does.
 
 mod app;
+mod backend;
+#[cfg(feature = "native")]
 mod config;
 mod dozing;
 mod dragging;
@@ -14,28 +20,39 @@ mod editing;
 mod model;
 mod programs;
 mod search;
+#[cfg(feature = "native")]
 mod terminal;
 mod undo;
 mod update;
 mod view;
+#[cfg(feature = "native")]
 mod watch;
 mod window;
 
+#[cfg(feature = "native")]
 use anyhow::Result;
+#[cfg(feature = "native")]
 use slint::ComponentHandle;
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 
-pub use app::App;
+pub use app::{App, Outside, tell};
+pub use backend::{Rex, Screen};
 pub use cipo_ui as ui;
+#[cfg(feature = "native")]
 pub use config::Config;
 pub use edges::TableMessage;
+pub use programs::{Ask, Doing, News, Seen};
+#[cfg(feature = "native")]
 pub use programs::{
     agree_on_name, ask_programs, check_message, close_terminal, follow_session, note_turn,
     start_agent, start_terminal, stop,
 };
 pub use update::{Failed, Message, Place};
+pub use view::Focus;
 
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.
+#[cfg(feature = "native")]
 pub fn run(folder: PathBuf) -> Result<()> {
     let app = App::new(Config::new(folder)?)?;
     let _watching = app.watch()?;

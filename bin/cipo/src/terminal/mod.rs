@@ -506,3 +506,37 @@ fn picture(pixels: &[u8], width: u32, height: u32) -> Image {
         pixels, width, height,
     ))
 }
+
+impl crate::backend::Screen for Pane {
+    fn rows(&self) -> slint::ModelRc<Image> {
+        slint::ModelRc::from(self.rows.clone())
+    }
+
+    fn follow(&self, focus: Option<&Focus>) {
+        self.follow(focus);
+    }
+
+    fn resized(&self, area: (f32, f32), scale: f32) {
+        self.resized(area, scale);
+    }
+
+    fn focus(&self, focused: bool) {
+        self.focus(focused);
+    }
+
+    fn key(&self, event: &KeyEvent, down: bool) {
+        self.key(event, down);
+    }
+
+    fn mouse(&self, event: &PointerEvent, at: (f32, f32)) {
+        self.mouse(event, at);
+    }
+
+    fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32)) {
+        self.wheel(event, at);
+    }
+
+    fn open_link(&self, number: usize) {
+        Pane::open_link(self, number);
+    }
+}

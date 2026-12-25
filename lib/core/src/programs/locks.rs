@@ -2,11 +2,9 @@
 //! holder is stopped, so nobody has to notice that.
 
 use crate::files::{inside, local_folder};
+use crate::fs::{self, File, OpenOptions, TryLockError};
 use anyhow::{Result, ensure};
-use std::{
-    fs::{self, File, OpenOptions, TryLockError},
-    path::Path,
-};
+use std::path::Path;
 
 /// Released when dropped.
 #[derive(Debug)]

@@ -1,0 +1,37 @@
+# The real window in a browser: the `cipo` crate (bin/cipo) without its `native` feature, so with core's files in
+# memory and a stand-in for Rex and the programs it runs. No disk, Rex, shell or Claude Code.
+# Standalone on purpose: its WebAssembly build shouldn't touch the main workspace or `devenv test`.
+[package]
+name = "cipo-mock"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+app = { package = "cipo", path = "../bin/cipo", default-features = false }
+anyhow = "1"
+cipo-core = { path = "../lib/core" }
+fontdue = "0.9"
+slint = "1.19.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The browser's clock, which `SystemTime` doesn't reach.
+js-sys = "0.3"
+# Must match the `wasm-bindgen` CLI exactly.
+wasm-bindgen = "=0.2.130"
+
+# The `shot` program draws the window into PNG files, without a display or a browser.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+png = "0.18"
+slint = { version = "1.19.1", features = ["renderer-software"] }
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

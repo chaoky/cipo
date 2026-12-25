@@ -1,14 +1,9 @@
 //! Changing the project's files safely while other programs use them.
 
-use anyhow::{Context, Error, Result, anyhow, ensure};
-use rustix::{
-    fs::{CWD, RenameFlags, renameat_with},
-    io::Errno,
-};
+use crate::fs::{self, File, OpenOptions};
+use anyhow::{Context, Result, ensure};
 use std::{
-    fs::{self, File, OpenOptions, Permissions},
-    io::{ErrorKind, Write},
-    os::unix::fs::PermissionsExt,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -36,7 +31,7 @@ pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
     for part in name.split('/') {
         path.push(part);
         ensure!(
-            !path.is_symlink(),
+            !fs::is_symlink(&path),
             "{} is a link, and Cipó doesn't change what's behind one",
             path.display()
         );
@@ -69,7 +64,9 @@ pub(crate) fn lock_for_reading(project: &Path) -> Result<Option<File>> {
 }
 
 /// Replaces a file in one step, so nobody reads half of it.
+#[cfg(unix)]
 pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
+    use std::{fs::Permissions, io::Write, os::unix::fs::PermissionsExt};
     let folder = path.parent().context("no folder")?;
     let mut file = tempfile::Builder::new()
         .prefix(".new-")
@@ -84,17 +81,29 @@ pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Files in memory are replaced in one step anyway.
+#[cfg(not(unix))]
+pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
+    Ok(fs::write(path, text)?)
+}
+
 /// Without the name of the temporary file, which means nothing to the user.
-fn plain(error: std::io::Error) -> Error {
-    anyhow!(error.kind())
+#[cfg(unix)]
+fn plain(error: std::io::Error) -> anyhow::Error {
+    anyhow::anyhow!(error.kind())
 }
 
 /// `false` if there's something in its new place already. That stays as it is.
+#[cfg(unix)]
 pub(crate) fn move_file(from: &Path, to: &Path) -> Result<bool> {
+    use rustix::{
+        fs::{CWD, RenameFlags, renameat_with},
+        io::Errno,
+    };
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(Errno::EXIST) => Ok(false),
         // Not every file system can look and move in one step.
-        Err(Errno::INVAL | Errno::NOSYS) if !to.exists() => {
+        Err(Errno::INVAL | Errno::NOSYS) if !fs::exists(to) => {
             fs::rename(from, to)?;
             Ok(true)
         }
@@ -103,6 +112,16 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> Result<bool> {
             Ok(true)
         }
     }
+}
+
+/// Files in memory have nobody else moving them meanwhile.
+#[cfg(not(unix))]
+pub(crate) fn move_file(from: &Path, to: &Path) -> Result<bool> {
+    if fs::exists(to) {
+        return Ok(false);
+    }
+    fs::rename(from, to).with_context(|| from.display().to_string())?;
+    Ok(true)
 }
 
 /// What a file holds. `None` when there is no file.
@@ -126,7 +145,7 @@ pub(crate) fn remove(path: &Path) -> Result<()> {
 
 /// Removes a link, but not what it leads to.
 pub(crate) fn without_link(path: &Path) -> Result<()> {
-    if path.is_symlink() {
+    if fs::is_symlink(path) {
         remove(path)
     } else {
         Ok(())
@@ -144,7 +163,7 @@ pub(crate) fn local_folder(project: &Path) -> Result<PathBuf> {
     let local = inside(project, ".local")?;
     fs::create_dir_all(&local)?;
     let ignore = local.join(".gitignore");
-    if !ignore.exists() {
+    if !fs::exists(&ignore) {
         write(&ignore, "*\n")?;
     }
     Ok(local)
