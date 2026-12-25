@@ -213,26 +213,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cipo-core",
- "cipo-ui",
- "claude",
- "i-slint-backend-testing",
- "mcp-client",
- "notify",
- "rex",
- "rustix 1.1.7",
- "serde_json",
- "slint",
- "tempfile",
- "term",
- "tokio",
-]
-
-[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -778,6 +758,26 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "cipo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cipo-core",
+ "cipo-ui",
+ "claude",
+ "i-slint-backend-testing",
+ "mcp-client",
+ "notify",
+ "rex",
+ "rustix 1.1.7",
+ "serde_json",
+ "slint",
+ "tempfile",
+ "term",
+ "tokio",
 ]
 
 [[package]]

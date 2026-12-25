@@ -9,7 +9,7 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
 - `devenv up`: runs the app on a copy of `examples/bike-shop`, in `.devenv/state/bike-shop`. Delete the
   copy to start over. Saved `.slint` files reload without a rebuild; Rust edits restart it.
 - `devenv test`: clippy, tests, formatting. Run it before calling work done.
-- `slint-viewer --check crates/ui/ui`: a fast check of the UI files.
+- `slint-viewer --check lib/ui/slint`: a fast check of the UI files.
 
 ## Code style
 
@@ -25,7 +25,7 @@ Write for the reader: the flow of data should be clear at a glance.
   its pixel buffers in place, for speed.
 - Make public only what another crate uses.
 
-## How data flows in `app`
+## How data flows in `cipo`
 
 - A click, a changed file or news from Rex becomes a `Message`. `update.rs` changes the model with it
   and may return `Effect`s; `view.rs` works out what to show. Neither touches Slint, files or Rex,
@@ -55,9 +55,9 @@ Write for the reader: the flow of data should be clear at a glance.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
   They hold the node's lock (`core/src/locks.rs`), which is what stops two programs for one conversation.
 - **Only a click on Recap may message an agent**, because it costs the user a turn. `programs/recap.rs` checks
-  that the node's own agent listens, and sends it. The line it writes (`message_line` in `crates/claude`) isn't
+  that the node's own agent listens, and sends it. The line it writes (`message_line` in `lib/claude`) isn't
   documented by Claude Code, so after an update of that, run
-  `cargo test -p app --test real_claude -- --ignored`. It's free: the API is made up, in a sandbox.
+  `cargo test -p cipo --test real_claude -- --ignored`. It's free: the API is made up, in a sandbox.
   If the `claude` on the PATH is a wrapper that needs the user's home, name the real one in `CIPO_TEST_CLAUDE`.
   Other tests use `tests/fake_claude`, which counts starts and messages.
 - After starting a program, save its terminal with `programs::close::note_started`: the node may have been
@@ -84,7 +84,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
   folder each time: a restarted server reopens its old terminals as plain shells, and those can join
   the user's tmux.
 - To drive the window and take screenshots, build with
-  `SLINT_EMIT_DEBUG_INFO=1 cargo build -p app --features slint/mcp` and run with
+  `SLINT_EMIT_DEBUG_INFO=1 cargo build -p cipo --features slint/mcp` and run with
   `SLINT_MCP_PORT=<port>`. Don't put the `mcp` feature in `Cargo.toml`.
 - `devenv up` rebuilds on every saved Rust file, and doesn't always recover from one that doesn't
   compile. While the user has it open, make larger changes in a copy with a target folder of its own.
@@ -95,7 +95,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 ## Slint
 
 - `slint`, `slint-build` and `i-slint-backend-testing` must be the same version; bump them together.
-- UI files live in `crates/ui/ui`. `slint-project.json` there sets the main file and the edition.
+- UI files live in `lib/ui/slint`. `slint-project.json` there sets the main file and the edition.
 - `cipo-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
   those types. `cargo check` does.
 - Tests find elements by `accessible-label` and activate them with `accessible-action-default`. Give

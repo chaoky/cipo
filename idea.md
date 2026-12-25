@@ -302,7 +302,7 @@ Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 
 **Rex and libghostty come first.** We only write what neither of them does.
 
-Crates are split so that an edit rebuilds as little as possible. Only `ui` and `app` depend on Slint. In Cargo, `core` and `ui` are named `cipo-core` and `cipo-ui`, because a crate called `core` would shadow Rust's own.
+Crates are split so that an edit rebuilds as little as possible. The libraries are in `lib/` and the program is in `bin/cipo`. Only `ui` and `cipo` depend on Slint. In Cargo, `core` and `ui` are named `cipo-core` and `cipo-ui`, because a crate called `core` would shadow Rust's own.
 
 | Crate | Role | Depends on |
 |---|---|---|
@@ -311,8 +311,8 @@ Crates are split so that an edit rebuilds as little as possible. Only `ui` and `
 | `claude` | Starting Claude Code, hooks, the message for a recap | `core` |
 | `mcp-client` | Claude's tools: the MCP server behind `cipo mcp` | `core`, `rex`, `claude` |
 | `term` | Terminal state from `ghostty-vt`, drawn to images | |
-| `ui` | Generated Slint code | |
-| `app` | The window, and the `cipo` binary with its subcommands | All of them |
+| `ui` | Generated Slint code, from the files in `lib/ui/slint` | |
+| `cipo` | The window, and the `cipo` binary with its subcommands | All of them |
 
 | Need | Library |
 |---|---|
@@ -331,7 +331,7 @@ Crates are split so that an edit rebuilds as little as possible. Only `ui` and `
 | Agent status and its message, running command, title, directory, exit code | Rex events |
 | Terminal state, changed rows, selection, copy, scrolling, search, OSC 8 links | `ghostty-vt` |
 | Drawing text: one image per row with `cosmic-text`, only for changed rows | `term` |
-| Turning Slint's key events into Rex's, wheel steps, finding plain-text URLs | `app` |
+| Turning Slint's key events into Rex's, wheel steps, finding plain-text URLs | `cipo` |
 
 - **Drawing is fast enough on the CPU.** In a release build, a full redraw of a dense 200x60 screen took 8.6 ms, and a three-row change under 0.5 ms. Slint showed the images pixel for pixel without a display.
 - **Fonts:** `cosmic-text` doesn't read the system's choice for `monospace`, so `term` asks `fc-match`. Slint doesn't either, so note editing uses the same answer.

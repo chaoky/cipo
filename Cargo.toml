@@ -1,7 +1,8 @@
 [workspace]
 # A virtual manifest defaults to resolver 1; edition 2024 wants 3.
 resolver = "3"
-members = ["crates/*"]
+# Library crates in lib/, the program in bin/.
+members = ["bin/*", "lib/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,12 +18,12 @@ i-slint-backend-testing = "=1.19.1"
 
 # `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
-claude = { path = "crates/claude" }
-mcp-client = { path = "crates/mcp-client" }
-rex = { path = "crates/rex" }
-cipo-core = { path = "crates/core" }
-cipo-ui = { path = "crates/ui" }
-term = { path = "crates/term" }
+claude = { path = "lib/claude" }
+mcp-client = { path = "lib/mcp-client" }
+rex = { path = "lib/rex" }
+cipo-core = { path = "lib/core" }
+cipo-ui = { path = "lib/ui" }
+term = { path = "lib/term" }
 
 anyhow = "1"
 base64 = "0.22"
