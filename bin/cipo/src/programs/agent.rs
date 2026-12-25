@@ -7,7 +7,7 @@ use super::{
 use crate::Config;
 use anyhow::{Context, Result, bail};
 use cipo_core::Local;
-use claude::Opened;
+use harness::Opened;
 use mcp_client::{Readiness, Started};
 use rex::{Activity, Block, Client, Event, Events, Status};
 use std::{

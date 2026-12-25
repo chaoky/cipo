@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use cipo::Config;
 use cipo_core::Actor;
+use harness::Harness;
 use std::{env, io, path::PathBuf, sync::Arc};
 
 const USAGE: &str = "usage: cipo [project folder]
@@ -8,7 +9,7 @@ const USAGE: &str = "usage: cipo [project folder]
        cipo session  Notes which conversation is open, also started by Claude Code
        cipo turn     Notes that a conversation is in use, also started by Claude Code
        cipo message  Says whether a message may be sent now, also started by Claude Code";
-const NOT_CLAUDE: &str = "this isn't from Claude Code";
+const NOT_FROM_HARNESS: &str = "this isn't from the harness";
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
@@ -17,13 +18,15 @@ fn main() -> Result<()> {
         bail!(USAGE);
     }
     let read = |name| env::var(name).with_context(|| format!("{name} isn't set"));
-    let project = || read(claude::PROJECT).map(PathBuf::from);
+    let project = || read(harness::PROJECT).map(PathBuf::from);
+    // The hooks are told only of the one harness there is.
+    let harness = Harness::default();
     match first {
         Some(arg) if arg == "mcp" => {
             let config = Arc::new(Config::new(project()?)?);
             mcp_client::serve(mcp_client::Tools {
                 project: config.project.clone(),
-                node: read(claude::NODE)?,
+                node: read(harness::NODE)?,
                 start_agent: {
                     let config = config.clone();
                     Box::new(move |id| {
@@ -40,7 +43,7 @@ fn main() -> Result<()> {
                 },
                 stop: {
                     let config = config.clone();
-                    let by = Actor::Agent(read(claude::NODE)?);
+                    let by = Actor::Agent(read(harness::NODE)?);
                     Box::new(move |id| {
                         let (config, by) = (config.clone(), by.clone());
                         Box::pin(async move { cipo::stop(&config, &id, &by).await })
@@ -59,27 +62,27 @@ fn main() -> Result<()> {
                 }),
             })
         }
-        Some(arg) if arg == claude::SESSION_COMMAND => {
+        Some(arg) if arg == harness::SESSION_COMMAND => {
             // Nothing is printed, because Claude would read it.
             let input = io::read_to_string(io::stdin())?;
-            let opened = claude::opened(&input).context(NOT_CLAUDE)?;
-            let socket = env::var_os(claude::INBOX).map(PathBuf::from);
-            cipo::follow_session(&project()?, &read(claude::NODE)?, opened, socket)
+            let opened = harness.opened(&input).context(NOT_FROM_HARNESS)?;
+            let socket = env::var_os(harness.inbox_variable()).map(PathBuf::from);
+            cipo::follow_session(&project()?, &read(harness::NODE)?, opened, socket)
         }
-        Some(arg) if arg == claude::TURN_COMMAND => {
+        Some(arg) if arg == harness::TURN_COMMAND => {
             // An error would stop the prompt.
-            let _ = turn(project, read);
+            let _ = turn(harness, project, read);
             Ok(())
         }
-        Some(arg) if arg == claude::MESSAGE_COMMAND => {
+        Some(arg) if arg == harness::MESSAGE_COMMAND => {
             let input = io::read_to_string(io::stdin())?;
-            let receiver = claude::receiver_of(&input).context(NOT_CLAUDE)?;
+            let receiver = harness.receiver_of(&input).context(NOT_FROM_HARNESS)?;
             let config = Config::new(project()?)?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
             if let Err(reason) = runtime.block_on(cipo::check_message(&config, &receiver))? {
-                println!("{}", claude::refusal(&reason));
+                println!("{}", harness.refusal(&reason));
             }
             Ok(())
         }
@@ -89,10 +92,11 @@ fn main() -> Result<()> {
 }
 
 fn turn(
+    harness: Harness,
     project: impl Fn() -> Result<PathBuf>,
     read: impl Fn(&'static str) -> Result<String>,
 ) -> Result<()> {
     let input = io::read_to_string(io::stdin())?;
-    let session = claude::session_of(&input).context(NOT_CLAUDE)?;
-    cipo::note_turn(&project()?, &read(claude::NODE)?, session)
+    let session = harness.session_of(&input).context(NOT_FROM_HARNESS)?;
+    cipo::note_turn(&project()?, &read(harness::NODE)?, session)
 }

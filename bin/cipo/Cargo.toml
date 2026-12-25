@@ -11,7 +11,7 @@ live-preview = ["slint/live-preview"]
 
 [dependencies]
 anyhow = { workspace = true }
-claude = { workspace = true }
+harness = { workspace = true }
 mcp-client = { workspace = true }
 notify = { workspace = true }
 rex = { workspace = true }
