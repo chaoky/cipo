@@ -6,7 +6,7 @@ use super::{Doing, SESSION, from_saved};
 use crate::Config;
 use anyhow::Result;
 use cipo_core::{Kind, Local, Node, Project, session_name};
-use rex::Client;
+use rex_client::Client;
 use std::{
     collections::BTreeSet,
     time::{Duration, SystemTime, UNIX_EPOCH},

@@ -3,7 +3,7 @@
 
 use crate::Config;
 use anyhow::{Context, Result, ensure};
-use harness::{NODE, PROJECT, RECAP};
+use harness_client::{NODE, PROJECT, RECAP};
 use std::{
     fs,
     os::unix::fs::{FileTypeExt, MetadataExt},

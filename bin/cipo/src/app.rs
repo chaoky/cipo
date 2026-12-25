@@ -4,8 +4,8 @@ use crate::{
 };
 use crate::{
     backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model, programs::Ask,
-    programs::News, ui::AppWindow, update::Effect, update::Failed, update::Message,
-    update::update, view::view, window::Window,
+    programs::News, ui::AppWindow, update::Effect, update::Failed, update::Message, update::update,
+    view::view, window::Window,
 };
 use anyhow::Result;
 use cipo_core::{Actor, Command, Done, Edit, Local, Programs, Refusal, store};
@@ -100,7 +100,7 @@ pub struct App {
 #[cfg(feature = "native")]
 struct Real {
     ask: UnboundedSender<Ask>,
-    harness: harness::Harness,
+    harness: harness_client::Harness,
     /// Where the harness keeps its transcripts.
     harness_folder: PathBuf,
 }
@@ -253,15 +253,13 @@ impl App {
                     self.send(Message::Local(local));
                 }
             }
-            Effect::SaveSettings(chosen) => {
-                match store::save_settings(&self.project, chosen) {
-                    Ok(()) => self.reload(),
-                    Err(error) => {
-                        let why = format!("The settings weren't saved: {error:#}");
-                        self.send(Message::News(News::Refused(why)));
-                    }
+            Effect::SaveSettings(chosen) => match store::save_settings(&self.project, chosen) {
+                Ok(()) => self.reload(),
+                Err(error) => {
+                    let why = format!("The settings weren't saved: {error:#}");
+                    self.send(Message::News(News::Refused(why)));
                 }
-            }
+            },
             Effect::Worktree(node) => {
                 let applied = self.worktree(&node);
                 self.send(Message::Applied(applied));

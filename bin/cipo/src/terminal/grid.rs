@@ -1,6 +1,6 @@
 //! Between pixels and cells. All sizes are in physical pixels.
 
-use rex::{Place, Size};
+use rex_client::{Place, Size};
 
 /// How many cells fit, or `None` for an area too small to be laid out yet.
 pub(super) fn fit(area: (f32, f32), cell: (u32, u32)) -> Option<Size> {

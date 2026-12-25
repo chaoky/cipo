@@ -9,9 +9,9 @@ use anyhow::{Context, Result, bail};
 use cipo_core::{
     Actor, Command, Edit, Local, Names, Programs, Project, agree, session_name, store, title_in,
 };
-use harness::Opened;
+use harness_client::Opened;
 use mcp_client::{Readiness, Started};
-use rex::{Activity, Block, Client, Event, Events, Status};
+use rex_client::{Activity, Block, Client, Event, Events, Status};
 use std::{
     path::{Path, PathBuf},
     time::Duration,

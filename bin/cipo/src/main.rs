@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use cipo::Config;
 use cipo_core::Actor;
-use harness::{Harness, Hook};
+use harness_client::{Harness, Hook};
 use std::{
     env, io,
     path::{Path, PathBuf},
@@ -22,7 +22,7 @@ fn main() -> Result<()> {
         bail!(USAGE);
     }
     let read = |name| env::var(name).with_context(|| format!("{name} isn't set"));
-    let project = || read(harness::PROJECT).map(PathBuf::from);
+    let project = || read(harness_client::PROJECT).map(PathBuf::from);
     // The hooks are told only of the one harness there is.
     let harness = Harness::default();
     match first {
@@ -30,7 +30,7 @@ fn main() -> Result<()> {
             let config = Arc::new(Config::new(project()?)?);
             mcp_client::serve(mcp_client::Tools {
                 project: config.project.clone(),
-                node: read(harness::NODE)?,
+                node: read(harness_client::NODE)?,
                 start_agent: {
                     let config = config.clone();
                     Box::new(move |id| {
@@ -47,7 +47,7 @@ fn main() -> Result<()> {
                 },
                 stop: {
                     let config = config.clone();
-                    let by = Actor::Agent(read(harness::NODE)?);
+                    let by = Actor::Agent(read(harness_client::NODE)?);
                     Box::new(move |id| {
                         let (config, by) = (config.clone(), by.clone());
                         Box::pin(async move { cipo::stop(&config, &id, &by).await })
@@ -66,23 +66,23 @@ fn main() -> Result<()> {
                 }),
             })
         }
-        Some(arg) if arg == harness::SESSION_COMMAND => {
+        Some(arg) if arg == harness_client::SESSION_COMMAND => {
             // Nothing is printed, because Claude would read it.
             let input = io::read_to_string(io::stdin())?;
             let opened = harness.opened(&input).context(NOT_FROM_HARNESS)?;
             let socket = env::var_os(harness.inbox_variable()).map(PathBuf::from);
-            let (project, node) = (project()?, read(harness::NODE)?);
+            let (project, node) = (project()?, read(harness_client::NODE)?);
             cipo::follow_session(&project, &node, opened, socket)?;
             // The name can wait for the next prompt.
             let _ = tell_name(harness, &project, &node, &input, Hook::Session);
             Ok(())
         }
-        Some(arg) if arg == harness::TURN_COMMAND => {
+        Some(arg) if arg == harness_client::TURN_COMMAND => {
             // An error would stop the prompt.
             let _ = turn(harness, project, read);
             Ok(())
         }
-        Some(arg) if arg == harness::MESSAGE_COMMAND => {
+        Some(arg) if arg == harness_client::MESSAGE_COMMAND => {
             let input = io::read_to_string(io::stdin())?;
             let receiver = harness.receiver_of(&input).context(NOT_FROM_HARNESS)?;
             let config = Config::new(project()?)?;
@@ -119,7 +119,7 @@ fn turn(
 ) -> Result<()> {
     let input = io::read_to_string(io::stdin())?;
     let session = harness.session_of(&input).context(NOT_FROM_HARNESS)?;
-    let (project, node) = (project()?, read(harness::NODE)?);
+    let (project, node) = (project()?, read(harness_client::NODE)?);
     cipo::note_turn(&project, &node, session)?;
     tell_name(harness, &project, &node, &input, Hook::Turn)
 }

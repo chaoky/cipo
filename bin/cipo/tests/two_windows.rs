@@ -3,7 +3,7 @@
 use cipo::{App, Config, Message, start_agent, ui::Cipo};
 use cipo_core::{Actor, Command, Local, Program, Terminal, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
-use rex::{Block, Client, testing::Server};
+use rex_client::{Block, Client, testing::Server};
 use slint::ComponentHandle;
 use std::{fs, path::Path, time::Duration};
 

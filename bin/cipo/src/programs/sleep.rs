@@ -4,7 +4,7 @@ use super::{SESSION, close::close_noted, close::look_at, start::hold_program};
 use crate::Config;
 use anyhow::{Context, Result};
 use cipo_core::{Actor, Command, Effect, Local, Programs, store};
-use rex::{Client, Session};
+use rex_client::{Client, Session};
 
 /// Only closes the program. A refusal is an error.
 pub(super) async fn sleep(

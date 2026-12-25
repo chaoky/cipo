@@ -4,7 +4,7 @@ use super::{Ask, News, Programs, View};
 use crate::Config;
 use anyhow::{Context, Result};
 use cipo_core::Refusal;
-use rex::{Client, Size, Stream, Theme};
+use rex_client::{Client, Size, Stream, Theme};
 use std::{future, time::Duration};
 use tokio::sync::mpsc;
 

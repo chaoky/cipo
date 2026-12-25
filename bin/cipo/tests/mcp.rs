@@ -4,7 +4,7 @@ mod fake_claude;
 
 use cipo_core::store::{self, Started};
 use fake_claude::{cipo, run_hook, running, write_node};
-use harness::Harness;
+use harness_client::Harness;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -16,8 +16,8 @@ use std::{
 /// Runs one for the node "root".
 fn hook(folder: &Path, name: &str, socket: Option<&str>, input: &str) {
     let mut hook = cipo(name);
-    hook.env(harness::PROJECT, folder)
-        .env(harness::NODE, "root");
+    hook.env(harness_client::PROJECT, folder)
+        .env(harness_client::NODE, "root");
     if let Some(socket) = socket {
         hook.env(Harness::ClaudeCode.inbox_variable(), socket);
     }
@@ -98,9 +98,9 @@ fn an_agent_can_look_around_and_leave_a_note() {
     .unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_cipo"))
         .arg("mcp")
-        .env(harness::PROJECT, folder.path())
-        .env(harness::NODE, "root")
-        .env(harness::SOCKET, folder.path().join("no-rex.sock"))
+        .env(harness_client::PROJECT, folder.path())
+        .env(harness_client::NODE, "root")
+        .env(harness_client::SOCKET, folder.path().join("no-rex.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -231,9 +231,9 @@ fn two_servers_at_once_lose_nothing() {
 fn add_and_delete(folder: &std::path::Path, node: &str) {
     let mut server = Command::new(env!("CARGO_BIN_EXE_cipo"))
         .arg("mcp")
-        .env(harness::PROJECT, folder)
-        .env(harness::NODE, node)
-        .env(harness::SOCKET, folder.join("no-rex.sock"))
+        .env(harness_client::PROJECT, folder)
+        .env(harness_client::NODE, node)
+        .env(harness_client::SOCKET, folder.join("no-rex.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

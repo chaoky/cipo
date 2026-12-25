@@ -7,7 +7,7 @@ use cipo_core::{
     Kind, Local, Program, Programs, Project, Terminal,
     store::{self, Started},
 };
-use rex::{Client, Session};
+use rex_client::{Client, Session};
 
 /// What the programs of these nodes are doing. Rex needn't be there if none of them has one.
 pub async fn ask_programs(config: &Config, ids: &[String]) -> Result<Programs> {
