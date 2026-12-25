@@ -1,13 +1,23 @@
 # Cipó
 
-A native desktop mind map of agents, notes and terminals. Agents are Claude Code sessions, and
-[Rex](#rex) keeps them and the terminals running while Cipó is closed.
+A desktop frontend for Rex. Rex runs the shells and Claude Code agents and keeps them going while
+Cipó is closed. Cipó shows them as nodes on a mind map, beside markdown notes, and lets you connect,
+search, open, sleep and resume them.
+
+Cipó writes only what Rex doesn't do:
+
+| Rex | Cipó |
+|---|---|
+| Runs agents and terminals, also while Cipó is closed | The map and tree of nodes, notes and edges |
+| Reports each agent's status and each terminal's command, title and exit | Shows that status on the node, and the questions that need you |
+| Encodes keys, paste and mouse for the running program | Turns the window's key events into Rex's |
+| Keeps scrollback, about 64 MiB per terminal | Draws the terminal in Focus with `ghostty-vt` |
+| | One set of rules for changes, from the window and from Claude's tools |
 
 - **Everything is a node, and a node is a markdown file**, in the project's `.cipo/nodes/`. The
   project is plain text and works with git.
 - **Resting is free.** Only running nodes use a process. Opening a project or reading a recap starts
   no program.
-- **One set of rules.** The window and Claude's tools change nodes through the same commands.
 
 `idea.md` is the design, and `ux-overview.html` is the mock-up of what you see.
 
@@ -41,9 +51,10 @@ other subcommands, `cipo mcp`, `session`, `turn` and `message`, are started by C
 
 ### Rex
 
-Cipó needs a running Rex server, tested against rex 1.0.1. It uses the user's own one at
-`$XDG_RUNTIME_DIR/rex/server.sock`, or the socket in `CIPO_REX_SOCKET`. Start the server outside
-`devenv shell`, so that its agents and terminals aren't under the build limits.
+Cipó needs a running Rex server, tested against rex 1.0.1. It connects to the user's own one at
+`$XDG_RUNTIME_DIR/rex/server.sock`, or to the socket in `CIPO_REX_SOCKET`, and keeps a map's
+programs in one Rex session. Start the server outside `devenv shell`, so that its agents and
+terminals aren't under the build limits.
 
 The tests that start a Rex server of their own need `rex` on the `PATH`.
 
