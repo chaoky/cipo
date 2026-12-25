@@ -11,7 +11,7 @@ use std::{
     str::Lines,
 };
 
-pub fn blocks(markdown: &str) -> Vec<TextBlock> {
+pub(crate) fn blocks(markdown: &str) -> Vec<TextBlock> {
     let mut lines = markdown.lines().enumerate().peekable();
     iter::from_fn(|| next_block(&mut lines)).collect()
 }
@@ -41,21 +41,21 @@ fn next_block(lines: &mut Peekable<Enumerate<Lines>>) -> Option<TextBlock> {
 }
 
 /// The line under the mouse. Long ones wrap, so it's a guess.
-pub fn clicked_line(place: &Place) -> usize {
+pub(crate) fn clicked_line(place: &Place) -> usize {
     let last = place.lines.saturating_sub(1);
     let down = (place.share.max(0.) * place.lines as f32) as usize;
     place.line + down.min(last)
 }
 
 /// Where a line ends, in bytes. Without one, or past the last one, that's the end of the text.
-pub fn end_of_line(text: &str, line: Option<usize>) -> usize {
+pub(crate) fn end_of_line(text: &str, line: Option<usize>) -> usize {
     let ends = text.match_indices('\n').map(|(at, _)| at);
     line.and_then(|line| ends.into_iter().nth(line))
         .unwrap_or(text.len())
 }
 
 /// The text with the task on this line ticked, or unticked. `None` when there's no task.
-pub fn ticked(text: &str, line: usize) -> Option<String> {
+pub(crate) fn ticked(text: &str, line: usize) -> Option<String> {
     let content = text.lines().nth(line)?;
     let mark = match marked(content)?.0 {
         BlockKind::Task => "x",

@@ -19,7 +19,7 @@ pub struct CellSize {
 
 /// One cell's text, with everything that changes its shape.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Letter {
+pub(super) struct Letter {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
@@ -27,7 +27,7 @@ pub struct Letter {
     pub span: usize,
 }
 
-pub struct Font {
+pub(super) struct Font {
     pub cell: CellSize,
     /// From the top of the cell to the line that letters stand on.
     pub ascent: usize,
@@ -39,7 +39,7 @@ pub struct Font {
 }
 
 impl Font {
-    pub fn new(family: &str, size: f32) -> Result<Self> {
+    pub(super) fn new(family: &str, size: f32) -> Result<Self> {
         let mut font = Self {
             cell: CellSize {
                 width: 1,
@@ -56,7 +56,7 @@ impl Font {
         Ok(font)
     }
 
-    pub fn set_size(&mut self, size: f32) -> Result<()> {
+    pub(super) fn set_size(&mut self, size: f32) -> Result<()> {
         self.size = size;
         self.shaped.clear();
         let glyph = shape(&mut self.fonts, &self.family, size, &Letter::plain("M"))
@@ -82,7 +82,11 @@ impl Font {
     }
 
     /// Hands each glyph's place in the cell and its picture to `draw`.
-    pub fn glyphs(&mut self, letter: &Letter, mut draw: impl FnMut(&PhysicalGlyph, &SwashImage)) {
+    pub(super) fn glyphs(
+        &mut self,
+        letter: &Letter,
+        mut draw: impl FnMut(&PhysicalGlyph, &SwashImage),
+    ) {
         if !self.shaped.contains_key(letter) {
             if self.shaped.len() >= MAX_SHAPED {
                 self.shaped.clear();

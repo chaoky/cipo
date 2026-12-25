@@ -11,7 +11,7 @@ const END: &[u8] = b"\x1b\\";
 
 /// What to do next with the buffered bytes.
 #[derive(Debug, PartialEq)]
-pub enum Step {
+pub(crate) enum Step {
     /// This many bytes are plain output.
     Output(usize),
     /// This many bytes are a marker.
@@ -21,7 +21,7 @@ pub enum Step {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Marker {
+pub(crate) enum Marker {
     Resize {
         cols: u16,
         rows: u16,
@@ -32,18 +32,18 @@ pub enum Marker {
     Other,
 }
 
-pub struct Splitter {
+pub(crate) struct Splitter {
     prefix: Vec<u8>,
 }
 
 impl Splitter {
-    pub fn new(nonce: u64) -> Self {
+    pub(crate) fn new(nonce: u64) -> Self {
         Self {
             prefix: format!("\x1b_rex1;{nonce};").into_bytes(),
         }
     }
 
-    pub fn next(&self, bytes: &[u8]) -> Result<Step> {
+    pub(crate) fn next(&self, bytes: &[u8]) -> Result<Step> {
         if let Some(rest) = bytes.strip_prefix(&self.prefix[..]) {
             return self.marker(rest);
         }

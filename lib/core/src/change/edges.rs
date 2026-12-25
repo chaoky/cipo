@@ -8,7 +8,7 @@ use crate::{
     project::kinds::Restyle,
 };
 
-pub fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
     let find = |id: &str| allowed(now, Verb::AddEdge, id, actor);
     let node = find(&new.node)?;
     let kind = edge_kind(now.project, &new.kind)?;
@@ -87,7 +87,7 @@ fn with_note(node: &Node, way: Way, note: Node, kind: String) -> Vec<Write> {
     }
 }
 
-pub fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> {
     let from = allowed(now, Verb::RemoveEdge, &link.from, actor)?;
     let to = match now.project.find(&link.to) {
         // An edge that's there all the same can go.
@@ -115,7 +115,7 @@ pub fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> 
 
 /// Gives a kind another name or line, for every edge that has it. Without a difference, there's nothing
 /// to write.
-pub fn edit_kind(
+pub(crate) fn edit_kind(
     now: &Now,
     kind: &str,
     name: Option<&str>,

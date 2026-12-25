@@ -11,5 +11,5 @@ mod selection;
 mod stream;
 mod worker;
 
-pub use render::{CellSize, Renderer, installed_font};
+pub use render::{Renderer, installed_font};
 pub use screen::{Event, Frame, Screen};

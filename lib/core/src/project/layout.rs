@@ -1,6 +1,6 @@
 //! Where nodes go: the rows of the tree, and the cards and lines of the map.
 
-use crate::{Collapsed, Edge, Graph, Link, Node, Project, Tree};
+use crate::{Collapsed, Edge, Graph, Link, Node, Project, project::graph::Tree};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     iter,

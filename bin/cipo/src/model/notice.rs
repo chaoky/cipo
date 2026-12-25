@@ -4,23 +4,23 @@ use crate::{model::Model, model::typing::Draft, model::update::Effect};
 use cipo_core::{Refusal, Undoable};
 
 /// What can be undone, the latest first. The toast is about that one, and counts the others.
-pub type Notice = Vec<Loss>;
+pub(crate) type Notice = Vec<Loss>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Loss {
+pub(crate) enum Loss {
     Change(Undoable),
     Text(Dropped),
 }
 
 /// What the user had typed in a note and then gave up. It was never in a file, so only its toast has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Dropped {
+pub(crate) struct Dropped {
     pub node: String,
     pub draft: Draft,
 }
 
 /// Takes in what can be undone now, and tells about what was changed since the window last looked.
-pub fn follow(model: &mut Model, undo: Vec<Undoable>, at: u64) -> Option<Effect> {
+pub(crate) fn follow(model: &mut Model, undo: Vec<Undoable>, at: u64) -> Option<Effect> {
     let is_new = |change: &&Undoable| model.at < change.id && change.id <= at;
     let news = undo.iter().filter(is_new);
     let news = news.filter(|change| change.did.is_destructive(&change.by));
@@ -31,7 +31,7 @@ pub fn follow(model: &mut Model, undo: Vec<Undoable>, at: u64) -> Option<Effect>
 }
 
 /// The user gives up what they typed in a note.
-pub fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
+pub(crate) fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
     let draft = model.typing.drafts.get(node);
     let text = Dropped {
         node: node.into(),
@@ -42,7 +42,7 @@ pub fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
 
 /// Undoes what the toast is about. Without one, it only shows what would be undone, because that can be old and
 /// out of sight.
-pub fn undo(model: &mut Model) -> Vec<Effect> {
+pub(crate) fn undo(model: &mut Model) -> Vec<Effect> {
     if model.typing.conflict(None).is_some() {
         // Its question is there in place of the toast.
         return vec![];

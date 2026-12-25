@@ -3,7 +3,7 @@
 use toml_edit::{Decor, DocumentMut, Item, RawString, Table};
 
 /// What's above a table: comments that an empty line keeps apart from it, and the rest.
-pub fn split_off_loose(decor: &Decor) -> (String, String) {
+pub(crate) fn split_off_loose(decor: &Decor) -> (String, String) {
     let above = decor
         .prefix()
         .and_then(RawString::as_str)
@@ -18,7 +18,7 @@ pub fn split_off_loose(decor: &Decor) -> (String, String) {
 }
 
 /// Puts comments above the first table after this place, or at the end.
-pub fn give_to_next(file: &mut DocumentMut, place: Option<isize>, comments: &str) {
+pub(crate) fn give_to_next(file: &mut DocumentMut, place: Option<isize>, comments: &str) {
     if comments.is_empty() {
         return;
     }

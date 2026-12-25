@@ -21,13 +21,13 @@ use std::{
 };
 
 /// Everything Cipó keeps is in here, so the rest of the project's folder is the user's.
-pub fn cipo_folder(project: &Path) -> PathBuf {
+pub(crate) fn cipo_folder(project: &Path) -> PathBuf {
     project.join(".cipo")
 }
 
 /// A path inside Cipó's folder. A link on the way could lead out of the project, and a project from
 /// somebody else can bring one, so it's refused.
-pub fn inside(project: &Path, name: &str) -> Result<PathBuf> {
+pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
     let mut path = cipo_folder(project);
     for part in name.split('/') {
         path.push(part);
@@ -41,7 +41,7 @@ pub fn inside(project: &Path, name: &str) -> Result<PathBuf> {
 }
 
 /// Held while changing the project's files. Released when dropped.
-pub fn lock(project: &Path) -> Result<File> {
+pub(crate) fn lock(project: &Path) -> Result<File> {
     local_folder(project)?;
     let path = inside(project, ".local/lock")?;
     let mut options = OpenOptions::new();
@@ -56,7 +56,7 @@ pub fn lock(project: &Path) -> Result<File> {
 
 /// Waits for a change that's being made, and holds off the next one. Without a lock file, nothing has
 /// ever changed the project.
-pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
+pub(crate) fn lock_for_reading(project: &Path) -> Result<Option<File>> {
     let Ok(file) = File::open(cipo_folder(project).join(".local/lock")) else {
         return Ok(None);
     };
@@ -65,7 +65,7 @@ pub fn lock_for_reading(project: &Path) -> Result<Option<File>> {
 }
 
 /// Replaces a file in one step, so nobody reads half of it.
-pub fn write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     let folder = path.parent().context("no folder")?;
     let mut file = tempfile::Builder::new()
         .prefix(".new-")
@@ -86,7 +86,7 @@ fn plain(error: std::io::Error) -> Error {
 }
 
 /// `false` if there's something in its new place already. That stays as it is.
-pub fn move_file(from: &Path, to: &Path) -> Result<bool> {
+pub(crate) fn move_file(from: &Path, to: &Path) -> Result<bool> {
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(Errno::EXIST) => Ok(false),
         // Not every file system can look and move in one step.
@@ -102,7 +102,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<bool> {
 }
 
 /// What a file holds. `None` when there is no file.
-pub fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -111,7 +111,7 @@ pub fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 /// Removes a file, if it's still there.
-pub fn remove(path: &Path) -> Result<()> {
+pub(crate) fn remove(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != ErrorKind::NotFound => {
             Err(e).with_context(|| path.display().to_string())
@@ -121,7 +121,7 @@ pub fn remove(path: &Path) -> Result<()> {
 }
 
 /// Removes a link, but not what it leads to.
-pub fn without_link(path: &Path) -> Result<()> {
+pub(crate) fn without_link(path: &Path) -> Result<()> {
     if path.is_symlink() {
         remove(path)
     } else {
@@ -130,13 +130,13 @@ pub fn without_link(path: &Path) -> Result<()> {
 }
 
 /// Makes sure that files added to a folder, or taken out of it, stay that way after a power cut.
-pub fn sync_folder(folder: &Path) -> Result<()> {
+pub(crate) fn sync_folder(folder: &Path) -> Result<()> {
     Ok(File::open(folder)?.sync_all()?)
 }
 
 /// The folder for what only means something on this computer. It keeps itself out of git, whatever
 /// the project's own rules say.
-pub fn local_folder(project: &Path) -> Result<PathBuf> {
+pub(crate) fn local_folder(project: &Path) -> Result<PathBuf> {
     let local = inside(project, ".local")?;
     fs::create_dir_all(&local)?;
     let ignore = local.join(".gitignore");

@@ -60,7 +60,7 @@ enum Loose {
 }
 
 /// Files as they were read.
-pub struct Texts {
+pub(crate) struct Texts {
     /// By the ID of their node.
     pub nodes: HashMap<String, String>,
     pub settings: Option<String>,
@@ -153,7 +153,7 @@ impl Project {
         self.with_nodes(nodes.map(|(shelf, node)| (shelf, node.clone())).collect())
     }
 
-    pub fn nodes_folder(folder: &Path) -> PathBuf {
+    pub(crate) fn nodes_folder(folder: &Path) -> PathBuf {
         cipo_folder(folder).join("nodes")
     }
 
@@ -396,11 +396,11 @@ fn read(place: &Place, path: &Path) -> Option<Result<(Shelf, Node, String), Flaw
 }
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Notes, each with the edges it has: "a needs, b needs".
-    pub fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
+    pub(crate) fn sample(files: &[(&str, &str)]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir_all(folder.path().join(".cipo/nodes")).unwrap();
         for (id, edges) in files {

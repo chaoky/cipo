@@ -177,7 +177,7 @@ impl Verb {
     }
 
     /// A new node can have got a text or a conversation since, so that's undone by deleting it.
-    pub fn can_be_undone(self, by: &Actor) -> bool {
+    pub(crate) fn can_be_undone(self, by: &Actor) -> bool {
         self.is_destructive(by) || self == Self::AddEdge
     }
 }
@@ -211,7 +211,7 @@ pub struct Now<'a> {
 }
 
 /// For whoever doesn't ask about Resume.
-pub static NO_TALKS: Talks = Talks::new();
+pub(crate) static NO_TALKS: Talks = Talks::new();
 
 /// Something to do with a node, and why it can't be done now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -360,7 +360,7 @@ impl std::error::Error for Refusal {}
 
 /// What a command comes down to.
 #[derive(Clone, Debug)]
-pub struct Change {
+pub(crate) struct Change {
     pub verb: Verb,
     /// The node it's about. Empty for a kind of edge.
     pub node: String,
@@ -376,7 +376,7 @@ pub struct Change {
 }
 
 impl Change {
-    pub fn new(verb: Verb) -> Self {
+    pub(crate) fn new(verb: Verb) -> Self {
         Self {
             verb,
             node: String::new(),
@@ -392,7 +392,7 @@ impl Change {
 
 /// A change to the project's files. In an order that never leaves an edge to a missing node.
 #[derive(Clone, Debug)]
-pub enum Write {
+pub(crate) enum Write {
     Save(Node),
     Remove(String),
 }
@@ -451,7 +451,7 @@ fn talk(now: &Now, node: &Node) -> Talk {
 }
 
 /// Works out what a command changes, or why it can't be done.
-pub fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refusal> {
     match command {
         Command::Create(new) => create(now, new, actor),
         Command::Edit(new) => edit(now, new, actor),
@@ -560,7 +560,7 @@ fn terminal<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Terminal> {
 }
 
 /// The node, if this may be done to it.
-pub fn allowed<'a>(
+pub(crate) fn allowed<'a>(
     now: &Now<'a>,
     verb: Verb,
     id: &str,
@@ -713,7 +713,7 @@ fn create(now: &Now, new: NewNode, actor: &Actor) -> Result<Change, Refusal> {
 }
 
 /// The node that a request asks for, in the folder of the one it comes from.
-pub fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refusal> {
+pub(crate) fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refusal> {
     let title = one_line(&new.title, "A title")?;
     if new.kind != Kind::Note && !new.text.trim().is_empty() {
         let reason = "Only a note can be given a text. Agents and terminals start empty.";
@@ -731,13 +731,13 @@ pub fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refu
 }
 
 /// Names that differ only in case are one kind.
-pub fn edge_kind(project: &Project, name: &str) -> Result<String, Refusal> {
+pub(crate) fn edge_kind(project: &Project, name: &str) -> Result<String, Refusal> {
     let name = one_line(name, "A kind of edge")?;
     let known = project.find_kind(&name).map(str::to_owned);
     Ok(known.unwrap_or(name))
 }
 
-pub fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
+pub(crate) fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
     let text = text.trim();
     if text.is_empty() {
         return Err(Refusal::Wrong(format!("{what} can't be empty.")));
@@ -782,7 +782,7 @@ fn random_id(title: &str, attempt: u32) -> String {
     )
 }
 
-pub fn with_edge(node: &Node, edge: Edge) -> Node {
+pub(crate) fn with_edge(node: &Node, edge: Edge) -> Node {
     let mut node = node.clone();
     node.edges.push(edge);
     node.version += 1;
@@ -797,11 +797,11 @@ fn without_edges_to(node: &Node, id: &str) -> Node {
 }
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Flaw, Place, Running, project::graph::tests::project};
 
-    pub fn terminal_of(id: &str) -> Terminal {
+    pub(crate) fn terminal_of(id: &str) -> Terminal {
         ("s".to_owned(), format!("of {id}")).into()
     }
 

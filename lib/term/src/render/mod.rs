@@ -90,7 +90,7 @@ impl Renderer {
     }
 
     /// The cursor is an outline while the terminal doesn't have the keyboard.
-    pub fn set_focused(&mut self, focused: bool) {
+    pub(crate) fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         self.invalidate();
     }

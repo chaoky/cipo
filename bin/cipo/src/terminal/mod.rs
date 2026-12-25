@@ -25,14 +25,14 @@ const FONT: &str = "monospace";
 const FONT_SIZE: f32 = 15.;
 
 /// A node whose terminal can't be shown, for now.
-pub struct Unreadable {
+pub(crate) struct Unreadable {
     pub node: String,
     pub reason: String,
     /// Of the stream, for [`Pane::retry`].
     pub number: u64,
 }
 
-pub struct Pane {
+pub(crate) struct Pane {
     window: Weak<AppWindow>,
     screen: Arc<Screen>,
     ask: UnboundedSender<Ask>,
@@ -86,7 +86,7 @@ impl State {
 }
 
 impl Pane {
-    pub fn new(
+    pub(crate) fn new(
         window: Weak<AppWindow>,
         ask: UnboundedSender<Ask>,
         events: impl Fn(Event) + Send + 'static,
@@ -104,7 +104,7 @@ impl Pane {
     }
 
     /// Shows the terminal that's in Focus, or leaves when there is none.
-    pub fn follow(&self, focus: Option<&Focus>) {
+    pub(crate) fn follow(&self, focus: Option<&Focus>) {
         let current = self.state.borrow().showing.clone().map(|s| s.node.id);
         match focus {
             Some(Focus::Terminal {
@@ -156,7 +156,7 @@ impl Pane {
         }
     }
 
-    pub fn resized(&self, area: (f32, f32), scale: f32) {
+    pub(crate) fn resized(&self, area: (f32, f32), scale: f32) {
         let mut state = self.state.borrow_mut();
         state.area = area;
         if state.scale != scale {
@@ -170,7 +170,7 @@ impl Pane {
     }
 
     /// Something from the screen's own thread.
-    pub fn event(&self, event: Event) -> Option<Unreadable> {
+    pub(crate) fn event(&self, event: Event) -> Option<Unreadable> {
         match event {
             Event::Cell { width, height } => {
                 self.state.borrow_mut().cell = Some((width, height));
@@ -201,7 +201,7 @@ impl Pane {
     }
 
     /// Asks for a new stream, unless there is one already. An ended program would start again.
-    pub fn retry(&self, number: u64) {
+    pub(crate) fn retry(&self, number: u64) {
         let state = self.state.borrow();
         let wanted = state.number == number && !state.mode.ended;
         drop(state);
@@ -232,17 +232,17 @@ impl Pane {
         }
     }
 
-    pub fn focus(&self, focused: bool) {
+    pub(crate) fn focus(&self, focused: bool) {
         self.screen.focus(focused);
         self.send(Input::Focus(focused));
     }
 
-    pub fn key(&self, event: &KeyEvent, down: bool) {
+    pub(crate) fn key(&self, event: &KeyEvent, down: bool) {
         let mode = self.state.borrow().mode;
         self.run(input::key(event, down, mode), (0., 0.));
     }
 
-    pub fn mouse(&self, event: &PointerEvent, at: (f32, f32)) {
+    pub(crate) fn mouse(&self, event: &PointerEvent, at: (f32, f32)) {
         let mut state = self.state.borrow_mut();
         let (place, mode) = (state.place(at), state.mode);
         let act = state.pointer.follow(event, place, mode);
@@ -250,7 +250,7 @@ impl Pane {
         self.run(act, at);
     }
 
-    pub fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32)) {
+    pub(crate) fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32)) {
         let mut state = self.state.borrow_mut();
         let steps = state.wheel.turn(event.delta_y);
         let act = input::wheel(steps, state.place(at), &event.modifiers, state.mode);

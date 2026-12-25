@@ -11,14 +11,14 @@ use std::{
     thread,
 };
 
-pub const RECAP: &str = "## About\nA made-up recap";
+pub(crate) const RECAP: &str = "## About\nA made-up recap";
 
-pub struct FakeApi {
+pub(crate) struct FakeApi {
     requests: Arc<AtomicUsize>,
 }
 
 impl FakeApi {
-    pub fn start(port: u16) -> Self {
+    pub(crate) fn start(port: u16) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
         let requests = Arc::new(AtomicUsize::new(0));
         let count = requests.clone();
@@ -32,7 +32,7 @@ impl FakeApi {
     }
 
     /// How many there were that would cost something.
-    pub fn requests(&self) -> usize {
+    pub(crate) fn requests(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
     }
 }

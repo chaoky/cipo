@@ -13,7 +13,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Tab
 const GONE: &str = "outdated";
 
 /// The header without that mark. The line stays, so that errors give the right numbers.
-pub fn without_gone(header: &str) -> String {
+pub(crate) fn without_gone(header: &str) -> String {
     let is_gone = |line: &str| {
         let field = line.split_once('=');
         field.is_some_and(|(name, _)| name.trim() == GONE)
@@ -24,7 +24,7 @@ pub fn without_gone(header: &str) -> String {
 }
 
 /// Only the fields that differ are touched.
-pub fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String> {
+pub(crate) fn with_changes(header: &str, before: &Node, after: &Node) -> Result<String> {
     // The line break went with the fence below it.
     let mut fields: DocumentMut = format!("{header}\n").parse()?;
     if after.title != before.title {

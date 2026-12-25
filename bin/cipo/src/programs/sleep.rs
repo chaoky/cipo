@@ -7,7 +7,7 @@ use cipo_core::{Actor, Command, Effect, Local, Programs, store};
 use rex::{Client, Session};
 
 /// Only closes the program. A refusal is an error.
-pub async fn sleep(
+pub(super) async fn sleep(
     config: &Config,
     client: &Client,
     session: &Session,

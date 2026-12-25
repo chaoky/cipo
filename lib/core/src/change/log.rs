@@ -13,12 +13,12 @@ const OLD: &str = "log.old.jsonl";
 /// There while the latest change isn't in the log, so that nobody takes the one before it for the latest.
 const BEHIND: &str = ".local/log.behind";
 /// When it's this long, the next change starts a new one. The one before it is kept.
-pub const FULL: u64 = 8 * 1024 * 1024;
+pub(crate) const FULL: u64 = 8 * 1024 * 1024;
 /// How much of its end is read first. Most changes are shorter.
 const CHUNK: u64 = 32 * 1024;
 
 /// Adds a line, unless it's the last one already.
-pub fn append(project: &Path, line: &str, full: u64) -> Result<()> {
+pub(crate) fn append(project: &Path, line: &str, full: u64) -> Result<()> {
     let folder = local_folder(project)?;
     let path = folder.join(NAME);
     // Only a project from somebody else has a link here, and it could lead to any file.
@@ -40,12 +40,12 @@ pub fn append(project: &Path, line: &str, full: u64) -> Result<()> {
 }
 
 /// Notes that the latest change is in the log again.
-pub fn catch_up(project: &Path) -> Result<()> {
+pub(crate) fn catch_up(project: &Path) -> Result<()> {
     remove(&inside(project, BEHIND)?)
 }
 
 /// Notes that the latest change couldn't be added.
-pub fn fall_behind(project: &Path) -> Result<()> {
+pub(crate) fn fall_behind(project: &Path) -> Result<()> {
     File::create(inside(project, BEHIND)?)?;
     Ok(())
 }
@@ -57,7 +57,7 @@ fn is_behind(project: &Path) -> bool {
 
 /// The lines from the newest to the oldest. None if the last one isn't whole, or missing. They end early where the
 /// log can't be read.
-pub fn backwards(project: &Path) -> impl Iterator<Item = String> {
+pub(crate) fn backwards(project: &Path) -> impl Iterator<Item = String> {
     let folder = cipo_folder(project).join(".local");
     let names = (!is_behind(project)).then_some([NAME, OLD]);
     // Without the newer file, nobody knows what came after the older one.

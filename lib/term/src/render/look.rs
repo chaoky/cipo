@@ -14,7 +14,7 @@ const SELECTION: Rgb = [0x6b, 0x33, 0x49];
 const FAINT: u8 = 140;
 
 /// What all cells share.
-pub struct Scene {
+pub(super) struct Scene {
     foreground: Rgb,
     pub background: Rgb,
     pub cursor_color: Rgb,
@@ -22,14 +22,14 @@ pub struct Scene {
 }
 
 #[derive(Clone, Copy)]
-pub struct Cursor {
+pub(super) struct Cursor {
     pub row: u16,
     col: u16,
     shape: CursorShape,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CursorShape {
+pub(super) enum CursorShape {
     Block,
     Outline,
     Bar,
@@ -38,10 +38,10 @@ pub enum CursorShape {
 
 /// Cells of one row, without those that show nothing.
 #[derive(Default)]
-pub struct Row(pub Vec<Look>);
+pub(super) struct Row(pub Vec<Look>);
 
 #[derive(Debug)]
-pub struct Look {
+pub(super) struct Look {
     pub col: usize,
     pub foreground: Rgb,
     /// Only if it isn't the terminal's own.
@@ -54,7 +54,7 @@ pub struct Look {
 }
 
 impl Scene {
-    pub fn read(snapshot: &Snapshot, focused: bool) -> Result<Self> {
+    pub(super) fn read(snapshot: &Snapshot, focused: bool) -> Result<Self> {
         let colors = snapshot.colors()?;
         let foreground = rgb(colors.foreground);
         let cursor = snapshot.cursor()?;
@@ -87,7 +87,7 @@ impl Scene {
 
 impl Row {
     /// Replaces the cells with those of another row.
-    pub fn read(
+    pub(super) fn read(
         &mut self,
         line: &RowIteration,
         cells: &mut CellIterator,

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 /// The name of their file.
-pub const SETTINGS: &str = "cipo.toml";
+pub(crate) const SETTINGS: &str = "cipo.toml";
 
 /// What the user can choose for a project, in `.cipo/cipo.toml`. Everything has a default.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

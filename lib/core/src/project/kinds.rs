@@ -35,7 +35,7 @@ pub enum Hue {
 
 impl Pattern {
     /// In the order they're given out.
-    pub const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Solid,
         Self::Dashes,
         Self::DashDot,
@@ -145,7 +145,7 @@ fn take_rarest<T: Copy + PartialEq>(all: &[T], used: &mut Vec<T>) -> T {
 }
 
 /// What the file says about a kind. A hand can write two names that differ only in case.
-pub fn find_look<'a>(
+pub(crate) fn find_look<'a>(
     stored: &'a BTreeMap<String, StoredLook>,
     kind: &str,
 ) -> Option<&'a StoredLook> {
@@ -155,7 +155,7 @@ pub fn find_look<'a>(
 
 /// What a command wants of a kind's look.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Restyle {
+pub(crate) struct Restyle {
     pub kind: String,
     /// Its name before, if it had another.
     pub was: Option<String>,
@@ -164,7 +164,7 @@ pub struct Restyle {
 
 /// The settings after a change. As soon as anything about the kinds changes, every kind in use gets its look
 /// written down, so that no later change can make it jump. A kind that lost its last edge loses it.
-pub fn settled(before: &Project, after: &Project, restyle: Option<&Restyle>) -> Settings {
+pub(crate) fn settled(before: &Project, after: &Project, restyle: Option<&Restyle>) -> Settings {
     let names = |project: &Project| -> BTreeSet<String> {
         project
             .edge_kinds()

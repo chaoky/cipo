@@ -4,7 +4,7 @@ use rex::{Action, Key, Mods};
 use slint::platform::Key as Named;
 
 /// Rex's version of a key, or `None` for keys that mean nothing by themselves, such as Shift.
-pub fn key(text: &str, mods: Mods, action: Action) -> Option<Key> {
+pub(super) fn key(text: &str, mods: Mods, action: Action) -> Option<Key> {
     let first = text.chars().next()?;
     if let Some(name) = name(first) {
         // Slint has a key of its own for this one.
@@ -32,7 +32,7 @@ pub fn key(text: &str, mods: Mods, action: Action) -> Option<Key> {
     })
 }
 
-pub fn is(text: &str, key: Named) -> bool {
+pub(super) fn is(text: &str, key: Named) -> bool {
     text.chars().eq([char::from(key)])
 }
 

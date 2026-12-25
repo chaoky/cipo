@@ -9,7 +9,7 @@ use super::{
 use cosmic_text::{PhysicalGlyph, SwashContent, SwashImage};
 use ghostty_vt::style::Underline;
 
-pub fn row(canvas: &mut Canvas, row: &Row, scene: &Scene, font: &mut Font) {
+pub(super) fn row(canvas: &mut Canvas, row: &Row, scene: &Scene, font: &mut Font) {
     canvas.clear(scene.background);
     // Backgrounds first, so a glyph may reach over its neighbour's.
     for look in &row.0 {

@@ -10,7 +10,7 @@ use std::{
 
 /// The commands, with what was read ahead of its turn. Shared with the snapshot decoder, which
 /// waits for data by itself.
-pub struct Queue {
+pub(crate) struct Queue {
     receiver: Receiver<Command>,
     /// Commands that arrived while the decoder was waiting for data.
     pub waiting: VecDeque<Command>,
@@ -19,7 +19,7 @@ pub struct Queue {
 }
 
 impl Queue {
-    pub fn new(receiver: Receiver<Command>) -> Self {
+    pub(crate) fn new(receiver: Receiver<Command>) -> Self {
         Self {
             receiver,
             waiting: VecDeque::new(),
@@ -28,7 +28,7 @@ impl Queue {
     }
 
     /// The next command, or `Timeout` if there is none by then.
-    pub fn next(&mut self, wait: Option<Duration>) -> Result<Command, RecvTimeoutError> {
+    pub(crate) fn next(&mut self, wait: Option<Duration>) -> Result<Command, RecvTimeoutError> {
         if let Some(command) = self.waiting.pop_front() {
             return Ok(command);
         }
@@ -43,7 +43,7 @@ impl Queue {
 }
 
 /// Feeds the decoder. The end of the file means the stream was replaced or stopped.
-pub struct SnapshotReader(pub Rc<RefCell<Queue>>);
+pub(crate) struct SnapshotReader(pub Rc<RefCell<Queue>>);
 
 impl Read for SnapshotReader {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {

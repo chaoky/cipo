@@ -15,7 +15,7 @@ pub struct Graph<'a> {
 }
 
 /// A node with the nodes placed under it.
-pub struct Tree<'a> {
+pub(crate) struct Tree<'a> {
     pub node: &'a Node,
     pub children: Vec<Tree<'a>>,
 }
@@ -86,11 +86,11 @@ impl<'a> Graph<'a> {
     }
 
     /// Where a node's edges go, in the order they're in its file.
-    pub fn targets(&self, node: &Node) -> &[&'a Node] {
+    pub(crate) fn targets(&self, node: &Node) -> &[&'a Node] {
         self.targets.get(&node.id[..]).map_or(&[], Vec::as_slice)
     }
 
-    pub fn open_targets(&self, node: &Node, collapsed: &Collapsed) -> &[&'a Node] {
+    pub(crate) fn open_targets(&self, node: &Node, collapsed: &Collapsed) -> &[&'a Node] {
         if collapsed.contains(&node.id) {
             &[]
         } else {
@@ -107,7 +107,7 @@ impl<'a> Graph<'a> {
     }
 
     /// A tree for each root, with every node in one place only: the first that leads to it.
-    pub fn trees(&self, collapsed: &Collapsed) -> Vec<Tree<'a>> {
+    pub(crate) fn trees(&self, collapsed: &Collapsed) -> Vec<Tree<'a>> {
         let mut placed = self.roots.iter().map(|root| &root.id[..]).collect();
         self.roots
             .iter()
@@ -182,13 +182,13 @@ fn targets<'a>(
 }
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Edge, Kind, Settings};
     use std::path::PathBuf;
 
     /// Nodes named by letters, and where their edges go. A word after `:` is another kind.
-    pub fn project(nodes: &[(&str, &str)]) -> Project {
+    pub(crate) fn project(nodes: &[(&str, &str)]) -> Project {
         let edges = |targets: &str| {
             let edge = |target: &str| {
                 let (to, kind) = target.split_once(':').unwrap_or((target, "leads to"));

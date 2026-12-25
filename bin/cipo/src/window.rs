@@ -17,7 +17,7 @@ use std::rc::Rc;
 /// Here, a key took about 30 ms.
 const MAX_COLORED: usize = 8_000;
 
-pub struct Window {
+pub(crate) struct Window {
     pub ui: AppWindow,
     kinds: Rc<VecModel<ui::EdgeKind>>,
     rows: Rc<VecModel<ui::TreeRow>>,
@@ -31,7 +31,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(project: &str) -> Result<Self> {
+    pub(crate) fn new(project: &str) -> Result<Self> {
         let window = Self {
             ui: AppWindow::new()?,
             kinds: Rc::default(),
@@ -87,11 +87,11 @@ impl Window {
         });
     }
 
-    pub fn cipo(&self) -> Cipo<'_> {
+    pub(crate) fn cipo(&self) -> Cipo<'_> {
         Cipo::get(&self.ui)
     }
 
-    pub fn show(&self, shown: Shown) {
+    pub(crate) fn show(&self, shown: Shown) {
         let cipo = self.cipo();
         replace(&self.kinds, shown.kinds, |a, b| a.name == b.name);
         cipo.set_followed(shown.followed);
@@ -186,7 +186,7 @@ impl Window {
         slint::format!("{out}\n{kind}\n{node}")
     }
 
-    pub fn focus_field(&self, field: Field) {
+    pub(crate) fn focus_field(&self, field: Field) {
         let name = match field {
             Field::Kind => "kind",
             Field::Node => "node",
@@ -194,16 +194,16 @@ impl Window {
         self.give_keyboard(Keyboard::Link, name.into());
     }
 
-    pub fn focus_kind(&self, row: &str) {
+    pub(crate) fn focus_kind(&self, row: &str) {
         self.give_keyboard(Keyboard::Edge, part(row, "kind"));
     }
 
-    pub fn focus_other(&self, row: &str) {
+    pub(crate) fn focus_other(&self, row: &str) {
         self.give_keyboard(Keyboard::Edge, part(row, "node"));
     }
 
     /// After a row of the table has gone.
-    pub fn go_on(&self, gone: &str, next: Option<&str>) {
+    pub(crate) fn go_on(&self, gone: &str, next: Option<&str>) {
         let cipo = self.cipo();
         if cipo.get_keyboard() != Keyboard::Edge || !is_part_of(&cipo.get_keyboard_key(), gone) {
             return;
@@ -221,16 +221,16 @@ impl Window {
     }
 
     /// The keyboard stays in the search field.
-    pub fn show_match(&self, node: &str) {
+    pub(crate) fn show_match(&self, node: &str) {
         self.step(ui::SearchStep::Show, Some(node));
     }
 
     /// To where the tree and the map were before the search.
-    pub fn go_back(&self) {
+    pub(crate) fn go_back(&self) {
         self.step(ui::SearchStep::GoBack, None);
     }
 
-    pub fn stay_at(&self, node: Option<&str>) {
+    pub(crate) fn stay_at(&self, node: Option<&str>) {
         self.step(ui::SearchStep::Stay, node);
     }
 
@@ -255,14 +255,14 @@ impl Window {
     }
 
     /// The keyboard goes there too, as after a click on that row.
-    pub fn show_row(&self, key: &str) {
+    pub(crate) fn show_row(&self, key: &str) {
         if let Some(at) = self.rows.iter().position(|row| row.key == key) {
             self.scroll_to(at as i32);
         }
         self.give_keyboard(Keyboard::Row, key.into());
     }
 
-    pub fn show_edge(&self, row: &str) {
+    pub(crate) fn show_edge(&self, row: &str) {
         if let Some(at) = self.edges.iter().position(|edge| edge.key == row) {
             self.ui.invoke_reveal_edge(at as i32);
         }
@@ -329,14 +329,14 @@ impl Window {
     }
 
     /// Moves the map if the selected card isn't in view.
-    pub fn reveal_selected(&self) {
+    pub(crate) fn reveal_selected(&self) {
         if let Some(card) = self.cards.iter().find(|card| card.selected) {
             self.ui.invoke_reveal(card);
         }
     }
 
     /// Scrolls the tree if the selected row isn't in view.
-    pub fn reveal_row(&self) {
+    pub(crate) fn reveal_row(&self) {
         self.scroll_to(self.cipo().get_selected_at());
     }
 
@@ -348,7 +348,7 @@ impl Window {
     }
 
     /// The colours that programs in a terminal see.
-    pub fn terminal_theme(&self) -> rex::Theme {
+    pub(crate) fn terminal_theme(&self) -> rex::Theme {
         let theme = Theme::get(&self.ui);
         rex::Theme {
             foreground: rgb(theme.get_terminal_text()),
@@ -357,7 +357,7 @@ impl Window {
         }
     }
 
-    pub fn on_message(&self, send: impl Fn(Message) + Clone + 'static) {
+    pub(crate) fn on_message(&self, send: impl Fn(Message) + Clone + 'static) {
         let cipo = self.cipo();
         let with_text = |message: fn(String) -> Message| {
             let send = send.clone();
@@ -437,7 +437,7 @@ impl Window {
     }
 
     /// `with` runs something with the terminal in Focus.
-    pub fn on_terminal(&self, with: impl Fn(&dyn Fn(&Pane)) + Clone + 'static) {
+    pub(crate) fn on_terminal(&self, with: impl Fn(&dyn Fn(&Pane)) + Clone + 'static) {
         let cipo = self.cipo();
         with(&|pane| cipo.set_screen(ModelRc::from(pane.rows.clone())));
         cipo.on_screen_resized({

@@ -23,7 +23,7 @@ enum Ink {
 
 type Piece<'a> = (Ink, &'a str);
 
-pub fn styled(text: &str, theme: &Theme) -> StyledText {
+pub(crate) fn styled(text: &str, theme: &Theme) -> StyledText {
     let markdown = markdown(text, &|ink| color(ink, theme));
     // Without colours, but still the right text.
     StyledText::from_markdown(&markdown).unwrap_or_else(|_| StyledText::from_plain_text(text))

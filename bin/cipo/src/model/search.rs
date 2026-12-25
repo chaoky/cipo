@@ -10,7 +10,7 @@ use std::{collections::HashSet, mem};
 
 /// Something is typed in the search field.
 #[derive(Default)]
-pub struct Search {
+pub(crate) struct Search {
     pub text: String,
     query: Query,
     /// The nodes to look in, archived or not.
@@ -40,7 +40,7 @@ struct Text {
     text: SearchText,
 }
 
-pub fn typed(model: &mut Model, text: String) -> Vec<Effect> {
+pub(crate) fn typed(model: &mut Model, text: String) -> Vec<Effect> {
     if text.is_empty() {
         return clear(model);
     }
@@ -60,7 +60,7 @@ pub fn typed(model: &mut Model, text: String) -> Vec<Effect> {
 }
 
 /// The tree and the map show another kind of edge. The selected node comes into sight there, and stays.
-pub fn follow(model: &mut Model) {
+pub(crate) fn follow(model: &mut Model) {
     let has_selected = model.selected.is_some();
     if let Some(search) = &mut model.search {
         search.kept_closed.clear();
@@ -71,7 +71,7 @@ pub fn follow(model: &mut Model) {
 }
 
 /// The tree shows the archive now, or the other nodes again.
-pub fn swapped(model: &mut Model) -> Vec<Effect> {
+pub(crate) fn swapped(model: &mut Model) -> Vec<Effect> {
     let Some(search) = &mut model.search else {
         return vec![];
     };
@@ -83,7 +83,7 @@ pub fn swapped(model: &mut Model) -> Vec<Effect> {
 }
 
 /// The nodes have changed.
-pub fn reload(model: &mut Model) {
+pub(crate) fn reload(model: &mut Model) {
     if let Some(search) = &mut model.search {
         search.texts = texts(&model.project);
     }
@@ -127,7 +127,7 @@ fn show_first(model: &mut Model) -> Vec<Effect> {
 }
 
 /// Selects it on the map, because in Focus each one would start its program.
-pub fn next_match(model: &mut Model, back: bool) -> Vec<Effect> {
+pub(crate) fn next_match(model: &mut Model, back: bool) -> Vec<Effect> {
     let shown = model.search.as_ref().and_then(Search::shown);
     let shown = shown.filter(|_| !back).map(Into::into);
     let found = shown.or_else(|| next(model, &model.tree(), back, |node| is_match(model, node)));
@@ -141,7 +141,7 @@ pub fn next_match(model: &mut Model, back: bool) -> Vec<Effect> {
 }
 
 /// Everything is as before the search, unless the user went somewhere.
-pub fn clear(model: &mut Model) -> Vec<Effect> {
+pub(crate) fn clear(model: &mut Model) -> Vec<Effect> {
     let Some(search) = model.search.take() else {
         return vec![];
     };
@@ -156,7 +156,7 @@ pub fn clear(model: &mut Model) -> Vec<Effect> {
 }
 
 /// In the order of the tree, from the selected node on and round again.
-pub fn next(
+pub(crate) fn next(
     model: &Model,
     graph: &Graph,
     back: bool,
@@ -178,7 +178,7 @@ fn is_match(model: &Model, node: &Node) -> bool {
 }
 
 /// Whether the user looks for something else. The selected node can always be found.
-pub fn is_dim(model: &Model, node: &Node) -> bool {
+pub(crate) fn is_dim(model: &Model, node: &Node) -> bool {
     let is_on = model.search.as_ref().is_some_and(Search::is_on);
     let is_added = |search: &Search| search.added.contains(&node.id);
     let is_added = model.search.as_ref().is_some_and(is_added);
@@ -186,7 +186,7 @@ pub fn is_dim(model: &Model, node: &Node) -> bool {
 }
 
 /// The user has added an edge, and maybe a node with it.
-pub fn added(model: &mut Model, before: &Project) {
+pub(crate) fn added(model: &mut Model, before: &Project) {
     let nodes = model.project.nodes.iter();
     let new = nodes.filter(|node| before.get(&node.id).is_none());
     if let Some(search) = &mut model.search {
@@ -195,7 +195,7 @@ pub fn added(model: &mut Model, before: &Project) {
 }
 
 /// The user has decided about this node, so it stays like that after the search.
-pub fn toggled(model: &mut Model, id: &str) {
+pub(crate) fn toggled(model: &mut Model, id: &str) {
     let is_closed = model.collapsed.contains(id);
     let sees_selected = !hides_selected(model);
     if let Some(search) = &mut model.search {
@@ -239,12 +239,12 @@ impl Search {
         !self.query.is_empty()
     }
 
-    pub fn finds_nothing(&self) -> bool {
+    pub(crate) fn finds_nothing(&self) -> bool {
         self.is_on() && self.matches.is_empty() && self.in_archive == 0
     }
 
     /// How many matches only the archive has, while it isn't open.
-    pub fn in_archive(&self) -> usize {
+    pub(crate) fn in_archive(&self) -> usize {
         self.in_archive
     }
 
@@ -254,7 +254,7 @@ impl Search {
     }
 
     /// The user has selected something.
-    pub fn go(&mut self) {
+    pub(crate) fn go(&mut self) {
         self.shown = None;
         self.has_gone = true;
         self.keeps_selected = true;

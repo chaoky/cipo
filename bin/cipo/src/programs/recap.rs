@@ -20,7 +20,7 @@ use tokio::{
 const PATIENCE: Duration = Duration::from_secs(1);
 
 /// Claude Code doesn't answer, so this only says whether the message was handed over.
-pub async fn ask(config: &Config, node: &str, socket: &Path) -> Result<()> {
+pub(super) async fn ask(config: &Config, node: &str, socket: &Path) -> Result<()> {
     timeout(PATIENCE, send(config, node, socket)).await?
 }
 

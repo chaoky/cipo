@@ -1,6 +1,6 @@
 //! Which nodes a new edge could lead to, or come from.
 
-use crate::{Graph, Node, Project, Tree, Way};
+use crate::{Graph, Node, Project, Way, project::graph::Tree};
 use std::collections::{HashMap, HashSet};
 
 /// How soon a node is offered.

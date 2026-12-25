@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 /// A second press within this time selects a word, and a third one the line.
 const REPEAT: Duration = Duration::from_millis(400);
 
-pub struct Selector {
+pub(crate) struct Selector {
     gesture: Gesture,
     clock: Instant,
     pressed: bool,
 }
 
 impl Selector {
-    pub fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         Ok(Self {
             gesture: Gesture::new()?,
             clock: Instant::now(),
@@ -27,7 +27,13 @@ impl Selector {
         })
     }
 
-    pub fn press(&mut self, terminal: &mut Terminal, size: CellSize, x: f64, y: f64) -> Result<()> {
+    pub(crate) fn press(
+        &mut self,
+        terminal: &mut Terminal,
+        size: CellSize,
+        x: f64,
+        y: f64,
+    ) -> Result<()> {
         let cell = terminal.grid_ref(cell_at(terminal, size, x, y)?)?;
         let mut event = PressEvent::new()?;
         event
@@ -41,7 +47,13 @@ impl Selector {
         Ok(())
     }
 
-    pub fn drag(&mut self, terminal: &mut Terminal, size: CellSize, x: f64, y: f64) -> Result<()> {
+    pub(crate) fn drag(
+        &mut self,
+        terminal: &mut Terminal,
+        size: CellSize,
+        x: f64,
+        y: f64,
+    ) -> Result<()> {
         if !self.pressed {
             return Ok(());
         }
@@ -60,7 +72,7 @@ impl Selector {
     }
 }
 
-pub fn selected_text(terminal: &Terminal) -> Result<Option<String>> {
+pub(crate) fn selected_text(terminal: &Terminal) -> Result<Option<String>> {
     let options = FormatOptions::new().with_trim(true).with_unwrap(true);
     let text = terminal.format_selection_alloc(options)?;
     Ok(text.map(|text| String::from_utf8_lossy(&text).into_owned()))

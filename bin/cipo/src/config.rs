@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use std::{env, fs, path::PathBuf};
 
 /// Its folder, among the files for this computer.
-pub const PLUGIN: &str = "claude-plugin";
+pub(crate) const PLUGIN: &str = "claude-plugin";
 
 #[derive(Clone, Debug)]
 pub struct Config {

@@ -24,7 +24,7 @@ use std::{
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What to start.
-pub struct Wanted<'a> {
+pub(super) struct Wanted<'a> {
     pub id: &'a str,
     /// The node and its folder as they were last read, for when its file can't be read now.
     pub known: Option<(&'a Node, &'a Path)>,
@@ -33,7 +33,7 @@ pub struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    pub fn new(id: &'a str) -> Self {
+    pub(super) fn new(id: &'a str) -> Self {
         Self {
             id,
             known: None,
@@ -44,7 +44,7 @@ impl<'a> Wanted<'a> {
 }
 
 /// A node's program, whoever started it.
-pub struct On {
+pub(super) struct On {
     pub node: Node,
     pub block: Block,
     pub claude_session: Option<String>,
@@ -52,7 +52,7 @@ pub struct On {
 
 /// Starts a node's program, unless it runs already. Two of them would write to the same conversation, so
 /// only one at a time gets to decide that.
-pub async fn start(
+pub(super) async fn start(
     config: &Config,
     client: &Client,
     session: &Session,
@@ -117,7 +117,7 @@ pub async fn start_terminal(config: &Config, id: &str) -> Result<()> {
 }
 
 /// Whoever has this is the only one who starts or closes the node's program.
-pub async fn hold_program(config: &Config, id: &str) -> Result<Held> {
+pub(super) async fn hold_program(config: &Config, id: &str) -> Result<Held> {
     let since = Instant::now();
     loop {
         if let Some(held) = try_hold(&config.project, id)? {

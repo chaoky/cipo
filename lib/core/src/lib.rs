@@ -8,7 +8,7 @@ mod project;
 
 pub use change::command::{
     Action, Actor, Command, Detail, Edit, Effect, Link, NewEdge, NewNode, Now, Other, Program,
-    Programs, Refusal, Source, Verb, Way, allowed, available,
+    Programs, Refusal, Source, Verb, Way, available,
 };
 pub use change::entry::Place;
 pub use change::store;
@@ -16,7 +16,7 @@ pub use change::undo::Undoable;
 pub use files::local::{Local, Running, Terminal, write_local};
 pub use files::locks;
 pub use files::settings::Settings;
-pub use project::graph::{Collapsed, Graph, Tree};
+pub use project::graph::{Collapsed, Graph};
 pub use project::kinds::{Hue, Look, Pattern, is_same_kind, label, renamed};
 pub use project::layout;
 pub use project::node::{Edge, Kind, Node, Version, plain};

@@ -21,7 +21,7 @@ use std::{
 /// At most this often is a frame sent, however fast the program prints.
 const FRAME: Duration = Duration::from_millis(8);
 
-pub struct Worker<'a> {
+pub(crate) struct Worker<'a> {
     queue: Rc<RefCell<Queue>>,
     events: &'a dyn Fn(Event),
     renderer: Renderer,
@@ -33,7 +33,7 @@ pub struct Worker<'a> {
 }
 
 impl<'a> Worker<'a> {
-    pub fn new(
+    pub(crate) fn new(
         family: &str,
         size: f32,
         receiver: Receiver<Command>,
@@ -53,7 +53,7 @@ impl<'a> Worker<'a> {
     }
 
     /// Until there is nobody left to give commands.
-    pub fn run(mut self) {
+    pub(crate) fn run(mut self) {
         let mut dirty = false;
         let mut last = Instant::now() - FRAME;
         loop {

@@ -27,7 +27,7 @@ pub struct RenamedKind {
     pub to: String,
 }
 
-pub struct Model {
+pub(crate) struct Model {
     pub project: Project,
     /// Which terminals belong to the nodes. It can be a little old, and only decides what's greyed out.
     pub local: Local,
@@ -69,14 +69,14 @@ pub struct Model {
 
 /// Whether the window may close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Closing {
+pub(crate) enum Closing {
     No,
     /// It stayed open once, because something isn't saved.
     Warned,
     Yes,
 }
 
-pub enum LostName {
+pub(crate) enum LostName {
     /// The step that the user left the name with is still to come.
     Leaving(String),
     /// Gone with the next thing they do.
@@ -98,7 +98,7 @@ impl LostName {
 }
 
 #[derive(Default)]
-pub struct Problems {
+pub(crate) struct Problems {
     /// What the user just asked for wasn't done, or not all of it. Gone with the next thing they do.
     pub refused: Option<String>,
     /// A new name that wasn't saved, and why. Apart from `refused`, because it comes from the very step that
@@ -116,7 +116,7 @@ pub struct Problems {
     pub mistakes: Vec<Flaw>,
 }
 
-pub struct Unopened {
+pub(crate) struct Unopened {
     pub node: String,
     pub why: NotOpen,
     pub problem: String,
@@ -124,7 +124,7 @@ pub struct Unopened {
 
 /// Why a node isn't open in Focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotOpen {
+pub(crate) enum NotOpen {
     /// Its program didn't start, so there's none.
     DidNotStart,
     /// What it shows can't be read.
@@ -133,7 +133,7 @@ pub enum NotOpen {
 
 impl Model {
     /// What was changed before the window opened can be undone, but it's no news.
-    pub fn new(loaded: Loaded) -> Self {
+    pub(crate) fn new(loaded: Loaded) -> Self {
         let Loaded {
             project,
             local,
@@ -171,12 +171,12 @@ impl Model {
     }
 
     /// The nodes on the map, as the followed kind connects them.
-    pub fn graph(&self) -> Graph<'_> {
+    pub(crate) fn graph(&self) -> Graph<'_> {
         Graph::new(&self.project, &self.followed)
     }
 
     /// The nodes in the tree.
-    pub fn tree(&self) -> Graph<'_> {
+    pub(crate) fn tree(&self) -> Graph<'_> {
         if self.archive {
             Graph::archive(&self.project, &self.followed)
         } else {
@@ -185,27 +185,27 @@ impl Model {
     }
 
     /// Every kind to choose from. The followed one is there too when its last edge is gone.
-    pub fn kinds(&self) -> Vec<&str> {
+    pub(crate) fn kinds(&self) -> Vec<&str> {
         let used = self.project.edge_kinds();
         let gone = Some(&self.followed[..]).filter(|kind| !used.contains(kind));
         used.into_iter().chain(gone).collect()
     }
 
     /// It can be archived.
-    pub fn selected(&self) -> Option<&Node> {
+    pub(crate) fn selected(&self) -> Option<&Node> {
         self.project.node(self.selected.as_deref()?)
     }
 
-    pub fn is_archived(&self, node: &Node) -> bool {
+    pub(crate) fn is_archived(&self, node: &Node) -> bool {
         self.project.archived(&node.id).is_some()
     }
 
-    pub fn is_selected(&self, node: &Node) -> bool {
+    pub(crate) fn is_selected(&self, node: &Node) -> bool {
         self.selected.as_ref() == Some(&node.id)
     }
 
     /// What a node's program is doing. Without Rex, nobody knows. An archived one's is about to close.
-    pub fn doing(&self, node: &Node) -> Option<&Doing> {
+    pub(crate) fn doing(&self, node: &Node) -> Option<&Doing> {
         let seen = self.seen(node).filter(|_| !self.is_archived(node));
         seen.map(|seen| &seen.doing)
     }
@@ -217,7 +217,7 @@ impl Model {
     }
 
     /// What the rules need to know about programs.
-    pub fn known_programs(&self) -> Programs {
+    pub(crate) fn known_programs(&self) -> Programs {
         let nodes = self.project.all();
         nodes
             .filter_map(|node| self.seen(node))
@@ -226,7 +226,7 @@ impl Model {
     }
 
     /// Everything the user can do with a node, and why not.
-    pub fn actions(&self, node: &Node) -> Vec<Action> {
+    pub(crate) fn actions(&self, node: &Node) -> Vec<Action> {
         let now = Now {
             project: &self.project,
             local: &self.local,
@@ -237,7 +237,7 @@ impl Model {
         available(&now, node, &self.followed, &Actor::User)
     }
 
-    pub fn action(&self, verb: Verb, node: &str) -> Option<Action> {
+    pub(crate) fn action(&self, verb: Verb, node: &str) -> Option<Action> {
         let node = self.project.node(node)?;
         let mut actions = self.actions(node).into_iter();
         actions.find(|action| action.verb == verb)
@@ -251,37 +251,37 @@ impl Model {
     }
 
     /// Whether an agent's conversation can go on.
-    pub fn talk(&self, node: &Node) -> Talk {
+    pub(crate) fn talk(&self, node: &Node) -> Talk {
         let running = self.running(node);
         let session = running.and_then(|running| running.claude_session.as_ref());
         let has_transcript = session.is_some_and(|session| self.transcripts.contains(session));
         talk(node, running, has_transcript)
     }
 
-    pub fn running(&self, node: &Node) -> Option<&Running> {
+    pub(crate) fn running(&self, node: &Node) -> Option<&Running> {
         self.local.nodes.get(&node.id)
     }
 
     /// Whether its program hasn't ended, as last told.
-    pub fn is_on(&self, node: &str) -> bool {
+    pub(crate) fn is_on(&self, node: &str) -> bool {
         let seen = self.programs.get(node);
         seen.is_some_and(|seen| seen.doing != Doing::Ended)
     }
 
     /// How many agents are at work. Idle ones, and those that wait for the user, aren't.
-    pub fn working(&self) -> usize {
+    pub(crate) fn working(&self) -> usize {
         let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
         agents
             .filter(|node| matches!(self.doing(node), Some(Doing::Working(_))))
             .count()
     }
 
-    pub fn needs_you(&self, node: &Node) -> bool {
+    pub(crate) fn needs_you(&self, node: &Node) -> bool {
         matches!(self.doing(node), Some(Doing::NeedsYou(_)))
     }
 
     /// A sleeping agent with a recap shows that instead.
-    pub fn has_terminal(&self, node: &Node) -> bool {
+    pub(crate) fn has_terminal(&self, node: &Node) -> bool {
         match node.kind {
             _ if self.is_archived(node) => false,
             Kind::Note => false,
@@ -301,7 +301,7 @@ impl Model {
 }
 
 /// Everything that's wrong in the files of a project that can be used all the same.
-pub fn mistakes(project: &Project) -> Vec<Flaw> {
+pub(crate) fn mistakes(project: &Project) -> Vec<Flaw> {
     let settings = unusable_settings(project).map(|reason| Flaw {
         place: Place::Settings,
         reason,
@@ -322,14 +322,14 @@ fn unusable_settings(project: &Project) -> Option<String> {
 
 impl Problems {
     /// The user has done something else.
-    pub fn go_on(&mut self) {
+    pub(crate) fn go_on(&mut self) {
         self.refused = None;
         self.broken = None;
         self.lost_name = self.lost_name.take().and_then(LostName::after_step);
     }
 
     /// First what the user waits for, and then the worst. `unsaved` is about what they typed.
-    pub fn all<'a>(&'a self, unsaved: &'a [String]) -> Vec<&'a str> {
+    pub(crate) fn all<'a>(&'a self, unsaved: &'a [String]) -> Vec<&'a str> {
         let unopened = self.unopened.iter().map(|unopened| &unopened.problem);
         self.refused
             .iter()

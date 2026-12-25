@@ -36,7 +36,7 @@ pub enum News {
     Unreached(String),
 }
 
-pub enum Ask {
+pub(crate) enum Ask {
     View(Box<View>),
     /// Stop showing. The program goes on.
     Leave,
@@ -62,7 +62,7 @@ pub enum Ask {
 }
 
 /// A node's terminal, to be shown on a screen.
-pub struct View {
+pub(crate) struct View {
     pub number: u64,
     pub node: Node,
     pub dir: PathBuf,
@@ -76,7 +76,7 @@ pub struct View {
 type Asked = mpsc::UnboundedReceiver<Ask>;
 
 /// Dropping the sender ends the thread, but no program.
-pub fn start(
+pub(crate) fn start(
     config: Config,
     theme: Theme,
     news: impl Fn(News) + Send + 'static,

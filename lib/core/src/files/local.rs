@@ -183,14 +183,14 @@ impl Local {
     }
 
     /// The opposite, for a terminal that couldn't be closed. The node may have got another one since.
-    pub fn give_back(&mut self, node: &str, terminal: &Terminal) {
+    pub(crate) fn give_back(&mut self, node: &str, terminal: &Terminal) {
         if let Some(running) = self.nodes.get_mut(node) {
             running.terminal.get_or_insert_with(|| terminal.clone());
         }
     }
 
     /// Takes these terminals from their node, to be closed. Doing this twice is the same as once.
-    pub fn put_to_sleep(&mut self, terminals: &[Terminal]) {
+    pub(crate) fn put_to_sleep(&mut self, terminals: &[Terminal]) {
         for terminal in terminals {
             self.release(terminal);
             if !self.closing.contains(terminal) {

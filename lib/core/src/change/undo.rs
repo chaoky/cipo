@@ -50,7 +50,7 @@ impl From<Entry> for Undoable {
 
 /// The changes that can be taken back one after the other, the latest first. What's impossible is left out. A
 /// log that's missing or damaged offers nothing, and stops nothing.
-pub fn undoables(folder: &Path, project: &Project) -> Vec<Undoable> {
+pub(crate) fn undoables(folder: &Path, project: &Project) -> Vec<Undoable> {
     let mut draft = Draft::new(project);
     let entries = standing(folder).take(MOST);
     let possible = entries.filter(|entry| {
@@ -72,7 +72,7 @@ pub fn own_latest(folder: &Path, agent: &str) -> Option<Undoable> {
 
 /// The change that they were offered, if it's still there and they may take it back. An agent may not once
 /// somebody has made another one to the same node, even if that one led back to how the agent left it.
-pub fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, Refusal> {
+pub(crate) fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, Refusal> {
     let mut later = vec![];
     let entry = standing(folder).find_map(|entry| {
         if entry.id == offer.id {
@@ -140,7 +140,7 @@ fn read(line: &str) -> Option<Entry> {
 }
 
 /// The project while one change after the other is taken back, without its files.
-pub struct Draft<'a> {
+pub(crate) struct Draft<'a> {
     nodes: BTreeMap<String, Node>,
     /// Those of them that are in the archive.
     archived: BTreeSet<String>,
@@ -149,7 +149,7 @@ pub struct Draft<'a> {
 }
 
 /// What a change is replaced with.
-pub struct Earlier {
+pub(crate) struct Earlier {
     /// By ID, and `None` if it isn't there. A node comes before the edges to it.
     nodes: Vec<(String, Option<Node>)>,
     /// Where nodes go that were somewhere else, or not there.
@@ -158,7 +158,7 @@ pub struct Earlier {
 }
 
 impl<'a> Draft<'a> {
-    pub fn new(project: &'a Project) -> Self {
+    pub(crate) fn new(project: &'a Project) -> Self {
         let nodes = project.all();
         let archived = project.archived.iter();
         Self {
@@ -195,7 +195,7 @@ impl<'a> Draft<'a> {
     }
 
     /// How it would be without this change, or why that can't be.
-    pub fn without(&self, entry: &Entry) -> Result<Earlier, Refusal> {
+    pub(crate) fn without(&self, entry: &Entry) -> Result<Earlier, Refusal> {
         let files = entry.files.iter().rev();
         let nodes = files.filter_map(|file| Some((file.path.node()?.1, file)));
         let nodes = nodes.map(|(id, file)| {
@@ -432,7 +432,7 @@ fn edges_before(before: &[Edge], after: &[Edge], now: &[Edge]) -> Option<Vec<Edg
 }
 
 /// What to write, so that a node is there again before the edges to it are.
-pub fn files(
+pub(crate) fn files(
     folder: &Path,
     entry: &Entry,
     earlier: Earlier,

@@ -35,7 +35,7 @@ Write for the reader: the flow of data should be clear at a glance.
 - **Types over loose values.** An enum or a named struct, not a pair, a flag or a piece of text.
 - **Iterators** over loops that build something up, unless a plain loop reads better. `term` changes
   its pixel buffers in place, for speed.
-- Make public only what another crate uses.
+- Make public only what another crate uses. The `unreachable_pub` lint, on in every crate but `ui`, warns about the rest.
 
 ## How data flows in `cipo`
 

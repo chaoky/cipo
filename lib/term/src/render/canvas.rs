@@ -1,17 +1,17 @@
 use super::Rgb;
 
 /// Bytes: red, green, blue and an alpha that is always full.
-pub const PIXEL: usize = 4;
+pub(super) const PIXEL: usize = 4;
 
 /// One row's pixels, with the drawing limited to its edges.
-pub struct Canvas<'a> {
+pub(super) struct Canvas<'a> {
     pixels: &'a mut [u8],
     width: usize,
     height: usize,
 }
 
 impl<'a> Canvas<'a> {
-    pub fn new(pixels: &'a mut [u8], height: usize) -> Self {
+    pub(super) fn new(pixels: &'a mut [u8], height: usize) -> Self {
         let width = pixels.len() / PIXEL / height;
         Self {
             pixels,
@@ -20,11 +20,11 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    pub fn clear(&mut self, [r, g, b]: Rgb) {
+    pub(super) fn clear(&mut self, [r, g, b]: Rgb) {
         self.pixels.as_chunks_mut::<PIXEL>().0.fill([r, g, b, 255]);
     }
 
-    pub fn fill(&mut self, area: Area, color: Rgb) {
+    pub(super) fn fill(&mut self, area: Area, color: Rgb) {
         let right = (area.x + area.width).min(self.width);
         for y in area.y..(area.y + area.height).min(self.height) {
             for x in area.x..right {
@@ -33,7 +33,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    pub fn blend(&mut self, x: i32, y: i32, color: Rgb, alpha: u8) {
+    pub(super) fn blend(&mut self, x: i32, y: i32, color: Rgb, alpha: u8) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
@@ -53,7 +53,7 @@ impl<'a> Canvas<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Area {
+pub(super) struct Area {
     pub x: usize,
     pub y: usize,
     pub width: usize,
@@ -61,11 +61,11 @@ pub struct Area {
 }
 
 impl Area {
-    pub fn left(self, width: usize) -> Self {
+    pub(super) fn left(self, width: usize) -> Self {
         Self { width, ..self }
     }
 
-    pub fn right(self, width: usize) -> Self {
+    pub(super) fn right(self, width: usize) -> Self {
         Self {
             x: self.x + self.width - width,
             width,
@@ -73,11 +73,11 @@ impl Area {
         }
     }
 
-    pub fn top(self, height: usize) -> Self {
+    pub(super) fn top(self, height: usize) -> Self {
         Self { height, ..self }
     }
 
-    pub fn bottom(self, height: usize) -> Self {
+    pub(super) fn bottom(self, height: usize) -> Self {
         Self {
             y: self.y + self.height - height,
             height,
@@ -86,7 +86,7 @@ impl Area {
     }
 }
 
-pub fn mix(under: Rgb, over: Rgb, alpha: u8) -> Rgb {
+pub(super) fn mix(under: Rgb, over: Rgb, alpha: u8) -> Rgb {
     let alpha = alpha as u32;
     std::array::from_fn(|i| {
         ((under[i] as u32 * (255 - alpha) + over[i] as u32 * alpha) / 255) as u8

@@ -6,7 +6,7 @@ use cipo_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub struct Typing {
+pub(crate) struct Typing {
     pub naming: Option<Naming>,
     /// The note whose text is open for editing.
     pub editing: Option<Editing>,
@@ -15,7 +15,7 @@ pub struct Typing {
 }
 
 /// A name that's being edited.
-pub struct Naming {
+pub(crate) struct Naming {
     pub what: Named,
     pub text: String,
     /// The name it replaces, as the user knows it.
@@ -31,7 +31,7 @@ pub struct Naming {
 
 /// What has the name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Named {
+pub(crate) enum Named {
     Node {
         id: String,
         /// The key of the tree row it's edited in. Without one, that's in the bar.
@@ -43,7 +43,7 @@ pub enum Named {
 
 /// A name to save.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NewName {
+pub(crate) enum NewName {
     Node(String),
     Kind(KindName),
 }
@@ -56,21 +56,21 @@ pub struct KindName {
     pub left: Leave,
 }
 
-pub enum NameProblem {
+pub(crate) enum NameProblem {
     /// Somebody else gave it another name. Only Enter replaces that.
     Renamed,
     /// It can't be saved, for this reason.
     Unsaved(String),
 }
 
-pub struct Editing {
+pub(crate) struct Editing {
     pub node: String,
     /// Where the cursor starts, in bytes.
     pub caret: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Draft {
+pub(crate) struct Draft {
     pub title: String,
     /// What's typed.
     pub text: String,
@@ -85,14 +85,14 @@ pub struct Draft {
 
 /// Why a text can't be saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextProblem {
+pub(crate) struct TextProblem {
     pub reason: String,
     /// Trying the same again can help, as with a full disk.
     pub can_pass: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DraftState {
+pub(crate) enum DraftState {
     Fine,
     /// The file has a text that the user hasn't seen. Nothing is saved until they choose.
     Changed,
@@ -129,12 +129,12 @@ pub enum Leave {
 }
 
 impl Typing {
-    pub fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.naming.is_some() || self.editing.is_some()
     }
 
     /// Opens a note's text. A draft that's still unsaved goes on.
-    pub fn edit(&mut self, node: &Node, line: Option<usize>) {
+    pub(crate) fn edit(&mut self, node: &Node, line: Option<usize>) {
         let draft = self.drafts.entry(node.id.clone());
         let draft = draft.or_insert_with(|| Draft::new(node));
         self.editing = Some(Editing {
@@ -144,19 +144,19 @@ impl Typing {
     }
 
     /// The text that's open, with the ID of its note.
-    pub fn open_draft(&self) -> Option<(&Editing, &Draft)> {
+    pub(crate) fn open_draft(&self) -> Option<(&Editing, &Draft)> {
         let editing = self.editing.as_ref()?;
         Some((editing, self.drafts.get(&editing.node)?))
     }
 
     /// The open text belongs to a note that's gone.
-    pub fn is_orphan(&self) -> bool {
+    pub(crate) fn is_orphan(&self) -> bool {
         let open = self.open_draft();
         open.is_some_and(|(_, draft)| draft.state.is_homeless())
     }
 
     /// Says whether there's something to save.
-    pub fn type_text(&mut self, text: String) -> bool {
+    pub(crate) fn type_text(&mut self, text: String) -> bool {
         let id = self.editing.as_ref().map(|editing| &editing.node);
         let Some(draft) = id.and_then(|id| self.drafts.get_mut(id)) else {
             return false;
@@ -166,7 +166,7 @@ impl Typing {
     }
 
     /// Takes in how the project is now. Gives the name that was typed for a node that's gone from the map.
-    pub fn follow(&mut self, before: &Project, project: &Project) -> Option<Naming> {
+    pub(crate) fn follow(&mut self, before: &Project, project: &Project) -> Option<Naming> {
         for (id, draft) in &mut self.drafts {
             draft.rebase(project.get(id));
         }
@@ -181,7 +181,7 @@ impl Typing {
     }
 
     /// The edge whose kind is being renamed.
-    pub fn named_kind(&self) -> Option<&Link> {
+    pub(crate) fn named_kind(&self) -> Option<&Link> {
         match &self.naming.as_ref()?.what {
             Named::Kind(link) => Some(link),
             Named::Node { .. } => None,
@@ -193,7 +193,7 @@ impl Typing {
     }
 
     /// Forgets the texts that are saved, but not the open one while it has a note.
-    pub fn tidy(&mut self) {
+    pub(crate) fn tidy(&mut self) {
         let open = self.editing.as_ref().map(|editing| &editing.node);
         self.drafts.retain(|id, draft| {
             draft.is_unsaved() || Some(id) == open && !draft.state.is_homeless()
@@ -204,7 +204,7 @@ impl Typing {
     }
 
     /// The name to save, if any. Otherwise the field closes, or stays with the reason.
-    pub fn finish_name(&mut self, project: &Project, leave: Leave) -> Option<NewName> {
+    pub(crate) fn finish_name(&mut self, project: &Project, leave: Leave) -> Option<NewName> {
         let naming = self.naming.as_mut()?;
         naming.left = Some(leave);
         let name = naming.text.trim().to_owned();
@@ -236,7 +236,7 @@ impl Typing {
 
     /// Everything to save, with at most one edit for each node: after the first, a second one would be
     /// based on an old version.
-    pub fn edits(&mut self, project: &Project, name: Option<String>) -> Vec<Edit> {
+    pub(crate) fn edits(&mut self, project: &Project, name: Option<String>) -> Vec<Edit> {
         let texts = self.drafts.iter_mut();
         let texts = texts.filter(|(_, draft)| draft.can_be_saved());
         let mut edits: Vec<_> = texts
@@ -263,7 +263,7 @@ impl Typing {
     }
 
     /// The file has it now.
-    pub fn saved(&mut self, edit: &Edit) {
+    pub(crate) fn saved(&mut self, edit: &Edit) {
         if edit.title.is_some() {
             self.drop_name_of(&edit.node);
         }
@@ -272,11 +272,11 @@ impl Typing {
         }
     }
 
-    pub fn drop_name_of(&mut self, node: &str) {
+    pub(crate) fn drop_name_of(&mut self, node: &str) {
         self.naming.take_if(|naming| naming.node() == Some(node));
     }
 
-    pub fn not_saved(&mut self, save: &Save, problem: TextProblem) {
+    pub(crate) fn not_saved(&mut self, save: &Save, problem: TextProblem) {
         let (node, name, text) = match save {
             Save::Edit(edit) => (&edit.node, edit.title.is_some(), edit.text.is_some()),
             Save::New { lost, .. } => (lost, false, true),
@@ -297,7 +297,7 @@ impl Typing {
     }
 
     /// The user's own text wins over what's in the file.
-    pub fn keep_mine(&mut self, project: &Project, id: &str) -> Option<Save> {
+    pub(crate) fn keep_mine(&mut self, project: &Project, id: &str) -> Option<Save> {
         let draft = self.drafts.get_mut(id)?;
         if let Some(node) = note(project, id) {
             draft.base = node.body.clone();
@@ -314,7 +314,7 @@ impl Typing {
         Some(Save::New { lost, note })
     }
 
-    pub fn use_theirs(&mut self, project: &Project, id: &str) {
+    pub(crate) fn use_theirs(&mut self, project: &Project, id: &str) {
         match (self.drafts.get_mut(id), note(project, id)) {
             (Some(draft), Some(node)) => *draft = Draft::new(node),
             _ => drop(self.drafts.remove(id)),
@@ -323,7 +323,7 @@ impl Typing {
     }
 
     /// The user wants a text again that they gave up. Not in place of another one.
-    pub fn bring_back(&mut self, project: &Project, id: &str, mut draft: Draft) -> bool {
+    pub(crate) fn bring_back(&mut self, project: &Project, id: &str, mut draft: Draft) -> bool {
         if self.drafts.get(id).is_some_and(Draft::is_unsaved) {
             return false;
         }
@@ -334,7 +334,7 @@ impl Typing {
     }
 
     /// What the user has to choose about, first of all the note they're looking at.
-    pub fn conflict(&self, selected: Option<&str>) -> Option<(&str, &Draft)> {
+    pub(crate) fn conflict(&self, selected: Option<&str>) -> Option<(&str, &Draft)> {
         let first = [selected, self.editing.as_ref().map(|open| &open.node[..])];
         let first = first.into_iter().flatten();
         first
@@ -345,20 +345,20 @@ impl Typing {
     }
 
     /// A text that no file has, with its note.
-    pub fn unsaved(&self) -> Option<(&str, &Draft)> {
+    pub(crate) fn unsaved(&self) -> Option<(&str, &Draft)> {
         let mut drafts = self.drafts.iter();
         let (id, draft) = drafts.find(|(_, draft)| draft.is_unsaved())?;
         Some((id, draft))
     }
 
     /// Whether a text waits to be saved, for the first time or once more.
-    pub fn is_waiting(&self) -> bool {
+    pub(crate) fn is_waiting(&self) -> bool {
         let can_pass = |draft: &Draft| draft.problem.as_ref().is_none_or(|p| p.can_pass);
         let mut drafts = self.drafts.values();
         drafts.any(|draft| draft.can_be_saved() && can_pass(draft))
     }
 
-    pub fn problems(&self, project: &Project) -> Vec<String> {
+    pub(crate) fn problems(&self, project: &Project) -> Vec<String> {
         let name = self.naming.as_ref().and_then(|name| name.problem(project));
         let texts = self.drafts.values();
         let texts = texts.filter_map(|draft| {
@@ -370,12 +370,12 @@ impl Typing {
 }
 
 impl Naming {
-    pub fn node_at(node: &Node, row: Option<String>) -> Self {
+    pub(crate) fn node_at(node: &Node, row: Option<String>) -> Self {
         let id = node.id.clone();
         Self::new(Named::Node { id, row }, node.title.clone())
     }
 
-    pub fn kind_at(link: Link) -> Self {
+    pub(crate) fn kind_at(link: Link) -> Self {
         let name = label(&link.kind);
         Self::new(Named::Kind(link), name)
     }
@@ -392,7 +392,7 @@ impl Naming {
         }
     }
 
-    pub fn node(&self) -> Option<&str> {
+    pub(crate) fn node(&self) -> Option<&str> {
         match &self.what {
             Named::Node { id, .. } => Some(id),
             Named::Kind(_) => None,
@@ -449,7 +449,7 @@ impl Draft {
         }
     }
 
-    pub fn is_unsaved(&self) -> bool {
+    pub(crate) fn is_unsaved(&self) -> bool {
         !same(&self.text, &self.base)
     }
 

@@ -14,7 +14,7 @@ const LONGEST: Duration = Duration::from_secs(1);
 
 /// Calls `changed` when a file in the folder changes that `matters`, for as long as the watcher is kept. Editors
 /// and Claude's tools change the nodes too.
-pub fn watch(
+pub(crate) fn watch(
     folder: &Path,
     mode: RecursiveMode,
     matters: impl Fn(&Path) -> bool + Send + 'static,

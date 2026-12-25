@@ -14,7 +14,7 @@ use std::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// The nanosecond it was made in, by which it can be undone. 0 in logs from before there was one.
     #[serde(default)]
     pub id: u64,
@@ -44,16 +44,16 @@ pub struct Entry {
 
 impl Entry {
     /// Whether it changes nothing.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.changes_nothing_in_files() && self.close.is_empty()
     }
 
-    pub fn changes_nothing_in_files(&self) -> bool {
+    pub(crate) fn changes_nothing_in_files(&self) -> bool {
         self.files.is_empty() && self.moves.is_empty()
     }
 
     /// The IDs of the nodes whose files it changes or moves.
-    pub fn nodes(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = &str> {
         let files = self.files.iter().filter_map(|file| file.path.node());
         let files = files.map(|(_, id)| id);
         files.chain(self.moves.iter().map(|one| &one.node[..]))
@@ -61,7 +61,7 @@ impl Entry {
 
     /// Whether it only changes nodes that are there before and after it. Then either all of them can have it
     /// or none, whatever else has happened to the project.
-    pub fn is_in_place(&self) -> bool {
+    pub(crate) fn is_in_place(&self) -> bool {
         self.files.iter().all(|file| match file.path {
             Place::Node(_) | Place::Archive(_) => file.before.is_some() && file.after.is_some(),
             Place::Trash(_) => false,
@@ -103,14 +103,14 @@ impl Shelf {
 
 /// A node's file goes to this folder from the other one, whatever is in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Move {
+pub(crate) struct Move {
     pub node: String,
     pub to: Shelf,
 }
 
 /// A file's exact text. `None` when there is no file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileChange {
+pub(crate) struct FileChange {
     pub path: Place,
     pub before: Option<String>,
     pub after: Option<String>,
@@ -130,7 +130,7 @@ pub enum Place {
 
 /// How a file is, compared to a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     Before,
     After,
     /// Somebody has changed it since.
@@ -139,7 +139,7 @@ pub enum State {
 
 impl FileChange {
     /// From how the file is now.
-    pub fn to(project: &Path, path: Place, after: Option<String>) -> Result<Self> {
+    pub(crate) fn to(project: &Path, path: Place, after: Option<String>) -> Result<Self> {
         let file = path.find(project)?;
         let before = read_bytes(&file)?.map(String::from_utf8).transpose();
         Ok(Self {
@@ -149,7 +149,7 @@ impl FileChange {
         })
     }
 
-    pub fn state(&self, project: &Path) -> Result<State> {
+    pub(crate) fn state(&self, project: &Path) -> Result<State> {
         let Ok(now) = read_bytes(&self.path.find(project)?) else {
             // Nobody knows what's in it now, so it's left alone too.
             return Ok(State::Edited);
@@ -163,7 +163,7 @@ impl FileChange {
     }
 
     /// Says how the file was. One that's edited is left alone.
-    pub fn make(&self, project: &Path) -> Result<State> {
+    pub(crate) fn make(&self, project: &Path) -> Result<State> {
         let state = self.state(project)?;
         if state == State::Before {
             self.put(project, self.after.as_deref())?;
@@ -172,7 +172,7 @@ impl FileChange {
     }
 
     /// The opposite of `make`.
-    pub fn take_back(&self, project: &Path) -> Result<()> {
+    pub(crate) fn take_back(&self, project: &Path) -> Result<()> {
         if self.state(project)? == State::After {
             self.put(project, self.before.as_deref())?;
         }
@@ -189,13 +189,13 @@ impl FileChange {
     }
 
     /// Whether it takes a node out of the project.
-    pub fn removes_node(&self) -> bool {
+    pub(crate) fn removes_node(&self) -> bool {
         self.path.node().is_some() && self.after.is_none()
     }
 }
 
 impl Move {
-    pub fn back(&self) -> Self {
+    pub(crate) fn back(&self) -> Self {
         Self {
             node: self.node.clone(),
             to: self.to.other(),
@@ -206,13 +206,13 @@ impl Move {
         self.to.other().place(&self.node)
     }
 
-    pub fn place(&self) -> Place {
+    pub(crate) fn place(&self) -> Place {
         self.to.place(&self.node)
     }
 
     /// One that can't be used counts as edited while it's still to be moved, and so does one that's gone, or in
     /// both folders.
-    pub fn state(&self, project: &Path) -> Result<State> {
+    pub(crate) fn state(&self, project: &Path) -> Result<State> {
         let (from, to) = (self.from().find(project)?, self.place().find(project)?);
         let is_there = |path: &Path| path.symlink_metadata().is_ok();
         Ok(match (is_there(&from), is_there(&to)) {
@@ -227,7 +227,7 @@ impl Move {
     }
 
     /// Says how the file was. Nothing is ever overwritten.
-    pub fn make(&self, project: &Path) -> Result<State> {
+    pub(crate) fn make(&self, project: &Path) -> Result<State> {
         let state = self.state(project)?;
         if state != State::Before {
             return Ok(state);
@@ -240,7 +240,7 @@ impl Move {
     }
 
     /// The opposite of `make`.
-    pub fn take_back(&self, project: &Path) -> Result<()> {
+    pub(crate) fn take_back(&self, project: &Path) -> Result<()> {
         if self.state(project)? == State::After {
             self.back().make(project)?;
         }
@@ -248,8 +248,8 @@ impl Move {
     }
 }
 
-pub const NODES: &str = "nodes/";
-pub const ARCHIVE: &str = "archive/";
+pub(crate) const NODES: &str = "nodes/";
+pub(crate) const ARCHIVE: &str = "archive/";
 const TRASH: &str = ".local/trash/";
 
 impl Place {

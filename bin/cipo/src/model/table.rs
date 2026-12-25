@@ -12,14 +12,14 @@ use cipo_core::{
     is_same_kind, label, offers, renamed,
 };
 
-pub struct Table {
+pub(crate) struct Table {
     /// Whether the user wants to see it. Without a selected node there's nothing to show.
     pub open: bool,
     pub link: NewLink,
 }
 
 /// The row that adds an edge.
-pub struct NewLink {
+pub(crate) struct NewLink {
     pub way: Way,
     /// What's typed for the kind.
     pub kind: String,
@@ -35,7 +35,7 @@ pub struct NewLink {
 }
 
 /// What there is to pick from, below or above a field.
-pub struct List {
+pub(crate) struct List {
     pub field: Field,
     /// It shows what goes with the text. Otherwise, it shows everything.
     pub typed: bool,
@@ -50,7 +50,7 @@ pub enum Field {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pick {
+pub(crate) enum Pick {
     Kind(String),
     NewKind(String),
     Node(String),
@@ -147,7 +147,7 @@ impl NewLink {
 }
 
 impl Table {
-    pub fn new(followed: &str) -> Self {
+    pub(crate) fn new(followed: &str) -> Self {
         Self {
             open: false,
             link: NewLink::new(followed),
@@ -155,7 +155,7 @@ impl Table {
     }
 }
 
-pub fn update(model: &mut Model, message: TableMessage) -> Vec<Effect> {
+pub(crate) fn update(model: &mut Model, message: TableMessage) -> Vec<Effect> {
     match message {
         TableMessage::Toggle if model.table.open => return close(model),
         TableMessage::Toggle => open(model),
@@ -200,12 +200,12 @@ fn open(model: &mut Model) {
 }
 
 /// Nothing changes about an archived node.
-pub fn is_read_only(model: &Model) -> bool {
+pub(crate) fn is_read_only(model: &Model) -> bool {
     model.selected().is_some_and(|node| model.is_archived(node))
 }
 
 /// Also when it's open already, for the keyboard.
-pub fn enter(model: &mut Model) -> Vec<Effect> {
+pub(crate) fn enter(model: &mut Model) -> Vec<Effect> {
     if model.selected.is_none() {
         return vec![];
     }
@@ -232,7 +232,7 @@ fn close(model: &mut Model) -> Vec<Effect> {
 }
 
 /// The new edge starts anew, with the kind that's followed.
-pub fn reset(model: &mut Model) {
+pub(crate) fn reset(model: &mut Model) {
     model.table.link = NewLink::new(&model.followed);
 }
 
@@ -244,7 +244,7 @@ fn find_kind(model: &Model, typed: &str) -> Option<String> {
 }
 
 /// Whether the picked kind has no edges yet, and with which look it will start.
-pub fn look(model: &Model) -> (bool, Look) {
+pub(crate) fn look(model: &Model) -> (bool, Look) {
     let link = &model.table.link;
     let kind = link.picked.as_deref().unwrap_or(&link.kind);
     let is_new = model.project.find_kind(kind).is_none();
@@ -314,7 +314,7 @@ fn flip(model: &mut Model) {
 }
 
 /// What the open list holds, best first.
-pub fn picks(model: &Model) -> Vec<Pick> {
+pub(crate) fn picks(model: &Model) -> Vec<Pick> {
     let link = &model.table.link;
     match &link.list {
         Some(List {
@@ -375,7 +375,7 @@ fn contains(name: &str, text: &str) -> bool {
 }
 
 /// Why the list is empty.
-pub fn nothing(model: &Model) -> String {
+pub(crate) fn nothing(model: &Model) -> String {
     let text = model.table.link.node.trim();
     match titled(model, text) {
         Some(node) if model.is_selected(node) => "That's this node".into(),
@@ -386,7 +386,7 @@ pub fn nothing(model: &Model) -> String {
 
 impl Pick {
     /// Says which one it is, whatever its place in the list.
-    pub fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         match self {
             Self::Kind(name) => format!("kind {name}"),
             Self::NewKind(name) => format!("new kind {name}"),
@@ -473,7 +473,7 @@ fn add(model: &mut Model) -> Vec<Effect> {
 }
 
 /// The row is ready for the next one, and the new edge shows in the table and in the tree.
-pub fn added(model: &mut Model, before: &Project) -> Vec<Effect> {
+pub(crate) fn added(model: &mut Model, before: &Project) -> Vec<Effect> {
     let link = &mut model.table.link;
     link.node.clear();
     (link.chosen, link.list, link.line) = (None, None, None);
@@ -527,7 +527,7 @@ fn link(from: &Node, edge: &Edge) -> Link {
 /// The selected node's edges: first those that go out from it, in the order of its file, and then those that
 /// come in, by title. One that leads nowhere is there too, so the user can remove it. One between an archived node
 /// and another only shows in the archive.
-pub fn rows(model: &Model) -> Vec<Link> {
+pub(crate) fn rows(model: &Model) -> Vec<Link> {
     let Some(node) = model.selected().filter(|_| model.table.open) else {
         return vec![];
     };
@@ -545,11 +545,11 @@ pub fn rows(model: &Model) -> Vec<Link> {
 }
 
 /// A row is about one edge, wherever it is in the table. The kind is last, because it can hold any letter.
-pub fn key_of(link: &Link) -> String {
+pub(crate) fn key_of(link: &Link) -> String {
     format!("{}\n{}\n{}", link.from, link.to, link.kind)
 }
 
-pub fn link_of(key: &str) -> Option<Link> {
+pub(crate) fn link_of(key: &str) -> Option<Link> {
     let mut parts = key.splitn(3, '\n').map(str::to_owned);
     Some(Link {
         from: parts.next()?,
@@ -559,7 +559,7 @@ pub fn link_of(key: &str) -> Option<Link> {
 }
 
 /// The row that takes the place of one that was just removed. Without any, the field for the next edge.
-pub fn removed(model: &Model, done: &Done) -> Vec<Effect> {
+pub(crate) fn removed(model: &Model, done: &Done) -> Vec<Effect> {
     let now: Vec<_> = links(&done.loaded.project).collect();
     let Some(gone) = links(&done.before).find(|link| !now.contains(link)) else {
         return vec![];
@@ -580,7 +580,7 @@ fn rename(model: &mut Model, key: &str) {
 }
 
 /// Takes in how the project is now. What the user chose stays, or goes if it's gone.
-pub fn follow(model: &mut Model, before: &Project) {
+pub(crate) fn follow(model: &mut Model, before: &Project) {
     let project = &model.project;
     let link = &mut model.table.link;
     let new_name = |kind: &String| renamed(before, project, kind);
@@ -604,7 +604,7 @@ pub fn follow(model: &mut Model, before: &Project) {
 
 /// A name that waits for Enter, because somebody else has renamed the kind, has nowhere to wait once its row is
 /// out of sight. Gives the reason that it's lost.
-pub fn drop_renamed(model: &mut Model) -> Option<String> {
+pub(crate) fn drop_renamed(model: &mut Model) -> Option<String> {
     let link = model.typing.named_kind()?.clone();
     if rows(model).contains(&link) {
         return None;
@@ -620,7 +620,7 @@ pub fn drop_renamed(model: &mut Model) -> Option<String> {
 
 /// The row whose kind is being renamed can go, with an edge that somebody else removed. Then another row of
 /// that kind gets the field. If there's none, gives the name that's lost.
-pub fn keep_name(model: &mut Model) -> Option<String> {
+pub(crate) fn keep_name(model: &mut Model) -> Option<String> {
     let named = model.typing.named_kind()?;
     let rows = rows(model);
     if rows.contains(named) {

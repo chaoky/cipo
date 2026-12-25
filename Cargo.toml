@@ -46,6 +46,10 @@ toml = "1"
 toml_edit = "0.25"
 uuid = { version = "1", features = ["v4"] }
 
+# Each crate makes public only what another crate uses.
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
 [profile.release]
 codegen-units = 1
 lto = true

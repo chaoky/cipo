@@ -3,14 +3,14 @@
 use rex::{Place, Size};
 
 /// How many cells fit, or `None` for an area too small to be laid out yet.
-pub fn fit(area: (f32, f32), cell: (u32, u32)) -> Option<Size> {
+pub(super) fn fit(area: (f32, f32), cell: (u32, u32)) -> Option<Size> {
     let count = |space: f32, one: u32| (space / one as f32).floor() as u16;
     let (cols, rows) = (count(area.0, cell.0), count(area.1, cell.1));
     (cols >= 4 && rows >= 2).then_some(Size { cols, rows, cell })
 }
 
 /// The cell under a position, kept inside the screen.
-pub fn place(size: Size, (x, y): (f32, f32)) -> Place {
+pub(super) fn place(size: Size, (x, y): (f32, f32)) -> Place {
     let (x, y) = (x.max(0.) as u32, y.max(0.) as u32);
     Place {
         cell: (

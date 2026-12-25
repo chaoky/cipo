@@ -19,29 +19,29 @@ use std::{
 /// The folder of the stand-in, for the program that plays an agent.
 const PLAYS: &str = "CIPO_TEST_PLAYS_CLAUDE";
 
-pub struct FakeClaude {
+pub(crate) struct FakeClaude {
     /// Its transcripts, and what became of its agents.
     folder: tempfile::TempDir,
 }
 
 impl FakeClaude {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir_all(folder.path().join("projects/-shop")).unwrap();
         Self { folder }
     }
 
-    pub fn transcripts(&self) -> PathBuf {
+    pub(crate) fn transcripts(&self) -> PathBuf {
         self.folder.path().join("projects")
     }
 
-    pub fn has_transcript(&self, session: &str) {
+    pub(crate) fn has_transcript(&self, session: &str) {
         let name = format!("-shop/{session}.jsonl");
         fs::write(self.transcripts().join(name), "").unwrap();
     }
 
     /// Its agents are this very program, which only runs [`plays_an_agent`] then.
-    pub fn give_to(&self, config: &mut Config) {
+    pub(crate) fn give_to(&self, config: &mut Config) {
         config.claude_folder = self.folder.path().into();
         config.cipo = env!("CARGO_BIN_EXE_cipo").into();
         let folder = format!("{PLAYS}={}", self.folder.path().display());
@@ -59,24 +59,24 @@ impl FakeClaude {
     }
 
     /// Where the node's agent takes messages.
-    pub fn socket(&self, node: &str) -> PathBuf {
+    pub(crate) fn socket(&self, node: &str) -> PathBuf {
         self.folder.path().join(format!("{node}.sock"))
     }
 
     /// The node's agent is idle before its hook has run, which waits until this file is gone.
-    pub fn hold_hook(&self, node: &str) -> PathBuf {
+    pub(crate) fn hold_hook(&self, node: &str) -> PathBuf {
         let file = self.folder.path().join(format!("{node}.late"));
         fs::write(&file, "").unwrap();
         file
     }
 
     /// The nodes whose agent was started, one for each time.
-    pub fn starts(&self) -> Vec<String> {
+    pub(crate) fn starts(&self) -> Vec<String> {
         self.lines("starts")
     }
 
     /// What was sent to the node's agent, one for each connection.
-    pub fn messages(&self, node: &str) -> Vec<String> {
+    pub(crate) fn messages(&self, node: &str) -> Vec<String> {
         let messages = self.lines(&format!("{node}.messages")).into_iter();
         messages
             .map(|line| serde_json::from_str(&line).unwrap())
@@ -131,14 +131,14 @@ fn add_line(file: &Path, line: &str) {
 }
 
 /// One of Claude Code's hooks. The caller says for which node, unless this is its agent.
-pub fn cipo(hook: &str) -> Command {
+pub(crate) fn cipo(hook: &str) -> Command {
     let mut cipo = Command::new(env!("CARGO_BIN_EXE_cipo"));
     cipo.arg(hook).env_remove(claude::INBOX);
     cipo
 }
 
 /// Claude would read what it says, so it says nothing.
-pub fn run_hook(hook: &mut Command, input: &str) {
+pub(crate) fn run_hook(hook: &mut Command, input: &str) {
     let hook = hook.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
     let mut hook = hook.unwrap();
     hook.stdin
@@ -150,7 +150,7 @@ pub fn run_hook(hook: &mut Command, input: &str) {
     assert!(output.status.success() && output.stdout.is_empty());
 }
 
-pub fn write_node(project: &Path, id: &str, kind: &str, body: &str) {
+pub(crate) fn write_node(project: &Path, id: &str, kind: &str, body: &str) {
     let nodes = project.join(".cipo/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let text = format!("+++\nkind = \"{kind}\"\ntitle = \"{id}\"\n+++\n{body}\n");
@@ -158,7 +158,7 @@ pub fn write_node(project: &Path, id: &str, kind: &str, body: &str) {
 }
 
 /// An agent that sleeps, with a conversation that can go on.
-pub fn write_agent(project: &Path, claude: &FakeClaude, id: &str, body: &str) {
+pub(crate) fn write_agent(project: &Path, claude: &FakeClaude, id: &str, body: &str) {
     write_node(project, id, "agent", body);
     let session = format!("talk-of-{id}");
     claude.has_transcript(&session);
@@ -169,11 +169,11 @@ pub fn write_agent(project: &Path, claude: &FakeClaude, id: &str, body: &str) {
     .unwrap();
 }
 
-pub fn running(project: &Path, id: &str) -> Running {
+pub(crate) fn running(project: &Path, id: &str) -> Running {
     let local = Local::load(project).unwrap();
     local.nodes.get(id).cloned().unwrap_or_default()
 }
 
-pub fn terminal(project: &Path, id: &str) -> Option<Terminal> {
+pub(crate) fn terminal(project: &Path, id: &str) -> Option<Terminal> {
     running(project, id).terminal
 }

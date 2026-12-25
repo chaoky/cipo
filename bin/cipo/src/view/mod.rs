@@ -26,7 +26,7 @@ use std::{
     path::PathBuf,
 };
 
-pub struct Shown {
+pub(crate) struct Shown {
     /// The kinds of edge to choose from, and the one that's followed.
     pub kinds: Vec<EdgeKind>,
     pub followed: EdgeKind,
@@ -66,13 +66,13 @@ pub struct Shown {
     pub focus: Option<Focus>,
 }
 
-pub struct Table {
+pub(crate) struct Table {
     pub rows: Vec<EdgeRow>,
     pub link: NewLink,
 }
 
 /// The row that adds an edge.
-pub struct NewLink {
+pub(crate) struct NewLink {
     pub out: bool,
     pub kind: String,
     pub node: String,
@@ -82,7 +82,7 @@ pub struct NewLink {
     pub list: Option<List>,
 }
 
-pub struct List {
+pub(crate) struct List {
     pub field: Field,
     pub offers: Vec<Offer>,
     /// The place of the one that Enter picks.
@@ -92,7 +92,7 @@ pub struct List {
 }
 
 /// A name that's being edited.
-pub struct Name {
+pub(crate) struct Name {
     /// The key of the row it's in, unless it's in the bar.
     pub row: Option<String>,
     /// It's in the table of edges.
@@ -105,7 +105,7 @@ pub struct Name {
     pub new: bool,
 }
 
-pub struct Map {
+pub(crate) struct Map {
     pub width: f32,
     pub height: f32,
     pub cards: Vec<Card>,
@@ -113,7 +113,7 @@ pub struct Map {
     pub lines: Vec<MapLine>,
 }
 
-pub enum Focus {
+pub(crate) enum Focus {
     Terminal {
         node: Node,
         dir: PathBuf,
@@ -137,7 +137,7 @@ pub enum Focus {
     },
 }
 
-pub fn view(model: &Model) -> Shown {
+pub(crate) fn view(model: &Model) -> Shown {
     let nodes = &model.project.nodes;
     let (graph, tree) = (model.graph(), model.tree());
     let search = model.search.as_ref();

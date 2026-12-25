@@ -112,7 +112,7 @@ impl Node {
     }
 
     /// Changes only what differs in the text of its file, so that the user's comments in the header stay.
-    pub fn to_text_over(&self, old: &str) -> Result<String> {
+    pub(crate) fn to_text_over(&self, old: &str) -> Result<String> {
         let (header, body) = split(old)?;
         let before = Self::parse(&self.id, old)?;
         let header = header::with_changes(header, &before, self)?;

@@ -6,13 +6,13 @@ use super::{
     canvas::{Area, Canvas},
 };
 
-pub enum Block {
+pub(super) enum Block {
     Solid(Vec<Area>),
     /// The whole cell, this opaque.
     Shade(u8),
 }
 
-pub fn draw(canvas: &mut Canvas, cell: Area, block: Block, color: Rgb) {
+pub(super) fn draw(canvas: &mut Canvas, cell: Area, block: Block, color: Rgb) {
     match block {
         Block::Solid(areas) => areas.into_iter().for_each(|area| canvas.fill(area, color)),
         Block::Shade(alpha) => {
@@ -26,7 +26,7 @@ pub fn draw(canvas: &mut Canvas, cell: Area, block: Block, color: Rgb) {
 }
 
 /// The block that a cell's text stands for, if it is one.
-pub fn block(text: &str, cell: Area) -> Option<Block> {
+pub(super) fn block(text: &str, cell: Area) -> Option<Block> {
     let mut chars = text.chars();
     let (Some(c @ '\u{2580}'..='\u{259f}'), None) = (chars.next(), chars.next()) else {
         return None;

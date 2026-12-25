@@ -22,7 +22,7 @@ pub async fn ask_programs(config: &Config, ids: &[String]) -> Result<Programs> {
 }
 
 /// What the rules need to know about the programs of these nodes.
-pub async fn look_at(
+pub(super) async fn look_at(
     config: &Config,
     client: &Client,
     session: &Session,
@@ -84,7 +84,7 @@ pub async fn close_terminal(config: &Config, terminal: &Terminal) -> Result<()> 
 }
 
 /// Ends a program that's noted to be closed, whatever it's doing. Not one of a node that's back.
-pub async fn close_noted(
+pub(super) async fn close_noted(
     config: &Config,
     client: &Client,
     session: &Session,
@@ -101,7 +101,7 @@ pub async fn close_noted(
 
 /// Saves which terminal a node has now. Starting it took a moment, and if the node was deleted or
 /// archived meanwhile, or this can't be saved, it's closed again, because nobody else would.
-pub async fn note_started(
+pub(super) async fn note_started(
     config: &Config,
     client: &Client,
     session: &Session,

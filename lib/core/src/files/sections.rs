@@ -17,7 +17,7 @@ use toml_edit::{
 
 type Looks = BTreeMap<String, StoredLook>;
 
-pub fn with_changes(
+pub(crate) fn with_changes(
     text: &str,
     before: &Looks,
     after: &Looks,

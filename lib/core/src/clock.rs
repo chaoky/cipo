@@ -6,7 +6,7 @@ pub fn seconds() -> u64 {
 }
 
 /// Since 1970.
-pub fn nanoseconds() -> u64 {
+pub(crate) fn nanoseconds() -> u64 {
     since().as_nanos() as u64
 }
 

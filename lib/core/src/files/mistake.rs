@@ -14,12 +14,12 @@ struct Mistake {
     reason: String,
 }
 
-pub fn read_toml<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
+pub(crate) fn read_toml<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
     toml::from_str(text).map_err(|error| or_conflict(text, Mistake::new(text, &error).into()))
 }
 
 /// Git's marks explain every other mistake in a file.
-pub fn or_conflict(text: &str, error: Error) -> Error {
+pub(crate) fn or_conflict(text: &str, error: Error) -> Error {
     let marked = text.lines().position(|line| line.starts_with("<<<<<<< "));
     marked.map_or(error, |at| {
         let reason = "git left a conflict here".into();
@@ -29,7 +29,7 @@ pub fn or_conflict(text: &str, error: Error) -> Error {
 }
 
 /// Without the system's numbers.
-pub fn unreadable(error: io::Error) -> Error {
+pub(crate) fn unreadable(error: io::Error) -> Error {
     match error.kind() {
         io::ErrorKind::InvalidData => anyhow!("the file isn't text in UTF-8"),
         kind => anyhow!(kind),
@@ -37,7 +37,7 @@ pub fn unreadable(error: io::Error) -> Error {
 }
 
 /// Puts the file's name before what went wrong with it.
-pub fn in_file(path: &Path, error: &Error) -> Error {
+pub(crate) fn in_file(path: &Path, error: &Error) -> Error {
     let name = path.file_name().unwrap_or(path.as_os_str()).display();
     match error.downcast_ref::<Mistake>() {
         Some(Mistake { line: Some(_), .. }) => anyhow!("{name}, {error}"),

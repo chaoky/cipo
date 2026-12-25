@@ -8,7 +8,7 @@ use slint::{
 };
 
 #[derive(Debug, PartialEq)]
-pub enum Act {
+pub(super) enum Act {
     /// For the program. Shows the end of the output again, where the text appears.
     Type(Input),
     /// For the program.
@@ -27,7 +27,7 @@ pub enum Act {
 
 /// What the terminal is up to.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Mode {
+pub(super) struct Mode {
     /// The program is gone.
     pub ended: bool,
     /// The program wants the mouse for itself.
@@ -37,7 +37,7 @@ pub struct Mode {
     pub rows: usize,
 }
 
-pub fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
+pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
     if mode.ended {
         return (down && keys::is(&event.text, Named::Return)).then_some(Act::Restart);
     }
@@ -74,13 +74,13 @@ fn shortcut(event: &KeyEvent, mode: Mode) -> Option<Act> {
 
 /// Follows the mouse from one event to the next.
 #[derive(Default)]
-pub struct Pointer {
+pub(super) struct Pointer {
     held: Option<Button>,
     cell: Option<(u16, u16)>,
 }
 
 impl Pointer {
-    pub fn follow(&mut self, event: &PointerEvent, place: Place, mode: Mode) -> Option<Act> {
+    pub(super) fn follow(&mut self, event: &PointerEvent, place: Place, mode: Mode) -> Option<Act> {
         let moved = self.cell.replace(place.cell) != Some(place.cell);
         let pressed = button(event.button);
         let mods = mods(&event.modifiers);
@@ -117,10 +117,10 @@ const WHEEL_STEP: f32 = 20.;
 
 /// Whole steps out of small distances. Up is negative, towards older output.
 #[derive(Default)]
-pub struct Wheel(f32);
+pub(super) struct Wheel(f32);
 
 impl Wheel {
-    pub fn turn(&mut self, distance: f32) -> isize {
+    pub(super) fn turn(&mut self, distance: f32) -> isize {
         self.0 += distance;
         let steps = (self.0 / WHEEL_STEP).trunc();
         self.0 -= steps * WHEEL_STEP;
@@ -128,7 +128,12 @@ impl Wheel {
     }
 }
 
-pub fn wheel(steps: isize, place: Place, modifiers: &KeyboardModifiers, mode: Mode) -> Option<Act> {
+pub(super) fn wheel(
+    steps: isize,
+    place: Place,
+    modifiers: &KeyboardModifiers,
+    mode: Mode,
+) -> Option<Act> {
     let (down, count) = (steps > 0, steps.unsigned_abs());
     if count == 0 {
         None

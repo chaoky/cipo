@@ -130,7 +130,7 @@ pub enum Failed {
 
 /// What's left to do outside the model, in this order.
 #[derive(Debug)]
-pub enum Effect {
+pub(crate) enum Effect {
     Apply(Command),
     /// The same, for what depends on these programs.
     ApplyKnowing(Command, Programs),
@@ -191,7 +191,7 @@ pub enum Effect {
     FilesSettleSoon,
 }
 
-pub fn update(model: &mut Model, message: Message) -> Vec<Effect> {
+pub(crate) fn update(model: &mut Model, message: Message) -> Vec<Effect> {
     if message.is_next_step() {
         model.problems.go_on();
         model.closing = Closing::No;
@@ -643,7 +643,7 @@ fn leave_name(model: &mut Model, leave: Leave) -> Vec<Effect> {
 }
 
 /// The row with the field is about to go.
-pub fn leave_kind(model: &mut Model) -> Vec<Effect> {
+pub(crate) fn leave_kind(model: &mut Model) -> Vec<Effect> {
     if model.typing.named_kind().is_some() {
         leave_name(model, Leave::Elsewhere)
     } else {
@@ -843,7 +843,7 @@ impl fmt::Display for Failed {
 }
 
 /// Selects a node, or nothing when there is none with this ID.
-pub fn select(model: &mut Model, id: &str) -> Vec<Effect> {
+pub(crate) fn select(model: &mut Model, id: &str) -> Vec<Effect> {
     if let Some(search) = &mut model.search {
         search.go();
     }
@@ -886,7 +886,7 @@ fn select_row(model: &mut Model, id: &str, row: String) -> Vec<Effect> {
 }
 
 /// Opens what hides the selected node, if nothing else leads to it.
-pub fn show_selected(model: &mut Model) {
+pub(crate) fn show_selected(model: &mut Model) {
     let Some(id) = &model.selected else { return };
     let graph = model.tree();
     let mut hiding = vec![];
@@ -973,7 +973,7 @@ fn follow_mistakes(model: &mut Model, project: &Project) -> Option<Effect> {
 }
 
 /// For a node that's no longer on the map.
-pub fn what_became_of(project: &Project, id: &str) -> &'static str {
+pub(crate) fn what_became_of(project: &Project, id: &str) -> &'static str {
     match project.archived(id) {
         Some(_) => "was archived",
         None => "was deleted",
@@ -1041,19 +1041,19 @@ fn opened(model: &mut Model, node: &str) {
 }
 
 #[cfg(test)]
-pub mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::notice::Loss;
     use crate::programs::{Doing, Seen};
     use cipo_core::{Actor, Program, Running};
     use std::{iter, path::Path};
 
-    pub fn sample() -> Model {
+    pub(crate) fn sample() -> Model {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bike-shop");
         Model::new(loaded(Project::load(&folder).unwrap()))
     }
 
-    pub fn loaded(project: Project) -> Loaded {
+    pub(crate) fn loaded(project: Project) -> Loaded {
         Loaded {
             project,
             local: Local::default(),
@@ -1073,19 +1073,19 @@ pub mod tests {
         }))
     }
 
-    pub fn ask(model: &mut Model, nodes: &[&str]) {
+    pub(crate) fn ask(model: &mut Model, nodes: &[&str]) {
         let asks = nodes
             .iter()
             .map(|id| (*id, Doing::NeedsYou("Which?".into())));
         update(model, says(asks));
     }
 
-    pub fn terminal_of(node: &str) -> Terminal {
+    pub(crate) fn terminal_of(node: &str) -> Terminal {
         ("s".to_owned(), format!("of {node}")).into()
     }
 
     /// What Rex tells of some nodes.
-    pub fn says<'a>(doing: impl IntoIterator<Item = (&'a str, Doing)>) -> Message {
+    pub(crate) fn says<'a>(doing: impl IntoIterator<Item = (&'a str, Doing)>) -> Message {
         let seen = |(id, doing): (&str, Doing)| {
             let terminal = terminal_of(id);
             (id.to_owned(), Seen { doing, terminal })
