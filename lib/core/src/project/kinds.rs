@@ -1,7 +1,7 @@
 //! How each kind of edge looks. No name is special: a kind without a look of its own gets one from what the
 //! others leave free.
 
-use crate::{Project, Settings, settings::StoredLook};
+use crate::{Project, Settings, files::settings::StoredLook};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -238,7 +238,7 @@ fn ends<'a>(project: &'a Project, kind: &str) -> BTreeSet<(&'a str, &'a str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::tests::project;
+    use crate::project::graph::tests::project;
 
     fn looks(kinds: [&str; 3]) -> Vec<Look> {
         let edges = kinds.map(|kind| format!("b:{kind}")).join(" ");

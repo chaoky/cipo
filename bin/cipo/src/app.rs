@@ -1,11 +1,11 @@
 use crate::{
     Config,
+    model::typing::Save,
+    model::update::{Effect, Failed, Message, update},
     model::{Closing, Model},
     programs::{self, Ask, News},
     terminal::{Pane, Unreadable},
-    typing::Save,
     ui::AppWindow,
-    update::{Effect, Failed, Message, update},
     view::view,
     watch::watch,
     window::Window,

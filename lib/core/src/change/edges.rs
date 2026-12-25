@@ -3,10 +3,9 @@
 use crate::{
     Actor, Detail, Edge, Kind, Link, NewEdge, NewNode, Node, Now, Other, Pattern, Refusal, Verb,
     Way,
-    command::{Change, Write, allowed, edge_kind, one_line, plan, with_edge},
-    is_same_kind,
-    kinds::Restyle,
-    label,
+    change::command::{Change, Write, allowed, edge_kind, one_line, plan, with_edge},
+    is_same_kind, label,
+    project::kinds::Restyle,
 };
 
 pub fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
@@ -190,8 +189,8 @@ mod tests {
     use super::*;
     use crate::{
         Command, Local, Program, Programs, Project, Running,
-        command::{NO_TALKS, apply, tests::terminal_of},
-        graph::tests::project,
+        change::command::{NO_TALKS, apply, tests::terminal_of},
+        project::graph::tests::project,
     };
 
     fn sample() -> Project {

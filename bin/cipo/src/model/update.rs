@@ -1,13 +1,13 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
 use crate::{
+    model::notice,
+    model::search,
+    model::table::{self, Field, TableMessage},
+    model::typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
     model::{Closing, LostName, Model, NotOpen, RenamedKind, Unopened, mistakes},
-    notice,
     programs::News,
-    search,
-    table::{self, Field, TableMessage},
-    text,
-    typing::{KindName, Leave, Naming, NewName, Save, TextProblem},
+    view::text,
 };
 use cipo_core::{
     Collapsed, Command, Done, Edit, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode,
@@ -1043,7 +1043,7 @@ fn opened(model: &mut Model, node: &str) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::notice::Loss;
+    use crate::model::notice::Loss;
     use crate::programs::{Doing, Seen};
     use cipo_core::{Actor, Program, Running};
     use std::{iter, path::Path};

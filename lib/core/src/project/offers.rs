@@ -95,7 +95,7 @@ fn taken<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::tests::project;
+    use crate::project::graph::tests::project;
 
     fn ids(project: &Project, node: &str, way: Way, kind: Option<&str>) -> String {
         let nodes = offers(project, "leads to", node, way, kind);

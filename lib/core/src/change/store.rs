@@ -6,14 +6,16 @@
 
 use crate::{
     Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
-    Verb, clock,
-    command::{Change, NO_TALKS, Write, apply},
-    entry::{Entry, FileChange, Move, Place, Shelf, State},
+    Verb,
+    change::command::{Change, NO_TALKS, Write, apply},
+    change::entry::{Entry, FileChange, Move, Place, Shelf, State},
+    change::log,
+    change::undo::{self, Undoable, undoables},
+    clock,
     files::{self, cipo_folder, local_folder, read_bytes, sync_folder},
-    kinds::settled,
-    label, log,
+    label,
     project::Texts,
-    undo::{self, Undoable, undoables},
+    project::kinds::settled,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -21,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use crate::undo::own_latest;
+pub use crate::change::undo::own_latest;
 
 const PENDING: &str = "pending.json";
 

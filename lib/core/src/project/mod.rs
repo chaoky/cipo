@@ -1,9 +1,19 @@
+//! A project as read from its files: nodes, their edges, and how they're laid out and found.
+
+pub(crate) mod graph;
+pub(crate) mod kinds;
+pub mod layout;
+pub(crate) mod node;
+pub(crate) mod offers;
+pub(crate) mod search;
+pub(crate) mod talk;
+
 use crate::{
     Edge, Node, Refusal, Settings,
-    entry::{ARCHIVE, NODES, Place, Shelf},
+    change::entry::{ARCHIVE, NODES, Place, Shelf},
+    change::store::lock_for_reading,
     files::cipo_folder,
-    mistake::{in_file, unreadable},
-    store::lock_for_reading,
+    files::mistake::{in_file, unreadable},
 };
 use anyhow::{Context, Result};
 use std::{

@@ -553,7 +553,7 @@ fn centre(card: &Card) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Project, graph::tests::project};
+    use crate::{Project, project::graph::tests::project};
 
     fn sample() -> Project {
         project(&[

@@ -1,9 +1,18 @@
+//! The window's state, and how each message changes it. Nothing here touches Slint, files or Rex, so new
+//! behaviour is tested here first.
+
+pub(crate) mod notice;
+pub(crate) mod search;
+pub(crate) mod table;
+pub(crate) mod typing;
+pub(crate) mod update;
+
 use crate::{
-    notice::Notice,
+    model::notice::Notice,
+    model::search::Search,
+    model::table::Table,
+    model::typing::Typing,
     programs::{Doing, Seen},
-    search::Search,
-    table::Table,
-    typing::Typing,
 };
 use cipo_core::{
     Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,

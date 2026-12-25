@@ -3,7 +3,7 @@
 
 use crate::{
     Edge, Node,
-    comments::{give_to_next, split_off_loose},
+    files::comments::{give_to_next, split_off_loose},
 };
 use anyhow::Result;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};

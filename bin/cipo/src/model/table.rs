@@ -2,10 +2,10 @@
 //! a wish until they pick something from the list. Nothing here touches the window or the files.
 
 use crate::{
+    model::search,
+    model::typing::{NameProblem, Named, Naming},
+    model::update::{Effect, leave_kind},
     model::{Model, RenamedKind},
-    search,
-    typing::{NameProblem, Named, Naming},
-    update::{Effect, leave_kind},
 };
 use cipo_core::{
     Command, Done, Edge, Graph, Link, Look, NewEdge, Node, Other, Pattern, Project, Way,
@@ -641,7 +641,7 @@ pub fn keep_name(model: &mut Model) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::update::{Failed, Message, tests::sample, update};
+    use crate::model::update::{Failed, Message, tests::sample, update};
     use cipo_core::{Loaded, Local, Verb};
 
     fn open_at(id: &str) -> Model {

@@ -1,8 +1,8 @@
 use crate::{
     files::cipo_folder,
-    kinds::{Hue, Pattern},
-    mistake::{in_file, read_toml, unreadable},
-    sections,
+    files::mistake::{in_file, read_toml, unreadable},
+    files::sections,
+    project::kinds::{Hue, Pattern},
 };
 use anyhow::{Result, ensure};
 use serde::Deserialize;

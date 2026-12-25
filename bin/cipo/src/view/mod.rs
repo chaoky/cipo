@@ -1,18 +1,20 @@
 //! What the window shows, worked out from the model.
 
+pub(crate) mod source;
+pub(crate) mod text;
+
 use crate::{
+    model::notice::{Loss, Notice},
+    model::search::{self, Search},
+    model::table::{self, Field, Pick},
+    model::typing::{DraftState, Named},
+    model::update::what_became_of,
     model::{Model, NotOpen, RenamedKind},
-    notice::{Loss, Notice},
     programs::Doing,
-    search::{self, Search},
-    table::{self, Field, Pick},
-    text,
-    typing::{DraftState, Named},
     ui::{
         self, Card, Conflict, EdgeKind, EdgeRow, MapLine, NodeAction, NodeInfo, Offer, Status,
         TextBlock, Toast, TreeRow,
     },
-    update::what_became_of,
 };
 use cipo_core::{
     Actor, Detail, Graph, Hue, Kind, Link, Look, Node, Pattern, Refusal, Undoable, Verb, Way,
@@ -825,12 +827,12 @@ fn attention(model: &Model, inside: &Inside, node: &Node) -> String {
 mod tests {
     use super::*;
     use crate::{
-        programs::News,
-        update::{
+        model::update::{
             Effect, Message,
             tests::{ask, sample, says, terminal_of},
             update,
         },
+        programs::News,
     };
     use cipo_core::{Edge, Local, Running};
 

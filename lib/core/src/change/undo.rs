@@ -5,12 +5,12 @@
 
 use crate::{
     Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb,
-    entry::{Entry, FileChange, Place, Shelf},
-    is_same_kind,
-    kinds::{Restyle, find_look, settled},
-    label, log,
+    change::entry::{Entry, FileChange, Place, Shelf},
+    change::log,
+    files::settings::StoredLook,
+    is_same_kind, label,
     project::Texts,
-    settings::StoredLook,
+    project::kinds::{Restyle, find_look, settled},
 };
 use anyhow::Result;
 use serde::Deserialize;
@@ -547,8 +547,8 @@ mod tests {
     use super::*;
     use crate::{
         Command, Edit, Kind, Local, NewNode, Programs, Terminal, Version,
+        change::store::{self, Done, load, trash_file},
         project::tests::sample,
-        store::{self, Done, load, trash_file},
     };
     use std::{fs, path::PathBuf};
 

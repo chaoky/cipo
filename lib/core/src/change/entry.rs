@@ -2,8 +2,8 @@
 
 use crate::{
     Actor, Detail, Node, Terminal, Verb,
+    files::settings::SETTINGS,
     files::{inside, move_file, read_bytes, remove, write},
-    settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};

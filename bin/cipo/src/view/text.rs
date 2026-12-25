@@ -2,8 +2,8 @@
 //! code are drawn by the UI.
 
 use crate::{
+    model::update::Place,
     ui::{BlockKind, TextBlock},
-    update::Place,
 };
 use slint::StyledText;
 use std::{

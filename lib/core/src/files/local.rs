@@ -1,7 +1,7 @@
 use crate::{
     Project,
+    files::mistake::{in_file, read_toml, unreadable},
     files::{cipo_folder, inside, local_folder, lock, write},
-    mistake::{in_file, read_toml, unreadable},
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -209,7 +209,7 @@ impl Local {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::tests::project;
+    use crate::project::graph::tests::project;
 
     fn on() -> Running {
         Running {

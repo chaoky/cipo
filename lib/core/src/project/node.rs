@@ -1,6 +1,6 @@
 use crate::{
-    header,
-    mistake::{or_conflict, read_toml},
+    files::header,
+    files::mistake::{or_conflict, read_toml},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};

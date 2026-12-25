@@ -2,9 +2,10 @@
 //! a tool's answer and the change itself always agree. Nothing here reads files or a clock, or knows Rex.
 
 use crate::{
-    Edge, Kind, Local, Node, Pattern, Project, Running, Talk, Talks, Terminal, Version, edges,
-    entry::{Move, Shelf},
-    kinds::Restyle,
+    Edge, Kind, Local, Node, Pattern, Project, Running, Talk, Talks, Terminal, Version,
+    change::edges,
+    change::entry::{Move, Shelf},
+    project::kinds::Restyle,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -798,7 +799,7 @@ fn without_edges_to(node: &Node, id: &str) -> Node {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{Flaw, Place, Running, graph::tests::project};
+    use crate::{Flaw, Place, Running, project::graph::tests::project};
 
     pub fn terminal_of(id: &str) -> Terminal {
         ("s".to_owned(), format!("of {id}")).into()

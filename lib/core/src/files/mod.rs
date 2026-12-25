@@ -1,5 +1,13 @@
 //! Changing the project's files safely while other programs use them.
 
+pub(crate) mod comments;
+pub(crate) mod header;
+pub(crate) mod local;
+pub mod locks;
+pub(crate) mod mistake;
+pub(crate) mod sections;
+pub(crate) mod settings;
+
 use anyhow::{Context, Error, Result, anyhow, ensure};
 use rustix::{
     fs::{CWD, RenameFlags, renameat_with},

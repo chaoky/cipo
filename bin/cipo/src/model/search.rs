@@ -3,7 +3,7 @@
 
 use crate::{
     model::Model,
-    update::{Effect, select, show_selected},
+    model::update::{Effect, select, show_selected},
 };
 use cipo_core::{Collapsed, Graph, Node, Project, Query, SearchText};
 use std::{collections::HashSet, mem};
@@ -272,7 +272,7 @@ impl Search {
 mod tests {
     use super::*;
     use crate::{
-        update::{
+        model::update::{
             Message,
             tests::{loaded, sample},
             update,
