@@ -2,7 +2,7 @@
 #![allow(dead_code, reason = "each file of tests uses a part of it")]
 
 use cipo::{App, Config, Message, ui::Cipo};
-use cipo_core::{Actor, Command, Edit, Programs, Project, store};
+use cipo_core::{Actor, Command, Edit, ProgramStatuses, Project, store};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
 use slint::{
     ComponentHandle, LogicalPosition, SharedString,
@@ -88,7 +88,7 @@ impl Shop {
     pub(crate) fn claude_deletes(&self, id: &str) {
         let (node, seen) = (id.into(), None);
         let command = Command::Delete { node, seen };
-        let (claude, nothing) = (Actor::Agent("a".into()), Programs::new());
+        let (claude, nothing) = (Actor::Agent("a".into()), ProgramStatuses::new());
         let done = store::change(self.folder.path(), command, &claude, &nothing);
         done.unwrap().unwrap();
     }
@@ -102,7 +102,7 @@ impl Shop {
             text: text.map(Into::into),
             dir: None,
         };
-        let (claude, nothing) = (Actor::Agent("x".into()), Programs::new());
+        let (claude, nothing) = (Actor::Agent("x".into()), ProgramStatuses::new());
         let done = store::change(self.folder.path(), Command::Edit(edit), &claude, &nothing);
         done.unwrap().unwrap();
     }

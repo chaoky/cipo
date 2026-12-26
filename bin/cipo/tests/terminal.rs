@@ -2,7 +2,7 @@
 //! the connection drops.
 
 use cipo::{App, Config, Message, ui::Cipo};
-use cipo_core::Local;
+use cipo_core::LocalRunningState;
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex_client::{
     Block, Client,
@@ -87,7 +87,7 @@ fn a_shell_in_the_window() {
         async move {
             // Asks Rex directly, over a connection of its own.
             let shows = async |expected: &'static str| {
-                let local = Local::load(&folder).unwrap();
+                let local = LocalRunningState::load(&folder).unwrap();
                 let terminal = local.nodes["dev"].terminal.clone().unwrap();
                 let (session, id) = (terminal.session, terminal.block);
                 let socket = socket.clone();

@@ -5,9 +5,9 @@ pub(crate) mod header;
 pub(crate) mod node;
 
 use crate::{
-    Edge, Node, Refusal, Settings, files::cipo_folder, fs, mistake::in_file, mistake::unreadable,
-    store::lock_for_reading, undo::entry::ARCHIVE, undo::entry::NODES, undo::entry::Place,
-    undo::entry::Shelf,
+    Edge, Node, Refusal, Settings, files::cipo_folder, fs, store::lock_for_reading,
+    toml_errors::in_file, toml_errors::unreadable, undo::entry::ARCHIVE,
+    undo::entry::ChangeableFile, undo::entry::NODES, undo::entry::NodeFolder,
 };
 use anyhow::{Context, Result};
 use std::{
@@ -32,13 +32,13 @@ pub struct Project {
     /// The nodes in the archive, by title. No ID is in both.
     pub archived: Vec<Node>,
     /// The nodes whose file can't be used. Nobody knows what's in it, so Cipó never changes it.
-    pub broken: Vec<Flaw>,
+    pub broken: Vec<FileProblem>,
 }
 
 /// Something wrong in a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Flaw {
-    pub place: Place,
+pub struct FileProblem {
+    pub place: ChangeableFile,
     /// For the user, and with the file's name.
     pub reason: String,
 }
@@ -105,11 +105,11 @@ impl Project {
     }
 
     /// The same project with these nodes.
-    pub(crate) fn with_nodes(&self, mut nodes: Vec<(Shelf, Node)>) -> Self {
+    pub(crate) fn with_nodes(&self, mut nodes: Vec<(NodeFolder, Node)>) -> Self {
         nodes.sort_by_cached_key(|(_, node)| (node.title.clone(), node.id.clone()));
         let (nodes, archived): (Vec<_>, Vec<_>) = nodes
             .into_iter()
-            .partition(|(shelf, _)| *shelf == Shelf::Nodes);
+            .partition(|(shelf, _)| *shelf == NodeFolder::Nodes);
         let without_shelf = |nodes: Vec<_>| nodes.into_iter().map(|(_, node)| node).collect();
         Self {
             nodes: without_shelf(nodes),
@@ -122,9 +122,9 @@ impl Project {
     }
 
     /// Every node with where it is, the archived ones last.
-    pub(crate) fn shelved(&self) -> impl Iterator<Item = (Shelf, &Node)> {
-        let nodes = self.nodes.iter().map(|node| (Shelf::Nodes, node));
-        nodes.chain(self.archived.iter().map(|node| (Shelf::Archive, node)))
+    pub(crate) fn shelved(&self) -> impl Iterator<Item = (NodeFolder, &Node)> {
+        let nodes = self.nodes.iter().map(|node| (NodeFolder::Nodes, node));
+        nodes.chain(self.archived.iter().map(|node| (NodeFolder::Archive, node)))
     }
 
     /// Every node, the archived ones last.
@@ -134,7 +134,7 @@ impl Project {
 
     /// For the window: nodes whose file has just broken stay as they were. The rules never see them.
     pub fn keep_last_good(self, before: &Self) -> Self {
-        let is_lost = |(shelf, node): &(Shelf, &Node)| {
+        let is_lost = |(shelf, node): &(NodeFolder, &Node)| {
             self.flaw_at(&shelf.place(&node.id)).is_some() && self.node(&node.id).is_none()
         };
         let mut kept = before.shelved().filter(is_lost).peekable();
@@ -164,7 +164,7 @@ impl Project {
     }
 
     /// Where the node is, if its file could be used.
-    pub(crate) fn shelf_of(&self, id: &str) -> Option<Shelf> {
+    pub(crate) fn shelf_of(&self, id: &str) -> Option<NodeFolder> {
         let mut nodes = self.shelved();
         nodes
             .find(|(_, node)| node.id == id)
@@ -172,19 +172,19 @@ impl Project {
     }
 
     /// Why a node's file can't be used. One in the archive doesn't matter to a node that isn't.
-    pub fn flaw(&self, id: &str) -> Option<&Flaw> {
-        let own = self.flaw_at(&Shelf::Nodes.place(id));
-        let archived = || self.flaw_at(&Shelf::Archive.place(id));
+    pub fn flaw(&self, id: &str) -> Option<&FileProblem> {
+        let own = self.flaw_at(&NodeFolder::Nodes.place(id));
+        let archived = || self.flaw_at(&NodeFolder::Archive.place(id));
         own.or_else(|| archived().filter(|_| self.get(id).is_none()))
     }
 
-    pub(crate) fn flaw_at(&self, place: &Place) -> Option<&Flaw> {
+    pub(crate) fn flaw_at(&self, place: &ChangeableFile) -> Option<&FileProblem> {
         self.broken.iter().find(|flaw| flaw.place == *place)
     }
 
     /// Whether the node is there and not archived, even if its file can't be used.
     pub fn has(&self, id: &str) -> bool {
-        self.get(id).is_some() || self.flaw_at(&Shelf::Nodes.place(id)).is_some()
+        self.get(id).is_some() || self.flaw_at(&NodeFolder::Nodes.place(id)).is_some()
     }
 
     /// The node, archived or not, if its file can be used now.
@@ -227,7 +227,7 @@ impl Project {
         for (shelf, node) in self.shelved() {
             for edge in &node.edges {
                 let (used, archived) = counts.entry(&edge.kind[..]).or_default();
-                *(if shelf == Shelf::Nodes {
+                *(if shelf == NodeFolder::Nodes {
                     used
                 } else {
                     archived
@@ -265,7 +265,7 @@ impl Project {
     }
 
     /// Everything that's wrong in the nodes' files. An edge in the archive is in nobody's way.
-    pub fn mistakes(&self) -> Vec<Flaw> {
+    pub fn mistakes(&self) -> Vec<FileProblem> {
         let loose = self
             .with_loose()
             .filter(|(node, ..)| self.get(&node.id).is_some() && self.flaw(&node.id).is_none())
@@ -278,8 +278,8 @@ impl Project {
                     Loose::Itself => format!("{id}.md: an edge can't lead to its own node"),
                     Loose::Twice => format!("{id}.md: \"{kind}\" leads to \"{to}\" twice"),
                 };
-                let place = Place::Node(id.clone());
-                Some(Flaw { place, reason })
+                let place = ChangeableFile::Node(id.clone());
+                Some(FileProblem { place, reason })
             });
         self.broken.iter().cloned().chain(loose).collect()
     }
@@ -318,17 +318,17 @@ impl Project {
 }
 
 /// Those in the archive come last. A project without that folder has archived nothing.
-fn node_files(project: &Path) -> Result<Vec<(Place, PathBuf)>> {
+fn node_files(project: &Path) -> Result<Vec<(ChangeableFile, PathBuf)>> {
     let is_project = || format!("{} isn't a Cipó project", project.display());
-    let nodes = files_in(project, Shelf::Nodes)
+    let nodes = files_in(project, NodeFolder::Nodes)
         .and_then(|files| files.context("no nodes"))
         .with_context(is_project)?;
-    let archived = files_in(project, Shelf::Archive)?.unwrap_or_default();
+    let archived = files_in(project, NodeFolder::Archive)?.unwrap_or_default();
     Ok([nodes, archived].concat())
 }
 
 /// `None` without the folder.
-fn files_in(project: &Path, shelf: Shelf) -> Result<Option<Vec<(Place, PathBuf)>>> {
+fn files_in(project: &Path, shelf: NodeFolder) -> Result<Option<Vec<(ChangeableFile, PathBuf)>>> {
     let folder = cipo_folder(project).join(shelf.folder());
     let entries = match fs::read_dir(&folder) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -355,20 +355,23 @@ fn is_node_file(path: &Path) -> bool {
 }
 
 /// Git can bring a file back that's in the archive too. Then the archived one can't be used.
-fn twin(place: &Place, files: &[(Place, PathBuf)]) -> Option<Flaw> {
-    let (Shelf::Archive, id) = place.node()? else {
+fn twin(place: &ChangeableFile, files: &[(ChangeableFile, PathBuf)]) -> Option<FileProblem> {
+    let (NodeFolder::Archive, id) = place.node()? else {
         return None;
     };
-    let twin = Shelf::Nodes.place(id);
+    let twin = NodeFolder::Nodes.place(id);
     let has_twin = files.iter().any(|(place, _)| *place == twin);
-    has_twin.then(|| Flaw {
+    has_twin.then(|| FileProblem {
         reason: format!("{place}: this node is also in {NODES}"),
         place: place.clone(),
     })
 }
 
 /// `None` if somebody has taken it away since the folder was listed.
-fn read(place: &Place, path: &Path) -> Option<Result<(Shelf, Node, String), Flaw>> {
+fn read(
+    place: &ChangeableFile,
+    path: &Path,
+) -> Option<Result<(NodeFolder, Node, String), FileProblem>> {
     let text = match fs::read_to_string(path) {
         Err(error) if error.kind() == ErrorKind::NotFound && !fs::is_symlink(path) => return None,
         text => text.map_err(unreadable),
@@ -378,9 +381,9 @@ fn read(place: &Place, path: &Path) -> Option<Result<(Shelf, Node, String), Flaw
         let (shelf, id) = place.node().context("not a node")?;
         Ok((shelf, Node::parse(id, &text)?, text))
     });
-    Some(read.map_err(|error| Flaw {
+    Some(read.map_err(|error| FileProblem {
         reason: match place {
-            Place::Archive(_) => format!("{ARCHIVE}{}", in_file(path, &error)),
+            ChangeableFile::Archive(_) => format!("{ARCHIVE}{}", in_file(path, &error)),
             _ => in_file(path, &error).to_string(),
         },
         place: place.clone(),
@@ -423,9 +426,9 @@ pub(crate) mod tests {
         ] {
             let folder = sample(&[("a", edges), ("b", "")]);
             let project = Project::load(folder.path()).unwrap();
-            let place = Place::Node("a".into());
+            let place = ChangeableFile::Node("a".into());
             let reason = reason.to_owned();
-            assert_eq!(project.mistakes(), [Flaw { place, reason }]);
+            assert_eq!(project.mistakes(), [FileProblem { place, reason }]);
             let sound = project.edges_of(project.get("a").unwrap()).count();
             assert_eq!(sound, project.incoming("b").count());
             assert_eq!(sound, usize::from(edges.starts_with('b')));

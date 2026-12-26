@@ -5,7 +5,7 @@
 //! and stopping programs is left to functions it's given, so it knows nothing of Rex.
 
 use anyhow::Result;
-use cipo_core::{Programs, Terminal};
+use cipo_core::{ProgramStatuses, RexTerminalAddress};
 use rmcp::{
     ServerHandler, ServiceExt,
     model::{Implementation, ServerCapabilities, ServerConfig},
@@ -14,25 +14,25 @@ use rmcp::{
 };
 use std::{path::PathBuf, pin::Pin};
 
-pub struct Tools {
+pub struct McpToolServer {
     pub project: PathBuf,
     /// The node of the agent that's asking.
     pub node: String,
     /// Starts Claude Code for a node, with its old conversation if it has one. Finds it if it's on already.
-    pub start_agent: With<String, Started>,
+    pub start_agent: AsyncCall<String, Started>,
     /// Starts the program of a terminal, unless it's on already.
-    pub start_terminal: With<String, ()>,
+    pub start_terminal: AsyncCall<String, ()>,
     /// Ends a node's program. The error can be a [`Refusal`].
-    pub stop: With<String, ()>,
+    pub stop: AsyncCall<String, ()>,
     /// Asks what the programs of these nodes are doing.
-    pub ask: With<Vec<String>, Programs>,
+    pub ask: AsyncCall<Vec<String>, ProgramStatuses>,
     /// Ends the program in a terminal, whatever it's doing.
-    pub close: With<Terminal, ()>,
+    pub close: AsyncCall<RexTerminalAddress, ()>,
 }
 
 /// Does something with a terminal, or for the node with this ID.
-pub type With<A, T> = Box<dyn Fn(A) -> Pending<T> + Send + Sync>;
-pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T>> + Send>>;
+pub type AsyncCall<A, T> = Box<dyn Fn(A) -> BoxedFuture<T> + Send + Sync>;
+pub type BoxedFuture<T> = Pin<Box<dyn Future<Output = Result<T>> + Send>>;
 
 /// An agent that was just started.
 pub struct Started {
@@ -55,7 +55,7 @@ mod params;
 mod tools;
 
 #[tool_handler]
-impl ServerHandler for Tools {
+impl ServerHandler for McpToolServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("cipo", env!("CARGO_PKG_VERSION")))
@@ -77,7 +77,7 @@ impl ServerHandler for Tools {
 }
 
 /// Answers Claude Code until it closes the connection.
-pub fn serve(tools: Tools) -> Result<()> {
+pub fn serve(tools: McpToolServer) -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

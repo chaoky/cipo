@@ -6,7 +6,7 @@ use cipo::{App, Config, Message, start_agent, ui::Cipo};
 use cipo_core::store::{self, Started};
 use fake_claude::{FakeClaude, running, terminal, write_node};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use rex_client::{Client, Program, Spawn, testing::Server};
+use rex_client::{Client, ProgramToRun, SpawnRequest, testing::Server};
 use slint::{
     ComponentHandle, SharedString,
     platform::{Key, WindowEvent},
@@ -99,8 +99,8 @@ async fn noted_late(shop: &Shop, runtime: &tokio::runtime::Handle) {
     let spawned = runtime.spawn(async move {
         let (client, _events) = Client::connect(&socket).await.unwrap();
         let session = client.open_session("cipo").await.unwrap();
-        let spawn = Spawn {
-            program: Program::Direct(command.unwrap()),
+        let spawn = SpawnRequest {
+            program: ProgramToRun::Direct(command.unwrap()),
             ..Default::default()
         };
         client.spawn(&session, &spawn).await.unwrap()

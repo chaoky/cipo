@@ -5,7 +5,7 @@ use std::{
     sync::mpsc::{Receiver, channel},
     time::Duration,
 };
-use terminal_renderer::{Event, Frame, Screen};
+use terminal_renderer::{Event, Frame, TerminalThread};
 
 const NONCE: u64 = 42;
 
@@ -20,9 +20,9 @@ fn snapshot(text: &str) -> Vec<u8> {
     snapshot::encode(&terminal).unwrap().to_vec()
 }
 
-fn screen() -> (Screen, Receiver<Event>) {
+fn screen() -> (TerminalThread, Receiver<Event>) {
     let (send, receive) = channel();
-    let screen = Screen::new("monospace".into(), 16., move |event| {
+    let screen = TerminalThread::new("monospace".into(), 16., move |event| {
         let _ = send.send(event);
     });
     assert!(matches!(next(&receive), Event::Cell { .. }));

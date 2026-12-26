@@ -1,7 +1,7 @@
 //! Terminals that a deleted node left behind, on a real Rex server.
 
 use cipo::{App, Config, start_agent};
-use cipo_core::{Actor, Command, Local, Program, Terminal, store};
+use cipo_core::{Actor, Command, LocalRunningState, ProgramStatus, RexTerminalAddress, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex_client::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
@@ -14,19 +14,19 @@ async fn sleep(milliseconds: u64) {
     let _ = wait.await;
 }
 
-fn terminal(folder: &Path, id: &str) -> Terminal {
-    let local = Local::load(folder).unwrap();
+fn terminal(folder: &Path, id: &str) -> RexTerminalAddress {
+    let local = LocalRunningState::load(folder).unwrap();
     local.nodes[id].terminal.clone().unwrap()
 }
 
 /// As `cipo mcp` does it, but stopped before it can close the terminal.
-fn delete(folder: &Path, id: &str) -> Terminal {
+fn delete(folder: &Path, id: &str) -> RexTerminalAddress {
     let terminal = terminal(folder, id);
     let command = Command::Delete {
         node: id.into(),
         seen: None,
     };
-    let programs = [(terminal.clone(), Program::Resting)].into();
+    let programs = [(terminal.clone(), ProgramStatus::Resting)].into();
     let done = store::change(folder, command, &Actor::User, &programs);
     let closing = done.unwrap().unwrap().loaded.local.closing;
     assert!(closing.contains(&terminal));
@@ -35,12 +35,15 @@ fn delete(folder: &Path, id: &str) -> Terminal {
 
 async fn until_nothing_is_left(folder: &Path) {
     for _ in 0..200 {
-        if Local::load(folder).unwrap().closing.is_empty() {
+        if LocalRunningState::load(folder).unwrap().closing.is_empty() {
             return;
         }
         sleep(50).await;
     }
-    panic!("still there: {:?}", Local::load(folder).unwrap().closing);
+    panic!(
+        "still there: {:?}",
+        LocalRunningState::load(folder).unwrap().closing
+    );
 }
 
 #[test]
@@ -87,7 +90,7 @@ fn only_the_terminals_of_deleted_nodes_are_closed() {
     let later = runtime.block_on(later.unwrap());
     drop(app);
 
-    let local = Local::load(folder.path()).unwrap();
+    let local = LocalRunningState::load(folder.path()).unwrap();
     assert_eq!(local.nodes["deleted"].terminal, None);
     assert!(local.nodes["deleted"].claude_session.is_some());
     assert_eq!(terminal(folder.path(), "missing"), missing);
@@ -98,7 +101,7 @@ fn only_the_terminals_of_deleted_nodes_are_closed() {
         client.blocks(&session).await.unwrap()
     });
     let left: Vec<_> = left.into_iter().map(|block| block.id).collect();
-    let is_left = |terminal: &Terminal| left.contains(&terminal.block);
+    let is_left = |terminal: &RexTerminalAddress| left.contains(&terminal.block);
     assert!(is_left(&missing) && is_left(&restored));
     assert!(!is_left(&deleted) && !is_left(&later));
 }

@@ -1,6 +1,6 @@
 //! What each tool takes, as Claude Code sends it.
 
-use cipo_core::{Kind, Pattern};
+use cipo_core::{EdgeLinePattern, Kind};
 use rmcp::schemars;
 use serde::Deserialize;
 
@@ -115,7 +115,7 @@ pub(crate) enum LinePattern {
     Dots,
 }
 
-impl From<LinePattern> for Pattern {
+impl From<LinePattern> for EdgeLinePattern {
     fn from(line: LinePattern) -> Self {
         match line {
             LinePattern::Solid => Self::Solid,

@@ -4,9 +4,9 @@
 mod fake_claude;
 
 use cipo::{App, Config, Message, stop, ui::Cipo};
-use cipo_core::{Actor, Command, Edit, Local, Programs, Project, Verb, store};
+use cipo_core::{Actor, Command, Edit, LocalRunningState, ProgramStatuses, Project, Verb, store};
 use fake_claude::{FakeClaude, terminal, write_agent};
-use harness_client::{Harness, RECAP};
+use harness_client::{Harness, RECAP_PROMPT};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use rex_client::{Client, testing::Server};
 use slint::{
@@ -187,7 +187,12 @@ fn save_recap(shop: &Shop) {
         dir: None,
     };
     let by = Actor::Agent("a".into());
-    let saved = store::change(&shop.path, Command::Edit(edit), &by, &Programs::new());
+    let saved = store::change(
+        &shop.path,
+        Command::Edit(edit),
+        &by,
+        &ProgramStatuses::new(),
+    );
     saved.unwrap().unwrap();
 }
 
@@ -197,7 +202,7 @@ async fn a_recap_is_asked_for_once(shop: &Shop) {
         .await;
     assert_eq!(
         shop.claude.messages("a"),
-        [Harness::ClaudeCode.message_line(RECAP)]
+        [Harness::ClaudeCode.message_line(RECAP_PROMPT)]
     );
     let cipo = shop.app.window().global::<Cipo>();
     assert_eq!(
@@ -248,7 +253,7 @@ async fn nobody_else_is_asked(shop: &Shop) {
     std::os::unix::fs::symlink(shop.claude.socket("a"), at("link")).unwrap();
     let wrong = ["another", "dead", "file", "link", "missing"].map(|name| Some(at(name)));
     for socket in wrong.into_iter().chain([Some(shop.claude.socket("b"))]) {
-        Local::update(&shop.path, |local| {
+        LocalRunningState::update(&shop.path, |local| {
             local.nodes.get_mut("a").unwrap().socket = socket.clone();
         })
         .unwrap();

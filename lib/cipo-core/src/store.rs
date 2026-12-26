@@ -5,12 +5,13 @@
 //! next finishes one that was interrupted, so Cipó never sees half of it.
 
 use crate::{
-    Actor, Command, Edge, Effect, Local, Node, Now, Programs, Project, Refusal, Settings, Terminal,
-    Verb, clock, command::Change, command::NO_TALKS, command::Write, command::apply,
-    edges::kinds::settled, files, files::cipo_folder, files::local_folder, files::read_bytes,
-    files::sync_folder, fs, fs::File, label, project::Texts, undo, undo::Undoable,
-    undo::entry::Entry, undo::entry::FileChange, undo::entry::Move, undo::entry::Place,
-    undo::entry::Shelf, undo::entry::State, undo::log, undo::undoables,
+    Actor, Command, Edge, Effect, LocalRunningState, Node, ProgramStatuses, Project, Refusal,
+    RexTerminalAddress, RuleContext, Settings, Verb, clock, command::Change,
+    command::NO_CONVERSATION_STATES, command::Write, command::apply, edges::kinds::settled, files,
+    files::cipo_folder, files::local_folder, files::read_bytes, files::sync_folder, fs, fs::File,
+    label, project::Texts, undo, undo::UndoableChange, undo::entry::ChangeableFile,
+    undo::entry::Entry, undo::entry::FileChange, undo::entry::Move, undo::entry::NodeFolder,
+    undo::entry::State, undo::log, undo::undoables,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
@@ -21,18 +22,18 @@ const PENDING: &str = "pending.json";
 
 /// The project, and what only means something on this computer.
 #[derive(Clone, Debug)]
-pub struct Loaded {
+pub struct LoadedProject {
     pub project: Project,
-    pub local: Local,
+    pub local: LocalRunningState,
     /// The changes that can be taken back one after the other, the latest first.
-    pub undo: Vec<Undoable>,
+    pub undo: Vec<UndoableChange>,
     /// Compares with the ID of a change: a higher one came later.
     pub at: u64,
 }
 
-impl Loaded {
+impl LoadedProject {
     /// While holding the lock, so that no change is made meanwhile.
-    fn new(folder: &Path, project: Project, local: Local) -> Self {
+    fn new(folder: &Path, project: Project, local: LocalRunningState) -> Self {
         Self {
             undo: undoables(folder, &project),
             project,
@@ -44,9 +45,9 @@ impl Loaded {
 
 /// A change that was made.
 #[derive(Clone, Debug)]
-pub struct Done {
+pub struct AppliedChange {
     /// How everything is now.
-    pub loaded: Loaded,
+    pub loaded: LoadedProject,
     /// How the project was, with what's deleted now.
     pub before: Project,
     pub verb: Verb,
@@ -60,11 +61,11 @@ pub struct Done {
 
 /// Reads everything. A mistake in `running.toml` doesn't hide the nodes: it's reported when a program is
 /// needed, and every change reads the file again.
-pub fn load(folder: &Path) -> Result<Loaded> {
+pub fn load(folder: &Path) -> Result<LoadedProject> {
     let _lock = lock_for_reading(folder)?;
     let project = Project::read(folder)?;
-    let local = Local::load(folder).unwrap_or_default();
-    Ok(Loaded::new(folder, project, local))
+    let local = LocalRunningState::load(folder).unwrap_or_default();
+    Ok(LoadedProject::new(folder, project, local))
 }
 
 /// Does what a command says. A refusal changes nothing. An error means that files can't be used.
@@ -74,8 +75,8 @@ pub fn change(
     folder: &Path,
     command: Command,
     actor: &Actor,
-    programs: &Programs,
-) -> Result<Result<Done, Refusal>> {
+    programs: &ProgramStatuses,
+) -> Result<Result<AppliedChange, Refusal>> {
     let _lock = lock(folder)?;
     match plan(folder, command, actor, programs)? {
         Ok(plan) if plan.entry.is_empty() => Ok(Ok(plan.done(folder, None))),
@@ -86,7 +87,7 @@ pub fn change(
 
 /// What the settings screen chose, written into `cipo.toml`. It's not in the change log, because it's
 /// the user's own choice, made in plain sight.
-pub fn save_settings(folder: &Path, chosen: crate::settings::Chosen) -> Result<()> {
+pub fn save_settings(folder: &Path, chosen: crate::settings::SettingsScreenValues) -> Result<()> {
     let _lock = lock(folder)?;
     let path = cipo_folder(folder).join(crate::settings::SETTINGS);
     let old = match std::fs::read_to_string(&path) {
@@ -99,7 +100,11 @@ pub fn save_settings(folder: &Path, chosen: crate::settings::Chosen) -> Result<(
 }
 
 /// Takes back a change. What came later stays as it is, or this is refused.
-pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Done, Refusal>> {
+pub fn undo(
+    folder: &Path,
+    offer: &UndoableChange,
+    actor: &Actor,
+) -> Result<Result<AppliedChange, Refusal>> {
     let _lock = lock(folder)?;
     let plan = match plan_undo(folder, offer, actor)? {
         Ok(plan) => plan,
@@ -112,7 +117,11 @@ pub fn undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Don
     }))
 }
 
-fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Plan, Refusal>> {
+fn plan_undo(
+    folder: &Path,
+    offer: &UndoableChange,
+    actor: &Actor,
+) -> Result<Result<Plan, Refusal>> {
     let undone = match undo::allowed(folder, offer, actor) {
         Ok(undone) => undone,
         Err(refusal) => return Ok(Err(refusal)),
@@ -146,26 +155,26 @@ fn plan_undo(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Result<Pl
 }
 
 /// Everything as it is. The terminals of nodes that are back are no longer to be closed.
-pub fn settle(folder: &Path) -> Result<Loaded> {
+pub fn settle(folder: &Path) -> Result<LoadedProject> {
     let _lock = lock(folder)?;
     let project = Project::read(folder)?;
     let local = settle_locked(folder, &project)?;
-    Ok(Loaded::new(folder, project, local))
+    Ok(LoadedProject::new(folder, project, local))
 }
 
-fn settle_locked(folder: &Path, project: &Project) -> Result<Local> {
-    let local = Local::load(folder)?;
+fn settle_locked(folder: &Path, project: &Project) -> Result<LocalRunningState> {
+    let local = LocalRunningState::load(folder)?;
     let closing = local.to_close(project);
     if closing == local.closing {
         return Ok(local);
     }
-    Local::update_locked(folder, |local| local.closing = closing)
+    LocalRunningState::update_locked(folder, |local| local.closing = closing)
 }
 
 /// A program that was just started for a node.
 #[derive(Clone, Debug)]
 pub struct Started {
-    pub terminal: Terminal,
+    pub terminal: RexTerminalAddress,
     /// The conversation it goes on with, if it's an agent.
     pub claude_session: Option<String>,
     /// That conversation starts now.
@@ -178,12 +187,12 @@ pub fn note_started(
     folder: &Path,
     id: &str,
     started: Started,
-    prepare: impl FnOnce(&mut Local),
+    prepare: impl FnOnce(&mut LocalRunningState),
 ) -> Result<bool> {
     let _lock = lock(folder)?;
     // While the nodes can't be read, nobody knows, and nobody closes anything.
     let is_there = Project::read(folder).map_or(true, |project| project.has(id));
-    Local::update_locked(folder, |local| {
+    LocalRunningState::update_locked(folder, |local| {
         prepare(local);
         if !is_there {
             local.closing.push(started.terminal.clone());
@@ -200,13 +209,13 @@ pub fn note_started(
 /// The terminal of a node that's gone or archived, taken from the node to be closed.
 #[derive(Debug)]
 pub struct Closing {
-    pub terminal: Terminal,
+    pub terminal: RexTerminalAddress,
     node: Option<String>,
 }
 
 /// Decides in one step that a terminal goes, so that undo either comes first and keeps it, or brings the
 /// node back without it. `None` if its node is there. While the nodes can't be read, nobody knows.
-pub fn start_closing(folder: &Path, terminal: &Terminal) -> Result<Option<Closing>> {
+pub fn start_closing(folder: &Path, terminal: &RexTerminalAddress) -> Result<Option<Closing>> {
     let _lock = lock(folder)?;
     let Ok(project) = Project::read(folder) else {
         return Ok(None);
@@ -215,7 +224,7 @@ pub fn start_closing(folder: &Path, terminal: &Terminal) -> Result<Option<Closin
         return Ok(None);
     }
     let mut node = None;
-    Local::update_locked(folder, |local| node = local.release(terminal))?;
+    LocalRunningState::update_locked(folder, |local| node = local.release(terminal))?;
     let terminal = terminal.clone();
     Ok(Some(Closing { terminal, node }))
 }
@@ -223,17 +232,17 @@ pub fn start_closing(folder: &Path, terminal: &Terminal) -> Result<Option<Closin
 impl Closing {
     /// Notes how it went. A terminal that's still open belongs to its node again, if that comes back.
     pub fn end(self, folder: &Path, is_closed: bool) -> Result<()> {
-        let change = |local: &mut Local| match self.node {
+        let change = |local: &mut LocalRunningState| match self.node {
             _ if is_closed => local.closed(&self.terminal),
             Some(node) => local.give_back(&node, &self.terminal),
             None => {}
         };
-        Local::update(folder, change).map(drop)
+        LocalRunningState::update(folder, change).map(drop)
     }
 }
 
 /// What the user calls a file. `gone` is for a node that isn't there, which only undo can be about.
-fn title_of(place: &Place, project: &Project, gone: String) -> String {
+fn title_of(place: &ChangeableFile, project: &Project, gone: String) -> String {
     match place.id() {
         Some(id) => project.node(id).map_or(gone, |node| node.title.clone()),
         None => place.to_string(),
@@ -252,15 +261,15 @@ fn plan(
     folder: &Path,
     command: Command,
     actor: &Actor,
-    programs: &Programs,
+    programs: &ProgramStatuses,
 ) -> Result<Result<Plan, Refusal>> {
     let (before, texts) = Project::read_with_texts(folder)?;
-    let local = Local::load(folder)?;
-    let now = Now {
+    let local = LocalRunningState::load(folder)?;
+    let now = RuleContext {
         project: &before,
         local: &local,
         programs,
-        talks: &NO_TALKS,
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let change = match apply(&now, command, actor) {
@@ -286,7 +295,7 @@ fn plan(
 }
 
 impl Plan {
-    fn carry_out(self, folder: &Path) -> Result<Result<Done, Refusal>> {
+    fn carry_out(self, folder: &Path) -> Result<Result<AppliedChange, Refusal>> {
         let entry = &self.entry;
         ensure!(
             !fs::exists(pending_file(folder)),
@@ -306,10 +315,10 @@ impl Plan {
         Ok(Ok(self.done(folder, warning)))
     }
 
-    fn done(self, folder: &Path, warning: Option<String>) -> Done {
-        let local = Local::load(folder).unwrap_or_default();
-        Done {
-            loaded: Loaded::new(folder, self.after, local),
+    fn done(self, folder: &Path, warning: Option<String>) -> AppliedChange {
+        let local = LocalRunningState::load(folder).unwrap_or_default();
+        AppliedChange {
+            loaded: LoadedProject::new(folder, self.after, local),
             before: self.before,
             verb: self.entry.did,
             node: self.entry.node,
@@ -321,7 +330,7 @@ impl Plan {
 
 /// Where the file of a deleted node is kept.
 pub fn trash_file(folder: &Path, id: &str) -> PathBuf {
-    cipo_folder(folder).join(Place::Trash(id.into()).to_string())
+    cipo_folder(folder).join(ChangeableFile::Trash(id.into()).to_string())
 }
 
 /// Holds off everyone else, and finishes what the last one left.
@@ -442,7 +451,7 @@ enum Ending {
     },
     /// Somebody has edited this file.
     TakenBack {
-        edited: Place,
+        edited: ChangeableFile,
     },
 }
 
@@ -454,9 +463,9 @@ enum Step<'a> {
     Sync,
     Log(&'a Entry),
     /// Notes the terminals to close, so that none is forgotten.
-    Close(&'a [Terminal]),
+    Close(&'a [RexTerminalAddress]),
     /// The same for a node that stays, so it loses them now.
-    PutToSleep(&'a [Terminal]),
+    PutToSleep(&'a [RexTerminalAddress]),
     /// Keeps the terminals of nodes that are back, if they aren't closed yet.
     Settle,
     /// Takes away the note that the change is still to be made.
@@ -521,7 +530,7 @@ fn finish(folder: &Path, entry: &Entry, on_edit: OnEdit) -> Result<Ending> {
 }
 
 /// The first of a change's files that somebody has edited, moved or taken away.
-fn first_edited(folder: &Path, entry: &Entry) -> Result<Option<Place>> {
+fn first_edited(folder: &Path, entry: &Entry) -> Result<Option<ChangeableFile>> {
     let files = entry.files.iter();
     let files = files.map(|file| anyhow::Ok((file.path.clone(), file.state(folder)?)));
     let moves = entry.moves.iter();
@@ -532,7 +541,7 @@ fn first_edited(folder: &Path, entry: &Entry) -> Result<Option<Place>> {
     Ok(edited.map(|(place, _)| place))
 }
 
-fn take_back(folder: &Path, entry: &Entry, edited: Place) -> Result<Ending> {
+fn take_back(folder: &Path, entry: &Entry, edited: ChangeableFile) -> Result<Ending> {
     let mut moves = entry.moves.iter().rev();
     moves.try_for_each(|one| one.take_back(folder))?;
     // The node comes back before the edges to it.
@@ -567,7 +576,8 @@ impl Step<'_> {
             Self::Close([]) => {}
             Self::Close(terminals) => note_terminals(folder, terminals)?,
             Self::PutToSleep(terminals) => {
-                Local::update_locked(folder, |local| local.put_to_sleep(terminals)).map(drop)?;
+                LocalRunningState::update_locked(folder, |local| local.put_to_sleep(terminals))
+                    .map(drop)?;
             }
             Self::Settle => settle_locked(folder, &Project::read(folder)?).map(drop)?,
             Self::Forget => files::remove(&pending_file(folder))?,
@@ -580,7 +590,7 @@ fn sync(folder: &Path) -> Result<()> {
     let local = local_folder(folder)?;
     let cipo = cipo_folder(folder);
     // These two come with the first node in them.
-    let archive = cipo.join(Shelf::Archive.folder());
+    let archive = cipo.join(NodeFolder::Archive.folder());
     let new = [archive, local.join("trash")].into_iter();
     let new = new.filter(|folder| fs::exists(folder));
     let mut folders = [Project::nodes_folder(folder)].into_iter().chain(new);
@@ -589,8 +599,8 @@ fn sync(folder: &Path) -> Result<()> {
     sync_folder(&local)
 }
 
-fn note_terminals(folder: &Path, terminals: &[Terminal]) -> Result<()> {
-    Local::update_locked(folder, |local| {
+fn note_terminals(folder: &Path, terminals: &[RexTerminalAddress]) -> Result<()> {
+    LocalRunningState::update_locked(folder, |local| {
         let new = terminals.iter().filter(|t| !local.closing.contains(t));
         let new: Vec<_> = new.cloned().collect();
         local.closing.extend(new);
@@ -646,7 +656,7 @@ fn file_changes(
     texts: &Texts,
 ) -> Result<Vec<FileChange>> {
     let node_file = |id: &str, after| {
-        let path = project.shelf_of(id).unwrap_or(Shelf::Nodes).place(id);
+        let path = project.shelf_of(id).unwrap_or(NodeFolder::Nodes).place(id);
         path.find(folder)?;
         let before = texts.nodes.get(id).cloned();
         anyhow::Ok(FileChange {
@@ -667,7 +677,11 @@ fn file_changes(
         Write::Remove(id) => {
             let removed = node_file(id, None)?;
             Ok(vec![
-                FileChange::to(folder, Place::Trash(id.clone()), removed.before.clone())?,
+                FileChange::to(
+                    folder,
+                    ChangeableFile::Trash(id.clone()),
+                    removed.before.clone(),
+                )?,
                 removed,
             ])
         }
@@ -688,7 +702,7 @@ fn settings_change(
     if settings == before.settings || before.settings_problem.is_some() {
         return Ok(None);
     }
-    if let Err(error) = Place::Settings.find(folder) {
+    if let Err(error) = ChangeableFile::Settings.find(folder) {
         return if change.verb == Verb::EditKind {
             Err(error)
         } else {
@@ -699,7 +713,7 @@ fn settings_change(
     let renamed = change.restyle.as_ref();
     let renamed = renamed.and_then(|restyle| Some((restyle.was.as_deref()?, &restyle.kind[..])));
     Ok(Some(FileChange {
-        path: Place::Settings,
+        path: ChangeableFile::Settings,
         after: Some(settings.to_text_over(old, renamed)?),
         before: text,
     }))
@@ -726,7 +740,7 @@ fn with_changes(
     let kept = project.shelved();
     let kept = kept.filter(|(_, node)| !changed.iter().any(|((_, id), _)| *id == node.id));
     let kept = kept.map(|(shelf, node)| (shelf, node.clone()));
-    let moved = |(shelf, node): (Shelf, Node)| {
+    let moved = |(shelf, node): (NodeFolder, Node)| {
         let own = moves.iter().find(|one| one.node == node.id);
         (own.map_or(shelf, |own| own.to), node)
     };
@@ -739,7 +753,7 @@ fn with_changes(
     }
     check_edges(before, &project, loose)?;
     let mut files = files.iter();
-    if let Some(file) = files.find(|file| file.path == Place::Settings) {
+    if let Some(file) = files.find(|file| file.path == ChangeableFile::Settings) {
         let text = file.after.as_deref().unwrap_or_default();
         project.settings = Settings::parse(text)?;
     }

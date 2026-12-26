@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::{
-    Edit, Flaw, Kind, Link, NewEdge, NewNode, Other, Program, Source, Way, project::tests::sample,
+    EdgeDirection, Edit, FileProblem, Kind, Link, NewEdge, NewNode, OtherEnd, ProgramStatus,
+    Source, project::tests::sample,
 };
 use std::{
     fs::{self, Permissions},
@@ -22,8 +23,8 @@ fn write(folder: &Path, id: &str, text: impl AsRef<[u8]>) {
     fs::write(file(folder, id), text).unwrap();
 }
 
-fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
-    change(folder, command, &Actor::User, &Programs::new()).unwrap()
+fn by_user(folder: &Path, command: Command) -> Result<AppliedChange, Refusal> {
+    change(folder, command, &Actor::User, &ProgramStatuses::new()).unwrap()
 }
 
 fn delete(id: &str) -> Command {
@@ -44,10 +45,10 @@ fn rename(folder: &Path, id: &str, title: &str) -> Command {
     })
 }
 
-fn add(node: &str, other: Other) -> Command {
+fn add(node: &str, other: OtherEnd) -> Command {
     Command::AddEdge(NewEdge {
         node: node.into(),
-        way: Way::Out,
+        way: EdgeDirection::Out,
         other,
         kind: "groups".into(),
         line: None,
@@ -80,9 +81,9 @@ fn about_b(folder: &Path) -> Vec<Command> {
         delete("b"),
         rename(folder, "b", "B"),
         new(Some("b")),
-        add("b", Other::Node("d".into())),
-        add("d", Other::Node("b".into())),
-        add("b", Other::NewNote("New".into())),
+        add("b", OtherEnd::Node("d".into())),
+        add("d", OtherEnd::Node("b".into())),
+        add("b", OtherEnd::NewNote("New".into())),
         remove("a", "b"),
         remove("b", "c"),
         Command::Sleep { node: "b".into() },
@@ -99,12 +100,12 @@ fn ids(folder: &Path) -> String {
     project.nodes.iter().map(|node| &node.id[..]).collect()
 }
 
-fn terminal(block: &str) -> Terminal {
+fn terminal(block: &str) -> RexTerminalAddress {
     ("s".to_owned(), block.to_owned()).into()
 }
 
 fn give_terminal(folder: &Path, id: &str) {
-    Local::update(folder, |local| {
+    LocalRunningState::update(folder, |local| {
         local.nodes.entry(id.into()).or_default().terminal = Some(terminal(id));
     })
     .unwrap();
@@ -236,7 +237,7 @@ fn a_file_that_breaks_while_deciding_is_not_overwritten() {
                 "rename" => rename(folder, "b", "B"),
                 _ => remove("b", "c"),
             };
-            let plan = plan(folder, command, &Actor::User, &Programs::new());
+            let plan = plan(folder, command, &Actor::User, &ProgramStatuses::new());
             let plan = plan.unwrap().unwrap();
             let a = fs::read(file(folder, "a")).unwrap();
             write(folder, "b", bytes);
@@ -254,7 +255,12 @@ fn a_file_that_breaks_while_deciding_is_not_overwritten() {
 fn a_file_that_turns_up_or_locks_while_deciding_is_not_overwritten() {
     let folder = shop();
     let folder = folder.path();
-    let created = plan(folder, new(Some("a")), &Actor::User, &Programs::new());
+    let created = plan(
+        folder,
+        new(Some("a")),
+        &Actor::User,
+        &ProgramStatuses::new(),
+    );
     let created = created.unwrap().unwrap();
     let id = created.entry.node.clone();
     write(folder, &id, "?");
@@ -266,7 +272,7 @@ fn a_file_that_turns_up_or_locks_while_deciding_is_not_overwritten() {
     );
 
     let renamed = rename(folder, "b", "B");
-    let renamed = plan(folder, renamed, &Actor::User, &Programs::new());
+    let renamed = plan(folder, renamed, &Actor::User, &ProgramStatuses::new());
     let path = file(folder, "b");
     let before = fs::read(&path).unwrap();
     fs::set_permissions(&path, Permissions::from_mode(0o0)).unwrap();
@@ -285,7 +291,7 @@ fn an_interrupted_deletion_leaves_a_broken_file_alone() {
             let folder = shop();
             let folder = folder.path();
             give_terminal(folder, "b");
-            let programs = [(terminal("b"), Program::Resting)].into();
+            let programs = [(terminal("b"), ProgramStatus::Resting)].into();
             let plan = plan(folder, delete("b"), &Actor::User, &programs);
             let entry = plan.unwrap().unwrap().entry;
             write_down(folder, &entry).unwrap();
@@ -379,7 +385,7 @@ fn an_edge_that_leads_nowhere_stays_until_somebody_removes_it() {
         let folder = sample(&[("a", edges), ("b", "")]);
         let folder = folder.path();
         by_user(folder, rename(folder, "a", "A")).unwrap();
-        by_user(folder, add("a", Other::Node("b".into()))).unwrap();
+        by_user(folder, add("a", OtherEnd::Node("b".into()))).unwrap();
         assert_eq!(mistakes(folder).len(), loose);
         let edges = |folder: &Path| {
             let project = load(folder).unwrap().project;
@@ -410,7 +416,7 @@ fn no_change_may_leave_an_edge_behind_or_touch_a_broken_file() {
     write(folder, "d", "?");
     let project = Project::load(folder).unwrap();
     let removal = |id: &str| FileChange {
-        path: Place::Node(id.into()),
+        path: ChangeableFile::Node(id.into()),
         before: None,
         after: None,
     };
@@ -428,8 +434,8 @@ fn the_window_keeps_what_it_last_knew() {
     write(folder, "b", "");
     let kept = read(&before);
     assert_eq!(kept.nodes, before.nodes);
-    let flaw = Flaw {
-        place: Place::Node("b".into()),
+    let flaw = FileProblem {
+        place: ChangeableFile::Node("b".into()),
         reason: "b.md: the file is empty".into(),
     };
     assert_eq!(kept.mistakes(), std::slice::from_ref(&flaw));
@@ -449,7 +455,7 @@ fn the_program_of_a_broken_node_is_never_closed() {
     let folder = shop();
     let folder = folder.path();
     give_terminal(folder, "b");
-    let programs = [(terminal("b"), Program::Resting)].into();
+    let programs = [(terminal("b"), ProgramStatus::Resting)].into();
     let deleted = change(folder, delete("b"), &Actor::User, &programs);
     assert_eq!(deleted.unwrap().unwrap().loaded.local.closing.len(), 1);
     // git brings its file back before its terminal is closed.

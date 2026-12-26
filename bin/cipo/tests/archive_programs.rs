@@ -1,7 +1,7 @@
 //! What becomes of the programs of archived nodes in the window, on a real Rex server.
 
 use cipo::{App, Config, Message, start_agent, ui::Cipo};
-use cipo_core::{Local, Project, Terminal, Verb};
+use cipo_core::{LocalRunningState, Project, RexTerminalAddress, Verb};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex_client::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
@@ -48,8 +48,8 @@ impl Shop {
         project.archived(id).is_some()
     }
 
-    fn terminal(&self, id: &str) -> Option<Terminal> {
-        let local = Local::load(&self.path).unwrap();
+    fn terminal(&self, id: &str) -> Option<RexTerminalAddress> {
+        let local = LocalRunningState::load(&self.path).unwrap();
         local.nodes.get(id)?.terminal.clone()
     }
 
@@ -87,7 +87,12 @@ impl Shop {
 
     async fn everything_inside_closes(&self) {
         let toast = |cipo: &Cipo| cipo.get_toast().text == "Archived \"top\" with 2 inside";
-        let is_closed = |_: &Cipo| Local::load(&self.path).unwrap().closing.is_empty();
+        let is_closed = |_: &Cipo| {
+            LocalRunningState::load(&self.path)
+                .unwrap()
+                .closing
+                .is_empty()
+        };
         self.until_refused("top", "").await;
         self.act(Verb::Archive, "top");
         self.until("it's archived", toast).await;
@@ -105,8 +110,9 @@ impl Shop {
         sleep(500).await;
         assert!(!self.is_archived("one") && !self.is_archived("two"));
         assert!(self.terminal("one").is_none() && self.terminal("two").is_none());
-        let talk = &Local::load(&self.path).unwrap().nodes["one"].claude_session;
-        assert!(talk.is_some(), "it can resume");
+        let conversation_state =
+            &LocalRunningState::load(&self.path).unwrap().nodes["one"].claude_session;
+        assert!(conversation_state.is_some(), "it can resume");
     }
 
     /// The folder isn't there when the window opens.

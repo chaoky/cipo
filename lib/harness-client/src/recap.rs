@@ -1,7 +1,7 @@
 //! What a running agent is asked when the user clicks Recap.
 
 /// What the agent reads. The first line is what the user sees in its terminal.
-pub const RECAP: &str = "\
+pub const RECAP_PROMPT: &str = "\
 Write a recap of this conversation into your Cipó node
 The user clicked Recap in Cipó. Read your node with read_node, then replace its text with edit_node. Write for \
 someone who comes back in a few weeks.

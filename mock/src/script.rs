@@ -1,6 +1,6 @@
 //! What the made-up programs say. Change this to try the window with other programs.
 
-use app::Doing;
+use app::ProgramActivity;
 use cipo_core::Kind;
 
 /// A line of a terminal, with its colour.
@@ -17,24 +17,30 @@ pub const YELLOW: [u8; 3] = [0xff, 0xd8, 0x4a];
 const CYAN: [u8; 3] = [0x83, 0xdc, 0xf0];
 
 /// What's running when the mock opens.
-pub fn running() -> Vec<(&'static str, Doing)> {
+pub fn running() -> Vec<(&'static str, ProgramActivity)> {
     vec![
-        ("root", Doing::Idle),
-        ("pay", Doing::Working("Wiring the card form".into())),
+        ("root", ProgramActivity::Idle),
+        (
+            "pay",
+            ProgramActivity::Working("Wiring the card form".into()),
+        ),
         (
             "card",
-            Doing::NeedsYou("Stripe or Adyen for the card provider?".into()),
+            ProgramActivity::NeedsYou("Stripe or Adyen for the card provider?".into()),
         ),
-        ("cart", Doing::Working("Fixing the tax on the total".into())),
+        (
+            "cart",
+            ProgramActivity::Working("Fixing the tax on the total".into()),
+        ),
         (
             "stock",
-            Doing::NeedsYou("3 products have no code. Skip them?".into()),
+            ProgramActivity::NeedsYou("3 products have no code. Skip them?".into()),
         ),
-        ("content", Doing::Working(String::new())),
-        ("photo", Doing::Idle),
-        ("dev", Doing::Working(String::new())),
-        ("feed", Doing::Working(String::new())),
-        ("paytest", Doing::Ended),
+        ("content", ProgramActivity::Working(String::new())),
+        ("photo", ProgramActivity::Idle),
+        ("dev", ProgramActivity::Working(String::new())),
+        ("feed", ProgramActivity::Working(String::new())),
+        ("paytest", ProgramActivity::Ended),
     ]
 }
 

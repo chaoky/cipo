@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "each file of tests uses a part of it")]
 
 use cipo::Config;
-use cipo_core::{Local, Running, Terminal};
+use cipo_core::{LocalRunningState, NodeRunState, RexTerminalAddress};
 use harness_client::Harness;
 use serde_json::json;
 use std::{
@@ -96,7 +96,7 @@ fn plays_an_agent() {
     let Some(folder) = env::var_os(PLAYS).map(PathBuf::from) else {
         return;
     };
-    let node = env::var(harness_client::NODE).unwrap();
+    let node = env::var(harness_client::NODE_ENV_VAR).unwrap();
     let socket = folder.join(format!("{node}.sock"));
     let _ = fs::remove_file(&socket);
     let inbox = UnixListener::bind(&socket).unwrap();
@@ -174,18 +174,18 @@ pub(crate) fn write_agent(project: &Path, claude: &FakeClaude, id: &str, body: &
     write_node(project, id, "agent", body);
     let session = format!("talk-of-{id}");
     claude.has_transcript(&session);
-    Local::update(project, |local| {
+    LocalRunningState::update(project, |local| {
         let running = local.nodes.entry(id.into()).or_default();
         running.follow(session, false);
     })
     .unwrap();
 }
 
-pub(crate) fn running(project: &Path, id: &str) -> Running {
-    let local = Local::load(project).unwrap();
+pub(crate) fn running(project: &Path, id: &str) -> NodeRunState {
+    let local = LocalRunningState::load(project).unwrap();
     local.nodes.get(id).cloned().unwrap_or_default()
 }
 
-pub(crate) fn terminal(project: &Path, id: &str) -> Option<Terminal> {
+pub(crate) fn terminal(project: &Path, id: &str) -> Option<RexTerminalAddress> {
     running(project, id).terminal
 }

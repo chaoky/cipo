@@ -1,7 +1,9 @@
 //! What becomes of the program of a node that's deleted in the window and comes back, on a real Rex server.
 
 use cipo::{App, Config, Message, start_agent, ui::Cipo};
-use cipo_core::{Actor, Command, Local, Program, Project, Running, Verb, store};
+use cipo_core::{
+    Actor, Command, LocalRunningState, NodeRunState, ProgramStatus, Project, Verb, store,
+};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex_client::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
@@ -25,8 +27,8 @@ async fn until(what: &str, is_true: impl Fn() -> bool) {
     panic!("waited too long until {what}");
 }
 
-fn running(folder: &Path, id: &str) -> Running {
-    Local::load(folder).unwrap().nodes[id].clone()
+fn running(folder: &Path, id: &str) -> NodeRunState {
+    LocalRunningState::load(folder).unwrap().nodes[id].clone()
 }
 
 fn is_there(folder: &Path, id: &str) -> bool {
@@ -55,7 +57,7 @@ fn delete(app: &App, node: &str) {
 }
 
 async fn use_the_window(app: &App, folder: &Path) {
-    let nothing_closes = || Local::load(folder).unwrap().closing.is_empty();
+    let nothing_closes = || LocalRunningState::load(folder).unwrap().closing.is_empty();
 
     until_menu(app, "busy", |reason| reason.contains("is working")).await;
     delete(app, "busy");
@@ -105,7 +107,7 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
 
     // Deleted and undone by programs that didn't get to closing it.
     let (node, seen) = ("early".into(), None);
-    let programs = [(started[0].terminal.clone().unwrap(), Program::Resting)].into();
+    let programs = [(started[0].terminal.clone().unwrap(), ProgramStatus::Resting)].into();
     let command = Command::Delete { node, seen };
     let deleted = store::change(folder.path(), command, &Actor::User, &programs);
     let offer = deleted.unwrap().unwrap().loaded.undo[0].clone();
@@ -130,7 +132,7 @@ fn a_node_that_is_back_has_its_program_or_none_but_never_a_closed_one() {
         let session = client.open_session("cipo").await.unwrap();
         client.blocks(&session).await.unwrap()
     });
-    let is_left = |running: &Running| {
+    let is_left = |running: &NodeRunState| {
         let terminal = running.terminal.as_ref().unwrap();
         left.iter().any(|block| block.id == terminal.block)
     };

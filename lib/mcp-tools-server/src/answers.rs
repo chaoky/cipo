@@ -2,13 +2,13 @@
 
 use crate::{Readiness, Started};
 use anyhow::Result;
-use cipo_core::{Done, Edge, Link, Node, Project, Refusal, Version};
+use cipo_core::{AppliedChange, Edge, Link, Node, Project, Refusal, Version};
 use serde_json::{Value, json};
 
 pub(crate) const UNDOABLE: &str = "Only deleting, archiving, editing and changes to edges can be undone, and only your last change.";
 
 /// The nodes that a change has put into the archive, or taken out.
-pub(crate) fn moved(done: &Done) -> Vec<Value> {
+pub(crate) fn moved(done: &AppliedChange) -> Vec<Value> {
     let (before, after) = (&done.before, &done.loaded.project);
     let is_moved = |node: &&Node| before.get(&node.id).is_some() != after.get(&node.id).is_some();
     let nodes = after.all().filter(is_moved);

@@ -11,8 +11,8 @@ pub enum Input {
     /// One step. Rex counts events and ignores the distance.
     Wheel {
         down: bool,
-        place: Place,
-        mods: Mods,
+        place: CellPosition,
+        mods: Modifiers,
     },
 }
 
@@ -22,27 +22,27 @@ pub struct Key {
     /// the text.
     pub name: Option<&'static str>,
     pub text: String,
-    pub mods: Mods,
+    pub mods: Modifiers,
     pub action: Action,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mouse {
-    Down(Button, Place, Mods),
-    Up(Button, Place, Mods),
+    Down(Button, CellPosition, Modifiers),
+    Up(Button, CellPosition, Modifiers),
     /// With the button that's held down.
-    Move(Option<Button>, Place, Mods),
+    Move(Option<Button>, CellPosition, Modifiers),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Mods {
+pub struct Modifiers {
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
     pub logo: bool,
 }
 
-impl Mods {
+impl Modifiers {
     fn text(self) -> String {
         [
             (self.shift, "shift"),
@@ -94,7 +94,7 @@ impl Button {
 
 /// A place in the terminal: the cell, and the pixel within the whole screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Place {
+pub struct CellPosition {
     pub cell: (u16, u16),
     pub pixel: (u32, u32),
 }
@@ -174,7 +174,7 @@ impl Mouse {
     }
 }
 
-fn wheel(down: bool, place: Place, mods: Mods) -> Value {
+fn wheel(down: bool, place: CellPosition, mods: Modifiers) -> Value {
     json!({
         "delta_y": if down { 1 } else { -1 },
         "delta_mode": "line",
@@ -188,20 +188,20 @@ fn wheel(down: bool, place: Place, mods: Mods) -> Value {
 mod tests {
     use super::*;
 
-    const CTRL: Mods = Mods {
+    const CTRL: Modifiers = Modifiers {
         shift: false,
         ctrl: true,
         alt: false,
         logo: false,
     };
-    const SHIFT: Mods = Mods {
+    const SHIFT: Modifiers = Modifiers {
         shift: true,
         ctrl: false,
         alt: false,
         logo: false,
     };
 
-    fn press(name: Option<&'static str>, text: &str, mods: Mods) -> Value {
+    fn press(name: Option<&'static str>, text: &str, mods: Modifiers) -> Value {
         Input::Key(Key {
             name,
             text: text.into(),
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn accents_are_typed_as_text() {
-        let event = press(None, "ã", Mods::default());
+        let event = press(None, "ã", Modifiers::default());
         assert_eq!(event["payload"]["key"], "unidentified");
         assert_eq!(event["payload"]["text"], "ã");
     }

@@ -2,8 +2,9 @@
 //! a tool's answer and the change itself always agree. Nothing here reads files or a clock, or knows Rex.
 
 use crate::{
-    Edge, Kind, Local, Node, Pattern, Project, Running, Talk, Talks, Terminal, Version, edges,
-    edges::kinds::Restyle, undo::entry::Move, undo::entry::Shelf,
+    ConversationState, ConversationStates, Edge, EdgeLinePattern, Kind, LocalRunningState, Node,
+    NodeRunState, Project, RexTerminalAddress, Version, edges, edges::kinds::Restyle,
+    undo::entry::Move, undo::entry::NodeFolder,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -34,7 +35,7 @@ pub enum Command {
     EditKind {
         kind: String,
         name: Option<String>,
-        line: Option<Pattern>,
+        line: Option<EdgeLinePattern>,
     },
     /// Ends a node's program.
     Sleep {
@@ -54,7 +55,7 @@ pub enum Command {
 
 /// Which way an edge goes, as seen from one of its nodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
+pub enum EdgeDirection {
     Out,
     In,
 }
@@ -63,16 +64,16 @@ pub enum Way {
 #[derive(Clone, Debug)]
 pub struct NewEdge {
     pub node: String,
-    pub way: Way,
-    pub other: Other,
+    pub way: EdgeDirection,
+    pub other: OtherEnd,
     /// Any name will do. One that's in use, in any case, means that kind.
     pub kind: String,
     /// How its lines are drawn. Only for a kind that isn't in use yet.
-    pub line: Option<Pattern>,
+    pub line: Option<EdgeLinePattern>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Other {
+pub enum OtherEnd {
     Node(String),
     /// With this title. It's made together with the edge.
     NewNote(String),
@@ -196,7 +197,7 @@ impl Verb {
 
 /// What Rex last said about a node's program.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Program {
+pub enum ProgramStatus {
     /// At this, or empty if it doesn't say.
     Working(String),
     /// Idle, waiting for the user or starting.
@@ -209,21 +210,21 @@ pub enum Program {
 
 /// By terminal, because a node can have got another one since Rex was asked. For one that's missing here,
 /// nobody knows.
-pub type Programs = BTreeMap<Terminal, Program>;
+pub type ProgramStatuses = BTreeMap<RexTerminalAddress, ProgramStatus>;
 
 /// Everything the rules look at.
 #[derive(Clone, Copy)]
-pub struct Now<'a> {
+pub struct RuleContext<'a> {
     pub project: &'a Project,
-    pub local: &'a Local,
-    pub programs: &'a Programs,
+    pub local: &'a LocalRunningState,
+    pub programs: &'a ProgramStatuses,
     /// Only Resume, Fork and Recap need these two.
-    pub talks: &'a Talks,
+    pub conversation_states: &'a ConversationStates,
     pub has_rex: bool,
 }
 
 /// For whoever doesn't ask about Resume.
-pub(crate) static NO_TALKS: Talks = Talks::new();
+pub(crate) static NO_CONVERSATION_STATES: ConversationStates = ConversationStates::new();
 
 /// Something to do with a node, and why it can't be done now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -420,12 +421,12 @@ pub(crate) enum Write {
 /// What's left to do outside the files. Whoever gave the command does it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    Close(Terminal),
+    Close(RexTerminalAddress),
 }
 
 /// Everything there is to do with a node. What's impossible is there too, with the reason. Archive and Restore
 /// take along what's inside it, by this kind of edge.
-pub fn available(now: &Now, node: &Node, kind: &str, actor: &Actor) -> Vec<Action> {
+pub fn available(now: &RuleContext, node: &Node, kind: &str, actor: &Actor) -> Vec<Action> {
     let action = |verb| Action {
         verb,
         refused: match verb {
@@ -439,7 +440,7 @@ pub fn available(now: &Now, node: &Node, kind: &str, actor: &Actor) -> Vec<Actio
 }
 
 /// Whether there's any sense in it, now or later. An agent either sleeps or can be put to sleep.
-fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
+fn fits(now: &RuleContext, verb: Verb, node: &Node) -> bool {
     let is_agent = node.kind == Kind::Agent;
     let is_on = terminal(now, node).is_some();
     if is_archived(now, node) {
@@ -451,7 +452,7 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
         Verb::Recap => {
             let program = terminal(now, node).and_then(|terminal| now.programs.get(terminal));
             let is_listening = running(now, node).is_some_and(|running| running.socket.is_some());
-            is_agent && is_on && is_listening && program != Some(&Program::Ended)
+            is_agent && is_on && is_listening && program != Some(&ProgramStatus::Ended)
         }
         // One that was never started only has to be opened.
         Verb::Resume => {
@@ -459,22 +460,25 @@ fn fits(now: &Now, verb: Verb, node: &Node) -> bool {
             is_agent && !is_on && (has_session || !node.body.is_empty())
         }
         // Only a conversation that's on this computer can be copied.
-        Verb::Fork => is_agent && talk(now, node) == Talk::Here,
+        Verb::Fork => is_agent && conversation_state(now, node) == ConversationState::Here,
         Verb::Worktree => node.kind != Kind::Note,
         _ => true,
     }
 }
 
-fn is_archived(now: &Now, node: &Node) -> bool {
+fn is_archived(now: &RuleContext, node: &Node) -> bool {
     now.project.archived(&node.id).is_some()
 }
 
-fn talk(now: &Now, node: &Node) -> Talk {
-    now.talks.get(&node.id).copied().unwrap_or(Talk::New)
+fn conversation_state(now: &RuleContext, node: &Node) -> ConversationState {
+    now.conversation_states
+        .get(&node.id)
+        .copied()
+        .unwrap_or(ConversationState::New)
 }
 
 /// Works out what a command changes, or why it can't be done.
-pub(crate) fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn apply(now: &RuleContext, command: Command, actor: &Actor) -> Result<Change, Refusal> {
     match command {
         Command::Create(new) => create(now, new, actor),
         Command::Edit(new) => edit(now, new, actor),
@@ -492,7 +496,7 @@ pub(crate) fn apply(now: &Now, command: Command, actor: &Actor) -> Result<Change
 }
 
 /// The one place that says what may be done to a node.
-fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
+fn refusal(now: &RuleContext, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
     if let Some(flaw) = now.project.flaw(&node.id) {
         return Some(Refusal::Broken(flaw.reason.clone()));
     }
@@ -535,15 +539,15 @@ fn refusal(now: &Now, verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal>
 }
 
 /// One that can't be used, or Cipó would know the node by it.
-fn file_in_the_way(now: &Now, verb: Verb, node: &Node) -> Option<Refusal> {
+fn file_in_the_way(now: &RuleContext, verb: Verb, node: &Node) -> Option<Refusal> {
     let flaw = now.project.flaw_at(&shelf_after(verb).place(&node.id))?;
     Some(Refusal::Broken(flaw.reason.clone()))
 }
 
-fn shelf_after(verb: Verb) -> Shelf {
+fn shelf_after(verb: Verb) -> NodeFolder {
     match verb {
-        Verb::Archive => Shelf::Archive,
-        _ => Shelf::Nodes,
+        Verb::Archive => NodeFolder::Archive,
+        _ => NodeFolder::Nodes,
     }
 }
 
@@ -551,23 +555,25 @@ fn own(verb: Verb, node: &Node, actor: &Actor) -> Option<Refusal> {
     matches!(actor, Actor::Agent(id) if *id == node.id).then_some(Refusal::Own(verb))
 }
 
-fn cannot_resume(now: &Now, node: &Node) -> Option<Refusal> {
+fn cannot_resume(now: &RuleContext, node: &Node) -> Option<Refusal> {
     let title = node.title.clone();
-    match (node.kind, talk(now, node)) {
+    match (node.kind, conversation_state(now, node)) {
         (Kind::Note, _) => Some(Refusal::NothingToStart),
-        (_, Talk::Expired) => Some(Refusal::Expired { title }),
-        (_, Talk::Elsewhere) => Some(Refusal::Elsewhere { title }),
-        (_, Talk::New | Talk::Here) => (!now.has_rex).then_some(Refusal::NoRex),
+        (_, ConversationState::Expired) => Some(Refusal::Expired { title }),
+        (_, ConversationState::Elsewhere) => Some(Refusal::Elsewhere { title }),
+        (_, ConversationState::New | ConversationState::Here) => {
+            (!now.has_rex).then_some(Refusal::NoRex)
+        }
     }
 }
 
 /// Without a saved terminal, nothing runs, so Rex needn't be there.
-fn busy(now: &Now, node: &Node) -> Option<Refusal> {
+fn busy(now: &RuleContext, node: &Node) -> Option<Refusal> {
     let terminal = terminal(now, node)?;
     let title = node.title.clone();
     match now.programs.get(terminal) {
-        Some(Program::Resting | Program::Unsent | Program::Ended) => None,
-        Some(Program::Working(doing)) => {
+        Some(ProgramStatus::Resting | ProgramStatus::Unsent | ProgramStatus::Ended) => None,
+        Some(ProgramStatus::Working(doing)) => {
             let (kind, doing) = (node.kind, doing.clone());
             Some(Refusal::Working { title, kind, doing })
         }
@@ -575,23 +581,23 @@ fn busy(now: &Now, node: &Node) -> Option<Refusal> {
     }
 }
 
-fn unsent(now: &Now, node: &Node) -> Option<Refusal> {
+fn unsent(now: &RuleContext, node: &Node) -> Option<Refusal> {
     let program = now.programs.get(terminal(now, node)?)?;
     let title = node.title.clone();
-    (*program == Program::Unsent).then_some(Refusal::Unsent { title })
+    (*program == ProgramStatus::Unsent).then_some(Refusal::Unsent { title })
 }
 
-fn running<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Running> {
+fn running<'a>(now: &RuleContext<'a>, node: &Node) -> Option<&'a NodeRunState> {
     now.local.nodes.get(&node.id)
 }
 
-fn terminal<'a>(now: &Now<'a>, node: &Node) -> Option<&'a Terminal> {
+fn terminal<'a>(now: &RuleContext<'a>, node: &Node) -> Option<&'a RexTerminalAddress> {
     running(now, node)?.terminal.as_ref()
 }
 
 /// The node, if this may be done to it.
 pub(crate) fn allowed<'a>(
-    now: &Now<'a>,
+    now: &RuleContext<'a>,
     verb: Verb,
     id: &str,
     actor: &Actor,
@@ -602,7 +608,7 @@ pub(crate) fn allowed<'a>(
 
 /// The node and everything inside it, if this may be done to all of them.
 fn all_along<'a>(
-    now: &Now<'a>,
+    now: &RuleContext<'a>,
     verb: Verb,
     node: &'a Node,
     kind: &str,
@@ -624,7 +630,12 @@ fn unchanged(node: &Node, seen: Option<Version>) -> Result<(), Refusal> {
 }
 
 /// Takes out the edges that lead to the node too. Nodes that were only inside it stay.
-fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<Change, Refusal> {
+fn delete(
+    now: &RuleContext,
+    id: &str,
+    seen: Option<Version>,
+    actor: &Actor,
+) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Delete, id, actor)?;
     unchanged(node, seen)?;
     let sources = now.project.all().filter(|other| other.id != id);
@@ -644,7 +655,13 @@ fn delete(now: &Now, id: &str, seen: Option<Version>, actor: &Actor) -> Result<C
 }
 
 /// Edges stay as they are, also those between an archived node and one that isn't.
-fn put_away(now: &Now, verb: Verb, id: &str, kind: &str, actor: &Actor) -> Result<Change, Refusal> {
+fn put_away(
+    now: &RuleContext,
+    verb: Verb,
+    id: &str,
+    kind: &str,
+    actor: &Actor,
+) -> Result<Change, Refusal> {
     let node = now.project.find(id)?;
     let kind = edge_kind(now.project, kind)?;
     let nodes = all_along(now, verb, node, &kind, actor)?;
@@ -664,7 +681,7 @@ fn put_away(now: &Now, verb: Verb, id: &str, kind: &str, actor: &Actor) -> Resul
     })
 }
 
-fn sleep(now: &Now, id: &str, actor: &Actor) -> Result<Change, Refusal> {
+fn sleep(now: &RuleContext, id: &str, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Sleep, id, actor)?;
     let terminal = terminal(now, node).cloned();
     Ok(Change {
@@ -675,7 +692,7 @@ fn sleep(now: &Now, id: &str, actor: &Actor) -> Result<Change, Refusal> {
 }
 
 /// Without a difference, there's nothing to write.
-fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
+fn edit(now: &RuleContext, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     let node = allowed(now, Verb::Edit, &new.node, actor)?;
     let edited = with_edit(now, node, &new)?;
     unchanged(node, Some(new.seen))?;
@@ -694,7 +711,7 @@ fn edit(now: &Now, new: Edit, actor: &Actor) -> Result<Change, Refusal> {
     })
 }
 
-fn with_edit(now: &Now, node: &Node, new: &Edit) -> Result<Node, Refusal> {
+fn with_edit(now: &RuleContext, node: &Node, new: &Edit) -> Result<Node, Refusal> {
     let wrong = |reason: &str| Err(Refusal::Wrong(reason.into()));
     if new.title.is_none() && new.text.is_none() && new.dir.is_none() {
         return wrong("Give a title, a text or a folder to change.");
@@ -721,7 +738,7 @@ fn with_edit(now: &Now, node: &Node, new: &Edit) -> Result<Node, Refusal> {
     })
 }
 
-fn create(now: &Now, new: NewNode, actor: &Actor) -> Result<Change, Refusal> {
+fn create(now: &RuleContext, new: NewNode, actor: &Actor) -> Result<Change, Refusal> {
     let from = match &new.from {
         Some(from) => Some((
             allowed(now, Verb::Create, &from.node, actor)?,
@@ -743,7 +760,11 @@ fn create(now: &Now, new: NewNode, actor: &Actor) -> Result<Change, Refusal> {
 }
 
 /// The node that a request asks for, in the folder of the one it comes from.
-pub(crate) fn plan(now: &Now, new: NewNode, source: Option<&Node>) -> Result<Node, Refusal> {
+pub(crate) fn plan(
+    now: &RuleContext,
+    new: NewNode,
+    source: Option<&Node>,
+) -> Result<Node, Refusal> {
     let title = one_line(&new.title, "A title")?;
     if new.kind != Kind::Note && !new.text.trim().is_empty() {
         let reason = "Only a note can be given a text. Agents and terminals start empty.";
@@ -781,11 +802,11 @@ pub(crate) fn one_line(text: &str, what: &str) -> Result<String, Refusal> {
 /// Not the ID of a deleted node that this computer still knows, or the new one would get its
 /// conversation or take its place in the trash. Nor one that an edge still leads to, or that edge would
 /// lead to the new one.
-fn free_id(now: &Now, title: &str) -> String {
+fn free_id(now: &RuleContext, title: &str) -> String {
     first_free(|id| is_taken(now, id), |attempt| random_id(title, attempt))
 }
 
-fn is_taken(now: &Now, id: &str) -> bool {
+fn is_taken(now: &RuleContext, id: &str) -> bool {
     let mut edges = now.project.all().flat_map(|node| &node.edges);
     let is_there = now.project.node(id).is_some() || now.project.flaw(id).is_some();
     let is_known = now.local.nodes.contains_key(id) || now.local.trashed.contains(id);

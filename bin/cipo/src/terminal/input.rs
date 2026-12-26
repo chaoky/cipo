@@ -1,14 +1,14 @@
 //! What a key, a click or the wheel does in a terminal.
 
 use super::keys;
-use rex_client::{Action, Button, Input, Key, Mods, Mouse, Place};
+use rex_client::{Action, Button, CellPosition, Input, Key, Modifiers, Mouse};
 use slint::{
     language::{KeyEvent, KeyboardModifiers, PointerEvent, PointerEventButton, PointerEventKind},
     platform::Key as Named,
 };
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Act {
+pub(super) enum TerminalAction {
     /// For the program. Shows the end of the output again, where the text appears.
     Type(Input),
     /// For the program.
@@ -41,9 +41,9 @@ pub(super) struct Mode {
     pub rows: usize,
 }
 
-pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
+pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<TerminalAction> {
     if mode.ended {
-        return (down && keys::is(&event.text, Named::Return)).then_some(Act::Restart);
+        return (down && keys::is(&event.text, Named::Return)).then_some(TerminalAction::Restart);
     }
     if let Some(act) = shortcut(event, mode) {
         return down.then_some(act);
@@ -55,25 +55,25 @@ pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<Act> {
     };
     let key = Input::Key(keys::key(&event.text, mods(&event.modifiers), action)?);
     Some(if down {
-        Act::Type(key)
+        TerminalAction::Type(key)
     } else {
-        Act::Send(vec![key])
+        TerminalAction::Send(vec![key])
     })
 }
 
 /// The keys other terminals keep for themselves too.
-fn shortcut(event: &KeyEvent, mode: Mode) -> Option<Act> {
+fn shortcut(event: &KeyEvent, mode: Mode) -> Option<TerminalAction> {
     let (shift, ctrl) = (event.modifiers.shift, event.modifiers.control);
     let is = |key| keys::is(&event.text, key);
     let page = mode.rows.max(2) as isize - 1;
     match event.text.to_lowercase().as_str() {
-        "c" if ctrl && shift => Some(Act::Copy),
-        "v" if ctrl && shift => Some(Act::Paste),
-        "o" if ctrl && shift => Some(Act::Links),
-        "f" if ctrl && shift => Some(Act::Find),
-        _ if shift && is(Named::Insert) => Some(Act::Paste),
-        _ if shift && !mode.alternate && is(Named::PageUp) => Some(Act::Scroll(-page)),
-        _ if shift && !mode.alternate && is(Named::PageDown) => Some(Act::Scroll(page)),
+        "c" if ctrl && shift => Some(TerminalAction::Copy),
+        "v" if ctrl && shift => Some(TerminalAction::Paste),
+        "o" if ctrl && shift => Some(TerminalAction::Links),
+        "f" if ctrl && shift => Some(TerminalAction::Find),
+        _ if shift && is(Named::Insert) => Some(TerminalAction::Paste),
+        _ if shift && !mode.alternate && is(Named::PageUp) => Some(TerminalAction::Scroll(-page)),
+        _ if shift && !mode.alternate && is(Named::PageDown) => Some(TerminalAction::Scroll(page)),
         _ => None,
     }
 }
@@ -86,7 +86,12 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
-    pub(super) fn follow(&mut self, event: &PointerEvent, place: Place, mode: Mode) -> Option<Act> {
+    pub(super) fn follow(
+        &mut self,
+        event: &PointerEvent,
+        place: CellPosition,
+        mode: Mode,
+    ) -> Option<TerminalAction> {
         let moved = self.cell.replace(place.cell) != Some(place.cell);
         let pressed = button(event.button);
         let mods = mods(&event.modifiers);
@@ -104,16 +109,16 @@ impl Pointer {
         // Shift selects text even in a program that wants the mouse.
         if mode.mouse && !mods.shift {
             let news = moved || !matches!(mouse, Mouse::Move(..));
-            return news.then(|| Act::Send(vec![Input::Mouse(mouse)]));
+            return news.then(|| TerminalAction::Send(vec![Input::Mouse(mouse)]));
         }
         select(mouse)
     }
 }
 
-fn select(mouse: Mouse) -> Option<Act> {
+fn select(mouse: Mouse) -> Option<TerminalAction> {
     match mouse {
-        Mouse::Down(Button::Left, ..) => Some(Act::Press),
-        Mouse::Move(Some(Button::Left), ..) => Some(Act::Drag),
+        Mouse::Down(Button::Left, ..) => Some(TerminalAction::Press),
+        Mouse::Move(Some(Button::Left), ..) => Some(TerminalAction::Drag),
         _ => None,
     }
 }
@@ -136,10 +141,10 @@ impl Wheel {
 
 pub(super) fn wheel(
     steps: isize,
-    place: Place,
+    place: CellPosition,
     modifiers: &KeyboardModifiers,
     mode: Mode,
-) -> Option<Act> {
+) -> Option<TerminalAction> {
     let (down, count) = (steps > 0, steps.unsigned_abs());
     if count == 0 {
         None
@@ -149,11 +154,11 @@ pub(super) fn wheel(
             place,
             mods: mods(modifiers),
         };
-        Some(Act::Send(vec![step; count]))
+        Some(TerminalAction::Send(vec![step; count]))
     } else if mode.alternate {
-        Some(Act::Send(vec![arrow(down); count].concat()))
+        Some(TerminalAction::Send(vec![arrow(down); count].concat()))
     } else {
-        Some(Act::Scroll(steps))
+        Some(TerminalAction::Scroll(steps))
     }
 }
 
@@ -163,14 +168,14 @@ fn arrow(down: bool) -> [Input; 2] {
         Input::Key(Key {
             name: Some(if down { "arrow_down" } else { "arrow_up" }),
             text: String::new(),
-            mods: Mods::default(),
+            mods: Modifiers::default(),
             action,
         })
     })
 }
 
-fn mods(modifiers: &KeyboardModifiers) -> Mods {
-    Mods {
+fn mods(modifiers: &KeyboardModifiers) -> Modifiers {
+    Modifiers {
         shift: modifiers.shift,
         ctrl: modifiers.control,
         alt: modifiers.alt,
@@ -225,8 +230,8 @@ mod tests {
         event
     }
 
-    fn at(col: u16) -> Place {
-        Place {
+    fn at(col: u16) -> CellPosition {
+        CellPosition {
             cell: (col, 0),
             pixel: (0, 0),
         }
@@ -234,20 +239,35 @@ mod tests {
 
     #[test]
     fn copy_and_paste_leave_ctrl_c_to_the_program() {
-        assert_eq!(key(&typed('C', true, true), true, SHELL), Some(Act::Copy));
-        assert_eq!(key(&typed('O', true, true), true, CLAUDE), Some(Act::Links));
-        assert_eq!(key(&typed('F', true, true), true, CLAUDE), Some(Act::Find));
+        assert_eq!(
+            key(&typed('C', true, true), true, SHELL),
+            Some(TerminalAction::Copy)
+        );
+        assert_eq!(
+            key(&typed('O', true, true), true, CLAUDE),
+            Some(TerminalAction::Links)
+        );
+        assert_eq!(
+            key(&typed('F', true, true), true, CLAUDE),
+            Some(TerminalAction::Find)
+        );
         assert_eq!(key(&typed('C', true, true), false, SHELL), None);
-        assert_eq!(key(&typed('V', true, true), true, SHELL), Some(Act::Paste));
+        assert_eq!(
+            key(&typed('V', true, true), true, SHELL),
+            Some(TerminalAction::Paste)
+        );
         let interrupt = key(&typed('c', false, true), true, SHELL);
-        assert!(matches!(interrupt, Some(Act::Type(_))));
+        assert!(matches!(interrupt, Some(TerminalAction::Type(_))));
     }
 
     #[test]
     fn pages_move_through_the_history_if_there_is_one() {
         let up = typed(Named::PageUp, true, false);
-        assert_eq!(key(&up, true, SHELL), Some(Act::Scroll(-23)));
-        assert!(matches!(key(&up, true, EDITOR), Some(Act::Type(_))));
+        assert_eq!(key(&up, true, SHELL), Some(TerminalAction::Scroll(-23)));
+        assert!(matches!(
+            key(&up, true, EDITOR),
+            Some(TerminalAction::Type(_))
+        ));
     }
 
     #[test]
@@ -257,7 +277,7 @@ mod tests {
             ..SHELL
         };
         let enter = typed(Named::Return, false, false);
-        assert_eq!(key(&enter, true, ended), Some(Act::Restart));
+        assert_eq!(key(&enter, true, ended), Some(TerminalAction::Restart));
         assert_eq!(key(&enter, false, ended), None);
         assert_eq!(key(&typed('a', false, false), true, ended), None);
     }
@@ -277,16 +297,16 @@ mod tests {
             ]
         };
         let selected = [
-            Some(Act::Press),
-            Some(Act::Drag),
-            Some(Act::Drag),
+            Some(TerminalAction::Press),
+            Some(TerminalAction::Drag),
+            Some(TerminalAction::Drag),
             None,
             None,
         ];
         assert_eq!(run(SHELL, false), selected);
         assert_eq!(run(CLAUDE, true), selected);
         // Moving within a cell is no news to a program.
-        let sent = run(CLAUDE, false).map(|act| matches!(act, Some(Act::Send(_))));
+        let sent = run(CLAUDE, false).map(|act| matches!(act, Some(TerminalAction::Send(_))));
         assert_eq!(sent, [true, false, true, true, true]);
     }
 
@@ -299,9 +319,9 @@ mod tests {
     #[test]
     fn the_wheel_goes_where_it_is_of_use() {
         let turn = |mode| wheel(-2, at(0), &KeyboardModifiers::default(), mode);
-        assert_eq!(turn(SHELL), Some(Act::Scroll(-2)));
+        assert_eq!(turn(SHELL), Some(TerminalAction::Scroll(-2)));
         let count = |act| match act {
-            Some(Act::Send(inputs)) => inputs.len(),
+            Some(TerminalAction::Send(inputs)) => inputs.len(),
             _ => 0,
         };
         // Down and up again for each arrow key.

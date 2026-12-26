@@ -1,4 +1,4 @@
-use crate::{mistake::or_conflict, mistake::read_toml, project::header};
+use crate::{project::header, toml_errors::or_conflict, toml_errors::read_toml};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};

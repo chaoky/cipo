@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Kind, NewNode, Program, Source, project::tests::sample};
+use crate::{Kind, NewNode, ProgramStatus, Source, project::tests::sample};
 use std::{
     collections::BTreeMap,
     fs::{self, Permissions},
@@ -25,16 +25,16 @@ fn delete(id: &str) -> Command {
     }
 }
 
-fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
-    change(folder, command, &Actor::User, &Programs::new()).unwrap()
+fn by_user(folder: &Path, command: Command) -> Result<AppliedChange, Refusal> {
+    change(folder, command, &Actor::User, &ProgramStatuses::new()).unwrap()
 }
 
-fn terminal(block: &str) -> Terminal {
+fn terminal(block: &str) -> RexTerminalAddress {
     ("s".to_owned(), block.to_owned()).into()
 }
 
 fn give_terminal(folder: &Path, id: &str) {
-    Local::update(folder, |local| {
+    LocalRunningState::update(folder, |local| {
         let running = local.nodes.entry(id.into()).or_default();
         running.terminal = Some(terminal(id));
         running.claude_session = Some("talk".into());
@@ -64,10 +64,10 @@ fn everything(folder: &Path) -> BTreeMap<PathBuf, String> {
 }
 
 /// What Rex says of every node's terminal in these tests.
-fn resting(folder: &Path) -> Programs {
-    let local = Local::load(folder).unwrap();
+fn resting(folder: &Path) -> ProgramStatuses {
+    let local = LocalRunningState::load(folder).unwrap();
     let terminals = local.terminals().cloned();
-    terminals.map(|t| (t, Program::Resting)).collect()
+    terminals.map(|t| (t, ProgramStatus::Resting)).collect()
 }
 
 fn plan(folder: &Path, command: Command) -> Plan {
@@ -118,13 +118,17 @@ fn a_refusal_changes_nothing() {
     let folder = folder.path();
     give_terminal(folder, "b");
     let before = everything(folder);
-    let working = Programs::from([(terminal("b"), Program::Working(String::new()))]);
+    let working = ProgramStatuses::from([(terminal("b"), ProgramStatus::Working(String::new()))]);
     for (command, actor, programs) in [
         (delete("b"), Actor::User, &working),
-        (delete("b"), Actor::User, &Programs::new()),
-        (delete("a"), Actor::Agent("a".into()), &Programs::new()),
-        (delete("x"), Actor::User, &Programs::new()),
-        (new("X", Some("x")), Actor::User, &Programs::new()),
+        (delete("b"), Actor::User, &ProgramStatuses::new()),
+        (
+            delete("a"),
+            Actor::Agent("a".into()),
+            &ProgramStatuses::new(),
+        ),
+        (delete("x"), Actor::User, &ProgramStatuses::new()),
+        (new("X", Some("x")), Actor::User, &ProgramStatuses::new()),
     ] {
         assert!(change(folder, command, &actor, programs).unwrap().is_err());
     }
@@ -379,7 +383,15 @@ fn a_mistake_in_running_toml_keeps_the_terminals_for_later() {
     // The deletion itself is over, so a node that comes back stays.
     fs::copy(trash_file(folder, "b"), folder.join(".cipo/nodes/b.md")).unwrap();
     assert!(load(folder).unwrap().project.get("b").is_some());
-    assert!(change(folder, new("c", None), &Actor::User, &Programs::new()).is_err());
+    assert!(
+        change(
+            folder,
+            new("c", None),
+            &Actor::User,
+            &ProgramStatuses::new()
+        )
+        .is_err()
+    );
     fs::write(&file, good).unwrap();
     assert_eq!(load(folder).unwrap().local.closing, [terminal("b")]);
     assert!(!pending_file(folder).exists());
@@ -432,7 +444,10 @@ fn a_program_started_for_a_node_that_was_deleted_meanwhile_is_to_be_closed() {
             claude_session: Some("talk".into()),
             is_new: true,
         };
-        note_started(folder, id, started, |local| local.rex = "one".into()).unwrap()
+        note_started(folder, id, started, |local| {
+            local.rex_server_id = "one".into()
+        })
+        .unwrap()
     };
     assert!(start("a"));
     assert_eq!(load(folder).unwrap().local.closing, []);
@@ -441,7 +456,7 @@ fn a_program_started_for_a_node_that_was_deleted_meanwhile_is_to_be_closed() {
     assert!(!start("b"));
     let local = load(folder).unwrap().local;
     assert_eq!(
-        (&local.rex[..], &local.closing),
+        (&local.rex_server_id[..], &local.closing),
         ("one", &vec![terminal("b")])
     );
     // Undo still gives it to the node, if it's quicker.
@@ -472,7 +487,7 @@ fn a_linked_local_folder_is_refused() {
         folder.path(),
         new("b", None),
         &Actor::User,
-        &Programs::new(),
+        &ProgramStatuses::new(),
     );
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     let error = format!("{:#}", made.unwrap_err());
@@ -503,7 +518,7 @@ fn a_hostile_pending_change_writes_nothing() {
                 folder.path(),
                 new("b", None),
                 &Actor::User,
-                &Programs::new()
+                &ProgramStatuses::new()
             )
             .is_err()
         );
@@ -539,7 +554,12 @@ fn a_linked_folder_of_nodes_is_left_alone() {
     let cipo = folder.path().join(".cipo");
     fs::rename(cipo.join("nodes"), folder.path().join("elsewhere")).unwrap();
     symlink(folder.path().join("elsewhere"), cipo.join("nodes")).unwrap();
-    let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
+    let error = change(
+        folder.path(),
+        delete("a"),
+        &Actor::User,
+        &ProgramStatuses::new(),
+    );
     let error = format!("{:#}", error.unwrap_err());
     assert!(error.contains("nodes is a link"), "{error}");
     assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
@@ -566,7 +586,12 @@ fn a_mistake_in_running_toml_stops_changes_but_not_reading() {
     )
     .unwrap();
     assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
-    let error = change(folder.path(), delete("a"), &Actor::User, &Programs::new());
+    let error = change(
+        folder.path(),
+        delete("a"),
+        &Actor::User,
+        &ProgramStatuses::new(),
+    );
     assert!(format!("{:#}", error.unwrap_err()).starts_with("running.toml, line 1: "));
     assert_eq!(load(folder.path()).unwrap().project.nodes.len(), 1);
 }

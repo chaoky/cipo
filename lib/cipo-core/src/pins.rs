@@ -1,7 +1,7 @@
 //! Pinned nodes lead the tree, for every kind of edge, newest first. Only the order of rows changes. A pin
 //! only means something to whoever set it, so it's kept in `.local/`.
 
-use crate::{Graph, Local, Node};
+use crate::{Graph, LocalRunningState, Node};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,7 +14,7 @@ pub struct Pin {
     pub new: bool,
 }
 
-impl Local {
+impl LocalRunningState {
     /// Pins a node, or keeps the pin it has. One that the user sets stays until removed.
     pub fn pin(&mut self, node: &str, at: u64, new: bool) {
         match self.pins.iter_mut().find(|pin| pin.node == node) {
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn pinned_rows_lead_newest_first_and_a_new_one_goes_with_its_first_edit() {
         let project = project(&[("a", "b"), ("b", ""), ("c", "d"), ("d", ""), ("e", "")]);
-        let mut local = Local::default();
+        let mut local = LocalRunningState::default();
         local.pin("c", 1, false);
         local.pin("e", 2, true);
         local.pin("b", 3, false);

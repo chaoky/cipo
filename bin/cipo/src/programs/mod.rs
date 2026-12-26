@@ -31,27 +31,27 @@ pub use close::{ask_programs, close_terminal};
 use close::{close_noted, look_at};
 #[cfg(feature = "native")]
 pub(crate) use connection::start;
-pub use doing::{Doing, Seen};
+pub use doing::{ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use limit::check_message;
 #[cfg(feature = "native")]
-pub(crate) use messages::View;
-pub use messages::{Ask, News};
+pub(crate) use messages::ShownTerminal;
+pub use messages::{ConnectionNews, ConnectionRequest};
 #[cfg(feature = "native")]
 pub use sleep::stop;
 #[cfg(feature = "native")]
 pub use start::start_terminal;
 #[cfg(feature = "native")]
-use start::{On, Wanted};
+use start::{StartRequest, StartedProgram};
 
 #[cfg(feature = "native")]
 use crate::Config;
 #[cfg(feature = "native")]
 use anyhow::{Result, ensure};
 #[cfg(feature = "native")]
-use cipo_core::{Actor, Command, Kind, Local, Running, Terminal, store};
+use cipo_core::{Actor, Command, Kind, LocalRunningState, NodeRunState, RexTerminalAddress, store};
 #[cfg(feature = "native")]
-use rex_client::{Block, Client, Event, Input, Session, Size, Stream, Theme};
+use rex_client::{Block, Client, Event, Input, Session, Size, TerminalOutputStream, Theme};
 #[cfg(feature = "native")]
 use std::{collections::BTreeMap, time::Duration};
 
@@ -63,30 +63,30 @@ const ENDED: &[u8] = b"\r\n\x1b[0;2mEnded. Press Enter to start again.\x1b[0m\x1
 
 /// For as long as one connection to Rex lasts.
 #[cfg(feature = "native")]
-struct Programs<'a> {
+struct RexConnection<'a> {
     config: &'a Config,
     theme: Theme,
-    news: &'a dyn Fn(News),
+    news: &'a dyn Fn(ConnectionNews),
     client: Client,
     session: Session,
-    local: Local,
-    seen: BTreeMap<String, Seen>,
+    local: LocalRunningState,
+    seen: BTreeMap<String, ObservedActivity>,
 }
 
 #[cfg(feature = "native")]
-impl<'a> Programs<'a> {
+impl<'a> RexConnection<'a> {
     /// Finds out what's left of the programs started before.
     async fn recover(
         config: &'a Config,
         theme: Theme,
-        news: &'a dyn Fn(News),
+        news: &'a dyn Fn(ConnectionNews),
         client: Client,
     ) -> Result<Self> {
         let session = client.open_session(SESSION).await?;
         // Read before asking Rex, so that a terminal another program starts now isn't taken for gone.
-        let saved = Local::load(&config.project)?;
+        let saved = LocalRunningState::load(&config.project)?;
         let blocks = client.blocks(&session).await?;
-        if saved.rex != session.server {
+        if saved.rex_server_id != session.server {
             // A restarted Rex reopens each terminal as an empty shell. Those are of no use.
             for block in blocks.iter().filter(|b| is_in(&saved, b)) {
                 let _ = client.close(block).await;
@@ -94,7 +94,7 @@ impl<'a> Programs<'a> {
         }
         let gone = gone(&saved, &blocks);
         let mut programs = Self {
-            local: Local::update(&config.project, |local| {
+            local: LocalRunningState::update(&config.project, |local| {
                 settle(local, &session.server, &gone);
             })?,
             config,
@@ -116,7 +116,7 @@ impl<'a> Programs<'a> {
     }
 
     /// Ends the program of a node that was deleted or archived, unless the node is back.
-    async fn close(&mut self, terminal: &Terminal) -> Result<()> {
+    async fn close(&mut self, terminal: &RexTerminalAddress) -> Result<()> {
         let closed = close_noted(self.config, &self.client, &self.session, terminal).await;
         self.reload()?;
         if !self.local.terminals().any(|left| left == terminal) {
@@ -127,18 +127,18 @@ impl<'a> Programs<'a> {
             && !self.client.is_closed()
         {
             let (terminal, reason) = (terminal.clone(), format!("{error:#}"));
-            (self.news)(News::StillOpen { terminal, reason });
+            (self.news)(ConnectionNews::StillOpen { terminal, reason });
         }
         self.unless_lost(closed).map(drop)
     }
 
     /// Starts a node's program without showing it.
     async fn start_unseen(&mut self, node: &str) -> Result<()> {
-        let started = self.start(Wanted::new(node)).await.map(drop);
+        let started = self.start(StartRequest::new(node)).await.map(drop);
         if started.is_ok() {
             self.look(node).await?;
             self.report();
-            (self.news)(News::Opened(node.into()));
+            (self.news)(ConnectionNews::Opened(node.into()));
         }
         self.tell_failure(node, &started);
         self.unless_lost(started).map(drop)
@@ -158,7 +158,7 @@ impl<'a> Programs<'a> {
             && tell
             && !self.client.is_closed()
         {
-            (self.news)(News::Refused(format!("{error:#}")));
+            (self.news)(ConnectionNews::Refused(format!("{error:#}")));
         }
         self.unless_lost(slept).map(drop)
     }
@@ -170,10 +170,10 @@ impl<'a> Programs<'a> {
         if let Err(error) = &programs
             && !self.client.is_closed()
         {
-            (self.news)(News::Refused(format!("{error:#}")));
+            (self.news)(ConnectionNews::Refused(format!("{error:#}")));
         }
         if let Some(programs) = self.unless_lost(programs)? {
-            (self.news)(News::Looked { command, programs });
+            (self.news)(ConnectionNews::Looked { command, programs });
         }
         Ok(())
     }
@@ -188,7 +188,7 @@ impl<'a> Programs<'a> {
             None => false,
         };
         if !asked {
-            (self.news)(News::Unreached(node.into()));
+            (self.news)(ConnectionNews::Unreached(node.into()));
         }
         Ok(())
     }
@@ -196,7 +196,7 @@ impl<'a> Programs<'a> {
     /// Looks at the terminals that have been noted since. What Rex said about one before that was about nobody.
     async fn look_at_new(&mut self) -> Result<()> {
         self.reload()?;
-        let is_new = |node: &str, running: &Running| {
+        let is_new = |node: &str, running: &NodeRunState| {
             let seen = self.seen.get(node).map(|seen| &seen.terminal);
             running.terminal.is_some() && running.terminal.as_ref() != seen
         };
@@ -214,10 +214,10 @@ impl<'a> Programs<'a> {
     }
 
     /// Connects a node's terminal to a screen, starting its program if there is none and it may.
-    async fn show(&mut self, view: &mut View) -> Result<Option<Stream>> {
+    async fn show(&mut self, view: &mut ShownTerminal) -> Result<Option<TerminalOutputStream>> {
         let shown = self.try_show(view).await;
         if let Ok(Some(_)) = shown {
-            (self.news)(News::Opened(view.node.id.clone()));
+            (self.news)(ConnectionNews::Opened(view.node.id.clone()));
         }
         self.tell_failure(&view.node.id, &shown);
         let shown = self.unless_lost(shown)?;
@@ -229,24 +229,24 @@ impl<'a> Programs<'a> {
         if let Err(error) = result
             && !self.client.is_closed()
         {
-            (self.news)(News::Failed {
+            (self.news)(ConnectionNews::Failed {
                 node: node.into(),
                 reason: format!("{error:#}"),
             });
         }
     }
 
-    async fn try_show(&mut self, view: &View) -> Result<Option<Stream>> {
+    async fn try_show(&mut self, view: &ShownTerminal) -> Result<Option<TerminalOutputStream>> {
         self.settle(&view.node.id)?;
         let may_start = view.start || view.node.kind == Kind::Terminal;
         let block = match self.running(&view.node.id) {
             Some(block) => block,
             None if may_start => {
-                let wanted = Wanted {
+                let wanted = StartRequest {
                     known: Some((&view.node, &view.dir)),
                     size: Some(view.size),
                     theme: Some(self.theme),
-                    ..Wanted::new(&view.node.id)
+                    ..StartRequest::new(&view.node.id)
                 };
                 self.start(wanted).await?.block
             }
@@ -259,7 +259,7 @@ impl<'a> Programs<'a> {
         self.client.resize(&block, view.size).await?;
         // An agent that `cipo mcp` started doesn't have them yet.
         self.client.set_theme(&block, self.theme).await?;
-        let stream = Stream::open(&self.client, &block).await?;
+        let stream = TerminalOutputStream::open(&self.client, &block).await?;
         view.screen.start(view.number, stream.nonce);
         self.look(&view.node.id).await?;
         self.report();
@@ -278,7 +278,10 @@ impl<'a> Programs<'a> {
     }
 
     /// Rex ends a stream that fell behind. If the terminal is still there, this starts over.
-    async fn show_again(&mut self, view: &mut View) -> Result<Option<Stream>> {
+    async fn show_again(
+        &mut self,
+        view: &mut ShownTerminal,
+    ) -> Result<Option<TerminalOutputStream>> {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let blocks = self.client.blocks(&self.session).await?;
         match self.block(&view.node.id) {
@@ -289,8 +292,8 @@ impl<'a> Programs<'a> {
         Ok(None)
     }
 
-    async fn start(&mut self, wanted: Wanted<'_>) -> Result<On> {
-        let wanted = Wanted {
+    async fn start(&mut self, wanted: StartRequest<'_>) -> Result<StartedProgram> {
+        let wanted = StartRequest {
             theme: Some(self.theme),
             ..wanted
         };
@@ -318,7 +321,7 @@ impl<'a> Programs<'a> {
     }
 
     /// Takes in what Rex says has happened. `view` is what's on the screen.
-    async fn follow(&mut self, event: &Event, view: Option<&View>) -> Result<()> {
+    async fn follow(&mut self, event: &Event, view: Option<&ShownTerminal>) -> Result<()> {
         let block = match event {
             Event::Changed(block) => block,
             Event::Closed(block) => return self.closed(block),
@@ -336,7 +339,7 @@ impl<'a> Programs<'a> {
         if now == before.as_ref() {
             return Ok(());
         }
-        let has_ended = now.is_some_and(|seen| seen.doing == Doing::Ended);
+        let has_ended = now.is_some_and(|seen| seen.doing == ProgramActivity::Ended);
         if has_ended && let Some(view) = view.filter(|view| view.node.id == node) {
             view.screen.data(ENDED.into());
         }
@@ -355,8 +358,8 @@ impl<'a> Programs<'a> {
             return Ok(());
         };
         let is_agent = self.local.nodes[node].claude_session.is_some();
-        let seen = Seen {
-            doing: Doing::from(status, activity, is_agent),
+        let seen = ObservedActivity {
+            doing: ProgramActivity::from(status, activity, is_agent),
             terminal: to_saved(&block),
         };
         self.seen.insert(node.into(), seen);
@@ -381,16 +384,16 @@ impl<'a> Programs<'a> {
     }
 
     fn report(&self) {
-        (self.news)(News::Doing(self.seen.clone()));
+        (self.news)(ConnectionNews::Doing(self.seen.clone()));
     }
 
-    fn change(&mut self, change: impl FnOnce(&mut Local)) -> Result<()> {
-        self.local = Local::update(&self.config.project, change)?;
+    fn change(&mut self, change: impl FnOnce(&mut LocalRunningState)) -> Result<()> {
+        self.local = LocalRunningState::update(&self.config.project, change)?;
         Ok(())
     }
 
     fn reload(&mut self) -> Result<()> {
-        self.local = Local::load(&self.config.project)?;
+        self.local = LocalRunningState::load(&self.config.project)?;
         Ok(())
     }
 
@@ -404,7 +407,7 @@ impl<'a> Programs<'a> {
         let ended = |block: &Block| {
             let seen = self.seen.get(node);
             seen.is_some_and(|seen| {
-                seen.doing == Doing::Ended && from_saved(&seen.terminal) == *block
+                seen.doing == ProgramActivity::Ended && from_saved(&seen.terminal) == *block
             })
         };
         self.block(node).filter(|block| !ended(block))
@@ -421,7 +424,7 @@ impl<'a> Programs<'a> {
 
 /// The saved terminals that Rex no longer has.
 #[cfg(feature = "native")]
-fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
+fn gone(saved: &LocalRunningState, blocks: &[Block]) -> Vec<RexTerminalAddress> {
     let terminals = saved.terminals();
     terminals
         .filter(|terminal| !blocks.contains(&from_saved(terminal)))
@@ -431,24 +434,25 @@ fn gone(saved: &Local, blocks: &[Block]) -> Vec<Terminal> {
 
 /// Forgets the terminals that are gone, which is all of them after Rex restarts.
 #[cfg(feature = "native")]
-fn settle(local: &mut Local, server: &str, gone: &[Terminal]) {
-    let restarted = local.rex != server;
+fn settle(local: &mut LocalRunningState, server: &str, gone: &[RexTerminalAddress]) {
+    let restarted = local.rex_server_id != server;
     let saved: Vec<_> = local.terminals().cloned().collect();
     for terminal in saved.iter().filter(|t| restarted || gone.contains(t)) {
         local.closed(terminal);
     }
-    local.rex = server.into();
+    local.rex_server_id = server.into();
 }
 
 #[cfg(feature = "native")]
-fn is_in(local: &Local, block: &Block) -> bool {
+fn is_in(local: &LocalRunningState, block: &Block) -> bool {
     let mut terminals = local.terminals();
     terminals.any(|terminal| from_saved(terminal) == *block)
 }
 
 #[cfg(feature = "native")]
-fn node_of(local: &Local, block: &str) -> Option<String> {
-    let has_block = |running: &Running| running.terminal.as_ref().is_some_and(|t| t.block == block);
+fn node_of(local: &LocalRunningState, block: &str) -> Option<String> {
+    let has_block =
+        |running: &NodeRunState| running.terminal.as_ref().is_some_and(|t| t.block == block);
     let mut nodes = local.nodes.iter();
     nodes
         .find(|(_, running)| has_block(running))
@@ -456,7 +460,7 @@ fn node_of(local: &Local, block: &str) -> Option<String> {
 }
 
 #[cfg(feature = "native")]
-fn from_saved(terminal: &Terminal) -> Block {
+fn from_saved(terminal: &RexTerminalAddress) -> Block {
     Block {
         session: terminal.session.clone(),
         id: terminal.block.clone(),
@@ -464,8 +468,8 @@ fn from_saved(terminal: &Terminal) -> Block {
 }
 
 #[cfg(feature = "native")]
-fn to_saved(block: &Block) -> Terminal {
-    Terminal {
+fn to_saved(block: &Block) -> RexTerminalAddress {
+    RexTerminalAddress {
         session: block.session.clone(),
         block: block.id.clone(),
     }
@@ -475,9 +479,9 @@ fn to_saved(block: &Block) -> Terminal {
 mod tests {
     use super::*;
 
-    fn running(block: &str) -> Running {
-        Running {
-            terminal: Some(Terminal {
+    fn running(block: &str) -> NodeRunState {
+        NodeRunState {
+            terminal: Some(RexTerminalAddress {
                 session: "s".into(),
                 block: block.into(),
             }),
@@ -488,8 +492,8 @@ mod tests {
 
     #[test]
     fn only_terminals_that_still_exist_survive() {
-        let saved = Local {
-            rex: "one".into(),
+        let saved = LocalRunningState {
+            rex_server_id: "one".into(),
             closing: ["2", "3"].map(|b| running(b).terminal.unwrap()).into(),
             nodes: [("a".into(), running("1")), ("b".into(), running("2"))].into(),
             ..Default::default()
@@ -506,7 +510,7 @@ mod tests {
 
         let mut restarted = saved;
         settle(&mut restarted, "two", &[]);
-        assert_eq!(restarted.rex, "two");
+        assert_eq!(restarted.rex_server_id, "two");
         assert_eq!(restarted.terminals().count(), 0);
     }
 }

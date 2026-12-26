@@ -7,7 +7,7 @@
 mod claude_code;
 mod recap;
 
-pub use recap::RECAP;
+pub use recap::RECAP_PROMPT;
 
 use std::{
     collections::BTreeSet,
@@ -15,10 +15,10 @@ use std::{
 };
 
 /// Environment variables that tell `cipo mcp` and the hooks which project and node they're for.
-pub const PROJECT: &str = "CIPO_PROJECT";
-pub const NODE: &str = "CIPO_NODE";
+pub const PROJECT_ENV_VAR: &str = "CIPO_PROJECT";
+pub const NODE_ENV_VAR: &str = "CIPO_NODE";
 /// Where Rex listens, if not in its usual place.
-pub const SOCKET: &str = "CIPO_REX_SOCKET";
+pub const REX_SOCKET_ENV_VAR: &str = "CIPO_REX_SOCKET";
 
 /// The subcommand of `cipo` that a hook runs as a conversation starts.
 pub const SESSION_COMMAND: &str = "session";
@@ -35,7 +35,7 @@ pub enum Harness {
 }
 
 /// Everything needed to start an agent.
-pub struct Agent<'a> {
+pub struct AgentLaunch<'a> {
     pub node: &'a str,
     pub title: &'a str,
     pub project: &'a Path,
@@ -60,7 +60,7 @@ pub enum Conversation {
     },
 }
 
-/// A file that the harness reads as it starts, by its place in [`Agent::setup`].
+/// A file that the harness reads as it starts, by its place in [`AgentLaunch::setup`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetupFile {
     pub path: &'static str,
@@ -76,7 +76,7 @@ pub enum Hook {
 
 /// A conversation that has just been opened, from what the harness tells a hook.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Opened {
+pub struct OpenedConversation {
     pub session: String,
     /// It was just made, also by `/clear`, so nothing was said there yet.
     pub is_new: bool,
@@ -84,7 +84,7 @@ pub struct Opened {
 
 impl Harness {
     /// What Rex runs, in a shell, to start or go on with the agent.
-    pub fn command(self, agent: &Agent) -> Vec<String> {
+    pub fn command(self, agent: &AgentLaunch) -> Vec<String> {
         match self {
             Self::ClaudeCode => claude_code::command(agent),
         }
@@ -106,7 +106,7 @@ impl Harness {
     }
 
     /// The conversation that `cipo session` was told about.
-    pub fn opened(self, hook_input: &str) -> Option<Opened> {
+    pub fn opened(self, hook_input: &str) -> Option<OpenedConversation> {
         match self {
             Self::ClaudeCode => claude_code::opened(hook_input),
         }
@@ -170,27 +170,27 @@ impl Harness {
     }
 
     /// Where the harness keeps what it knows, transcripts among them.
-    pub fn folder(self) -> PathBuf {
+    pub fn data_folder(self) -> PathBuf {
         match self {
-            Self::ClaudeCode => claude_code::folder(),
+            Self::ClaudeCode => claude_code::data_folder(),
         }
     }
 
     /// The conversations in that folder that can go on.
-    pub fn transcripts(self, folder: &Path) -> BTreeSet<String> {
+    pub fn transcript_ids(self, folder: &Path) -> BTreeSet<String> {
         match self {
-            Self::ClaudeCode => claude_code::transcripts(folder),
+            Self::ClaudeCode => claude_code::transcript_ids(folder),
         }
     }
 }
 
-impl Agent<'_> {
+impl AgentLaunch<'_> {
     /// Which node this is, for the programs that the harness starts.
     pub fn env(&self) -> Vec<(String, String)> {
         [
-            (PROJECT, self.project.to_string_lossy()),
-            (NODE, self.node.into()),
-            (SOCKET, self.socket.to_string_lossy()),
+            (PROJECT_ENV_VAR, self.project.to_string_lossy()),
+            (NODE_ENV_VAR, self.node.into()),
+            (REX_SOCKET_ENV_VAR, self.socket.to_string_lossy()),
         ]
         .map(|(name, value)| (name.into(), value.into_owned()))
         .into()

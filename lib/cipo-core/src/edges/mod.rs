@@ -6,12 +6,13 @@ pub(crate) mod offers;
 pub(crate) mod sections;
 
 use crate::{
-    Actor, Detail, Edge, Kind, Link, NewEdge, NewNode, Node, Now, Other, Pattern, Refusal, Verb,
-    Way, command::Change, command::Write, command::allowed, command::edge_kind, command::one_line,
-    command::plan, command::with_edge, edges::kinds::Restyle, is_same_kind, label,
+    Actor, Detail, Edge, EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode, Node,
+    OtherEnd, Refusal, RuleContext, Verb, command::Change, command::Write, command::allowed,
+    command::edge_kind, command::one_line, command::plan, command::with_edge,
+    edges::kinds::Restyle, is_same_kind, label,
 };
 
-pub(crate) fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn add(now: &RuleContext, new: NewEdge, actor: &Actor) -> Result<Change, Refusal> {
     let find = |id: &str| allowed(now, Verb::AddEdge, id, actor);
     let node = find(&new.node)?;
     let kind = edge_kind(now.project, &new.kind)?;
@@ -22,8 +23,8 @@ pub(crate) fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refu
         line: Some(line),
     });
     let (writes, detail) = match new.other {
-        Other::Node(other) => between(node, new.way, find(&other)?, kind)?,
-        Other::NewNote(title) => {
+        OtherEnd::Node(other) => between(node, new.way, find(&other)?, kind)?,
+        OtherEnd::NewNote(title) => {
             let note = NewNode {
                 kind: Kind::Note,
                 title,
@@ -49,7 +50,7 @@ pub(crate) fn add(now: &Now, new: NewEdge, actor: &Actor) -> Result<Change, Refu
 
 fn between(
     node: &Node,
-    way: Way,
+    way: EdgeDirection,
     other: &Node,
     kind: String,
 ) -> Result<(Vec<Write>, Option<Detail>), Refusal> {
@@ -57,8 +58,8 @@ fn between(
         return Err(Refusal::OwnEdge);
     }
     let (from, to) = match way {
-        Way::Out => (node, other),
-        Way::In => (other, node),
+        EdgeDirection::Out => (node, other),
+        EdgeDirection::In => (other, node),
     };
     let edge = Edge {
         to: to.id.clone(),
@@ -75,14 +76,14 @@ fn between(
 }
 
 /// The note comes before an edge that leads to it.
-fn with_note(node: &Node, way: Way, note: Node, kind: String) -> Vec<Write> {
+fn with_note(node: &Node, way: EdgeDirection, note: Node, kind: String) -> Vec<Write> {
     match way {
-        Way::Out => {
+        EdgeDirection::Out => {
             let to = note.id.clone();
             let source = with_edge(node, Edge { to, kind });
             vec![Write::Save(note), Write::Save(source)]
         }
-        Way::In => {
+        EdgeDirection::In => {
             let to = node.id.clone();
             let edges = vec![Edge { to, kind }];
             vec![Write::Save(Node { edges, ..note })]
@@ -90,7 +91,7 @@ fn with_note(node: &Node, way: Way, note: Node, kind: String) -> Vec<Write> {
     }
 }
 
-pub(crate) fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn remove(now: &RuleContext, link: &Link, actor: &Actor) -> Result<Change, Refusal> {
     let from = allowed(now, Verb::RemoveEdge, &link.from, actor)?;
     let to = match now.project.find(&link.to) {
         // An edge that's there all the same can go.
@@ -119,10 +120,10 @@ pub(crate) fn remove(now: &Now, link: &Link, actor: &Actor) -> Result<Change, Re
 /// Gives a kind another name or line, for every edge that has it. Without a difference, there's nothing
 /// to write.
 pub(crate) fn edit_kind(
-    now: &Now,
+    now: &RuleContext,
     kind: &str,
     name: Option<&str>,
-    line: Option<Pattern>,
+    line: Option<EdgeLinePattern>,
 ) -> Result<Change, Refusal> {
     if name.is_none() && line.is_none() {
         let reason = "Give a name or a line pattern to change.";
@@ -191,8 +192,9 @@ fn named(kind: &str, from: &str, to: &str) -> Link {
 mod tests {
     use super::*;
     use crate::{
-        Command, Local, Program, Programs, Project, Running, command::NO_TALKS, command::apply,
-        command::tests::terminal_of, map::graph::tests::project,
+        Command, LocalRunningState, NodeRunState, ProgramStatus, ProgramStatuses, Project,
+        command::NO_CONVERSATION_STATES, command::apply, command::tests::terminal_of,
+        map::graph::tests::project,
     };
 
     fn sample() -> Project {
@@ -204,32 +206,32 @@ mod tests {
     /// Every node has a program that works, which stands in no edge's way.
     fn try_in(project: &Project, command: Command) -> Result<Change, Refusal> {
         let ids = ["a", "b", "c"];
-        let running = |id: &str| Running {
+        let running = |id: &str| NodeRunState {
             terminal: Some(terminal_of(id)),
             ..Default::default()
         };
-        let local = Local {
+        let local = LocalRunningState {
             nodes: ids.map(|id| (id.to_owned(), running(id))).into(),
             ..Default::default()
         };
-        let programs: Programs = ids
-            .map(|id| (terminal_of(id), Program::Working(String::new())))
+        let programs: ProgramStatuses = ids
+            .map(|id| (terminal_of(id), ProgramStatus::Working(String::new())))
             .into();
-        let now = Now {
+        let now = RuleContext {
             project,
             local: &local,
             programs: &programs,
-            talks: &NO_TALKS,
+            conversation_states: &NO_CONVERSATION_STATES,
             has_rex: true,
         };
         apply(&now, command, &Actor::Agent("a".into()))
     }
 
-    fn new(node: &str, way: Way, other: &str, kind: &str) -> NewEdge {
+    fn new(node: &str, way: EdgeDirection, other: &str, kind: &str) -> NewEdge {
         NewEdge {
             node: node.into(),
             way,
-            other: Other::Node(other.into()),
+            other: OtherEnd::Node(other.into()),
             kind: kind.into(),
             line: None,
         }
@@ -264,28 +266,28 @@ mod tests {
 
     #[test]
     fn a_new_edge_goes_last_in_its_source() {
-        let out = try_add(new("b", Way::Out, "a", " NEEDS ")).unwrap();
+        let out = try_add(new("b", EdgeDirection::Out, "a", " NEEDS ")).unwrap();
         assert_eq!(
             saved(&out),
             ["b: c groups, a needs"],
             "a loop, and a known kind"
         );
-        let into = try_add(new("b", Way::In, "a", "blocks")).unwrap();
+        let into = try_add(new("b", EdgeDirection::In, "a", "blocks")).unwrap();
         assert_eq!(saved(&into), ["a: b needs, c needs, b blocks"]);
         assert_eq!((&into.node[..], into.restyle), ("b", None));
     }
 
     #[test]
     fn a_line_is_only_for_a_new_kind() {
-        let line = Some(Pattern::Dots);
+        let line = Some(EdgeLinePattern::Dots);
         let known = NewEdge {
             line,
-            ..new("b", Way::Out, "a", "Needs")
+            ..new("b", EdgeDirection::Out, "a", "Needs")
         };
         assert_eq!(try_add(known).unwrap().restyle, None);
         let fresh = NewEdge {
             line,
-            ..new("b", Way::Out, "a", "Blocks")
+            ..new("b", EdgeDirection::Out, "a", "Blocks")
         };
         let restyle = try_add(fresh).unwrap().restyle.unwrap();
         assert_eq!((&restyle.kind[..], restyle.line), ("Blocks", line));
@@ -294,11 +296,14 @@ mod tests {
     #[test]
     fn a_note_comes_with_its_edge_and_its_folder() {
         for (way, expected) in [
-            (Way::Out, vec!["Pay: ", "a: b needs, c needs, NEW groups"]),
-            (Way::In, vec!["Pay: a groups"]),
+            (
+                EdgeDirection::Out,
+                vec!["Pay: ", "a: b needs, c needs, NEW groups"],
+            ),
+            (EdgeDirection::In, vec!["Pay: a groups"]),
         ] {
             let note = NewEdge {
-                other: Other::NewNote(" Pay ".into()),
+                other: OtherEnd::NewNote(" Pay ".into()),
                 ..new("a", way, "", "groups")
             };
             let change = try_add(note).unwrap();
@@ -320,22 +325,28 @@ mod tests {
     #[test]
     fn an_edge_that_makes_no_sense_is_refused() {
         let nameless = NewEdge {
-            other: Other::NewNote(" ".into()),
-            ..new("a", Way::Out, "", "needs")
+            other: OtherEnd::NewNote(" ".into()),
+            ..new("a", EdgeDirection::Out, "", "needs")
         };
         for (edge, reason) in [
-            (new("x", Way::Out, "a", "needs"), "There is no node \"x\"."),
-            (new("a", Way::In, "x", "needs"), "There is no node \"x\"."),
             (
-                new("a", Way::In, "a", "needs"),
+                new("x", EdgeDirection::Out, "a", "needs"),
+                "There is no node \"x\".",
+            ),
+            (
+                new("a", EdgeDirection::In, "x", "needs"),
+                "There is no node \"x\".",
+            ),
+            (
+                new("a", EdgeDirection::In, "a", "needs"),
                 "An edge can't lead to its own node.",
             ),
             (
-                new("a", Way::Out, "b", " "),
+                new("a", EdgeDirection::Out, "b", " "),
                 "A kind of edge can't be empty.",
             ),
             (
-                new("b", Way::In, "a", "NEEDS"),
+                new("b", EdgeDirection::In, "a", "NEEDS"),
                 "\"Needs\" already leads from \"a\" to \"b\".",
             ),
             (nameless, "A title can't be empty."),
@@ -382,7 +393,7 @@ mod tests {
         let capitals = edit(&project, "needs", Some("NEEDS"), None).unwrap();
         assert_eq!(capitals.writes.len(), 2);
 
-        let dots = edit(&project, "needs", None, Some(Pattern::Dots)).unwrap();
+        let dots = edit(&project, "needs", None, Some(EdgeLinePattern::Dots)).unwrap();
         assert!(dots.writes.is_empty() && dots.restyle.is_some());
         let same = project.looks([]).of("needs").line;
         let nothing = edit(&project, "needs", Some("needs"), Some(same)).unwrap();
@@ -402,12 +413,12 @@ mod tests {
             "Give a name or a line pattern to change."
         );
         project.settings_problem = Some("cipo.toml, line 3: what?".into());
-        let broken = edit(&project, "needs", None, Some(Pattern::Dots)).unwrap_err();
+        let broken = edit(&project, "needs", None, Some(EdgeLinePattern::Dots)).unwrap_err();
         assert_eq!(
             broken.to_string(),
             "Kinds can't be changed: cipo.toml, line 3: what?"
         );
-        let add = Command::AddEdge(new("b", Way::Out, "a", "blocks"));
+        let add = Command::AddEdge(new("b", EdgeDirection::Out, "a", "blocks"));
         assert!(try_in(&project, add).is_ok());
     }
 }

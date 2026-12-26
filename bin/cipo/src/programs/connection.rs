@@ -1,23 +1,23 @@
 //! The thread that talks to Rex, and keeps the connection up.
 
-use super::{Ask, News, Programs, View};
+use super::{ConnectionNews, ConnectionRequest, RexConnection, ShownTerminal};
 use crate::Config;
 use anyhow::{Context, Result};
 use cipo_core::Refusal;
-use rex_client::{Client, Size, Stream, Theme};
+use rex_client::{Client, Size, TerminalOutputStream, Theme};
 use std::{future, time::Duration};
 use tokio::sync::mpsc;
 
 const RETRY: Duration = Duration::from_secs(1);
 
-type Asked = mpsc::UnboundedReceiver<Ask>;
+type Asked = mpsc::UnboundedReceiver<ConnectionRequest>;
 
 /// Dropping the sender ends the thread, but no program.
 pub(crate) fn start(
     config: Config,
     theme: Theme,
-    news: impl Fn(News) + Send + 'static,
-) -> mpsc::UnboundedSender<Ask> {
+    news: impl Fn(ConnectionNews) + Send + 'static,
+) -> mpsc::UnboundedSender<ConnectionRequest> {
     let (ask, asked) = mpsc::unbounded_channel();
     std::thread::Builder::new()
         .name("rex".into())
@@ -33,13 +33,18 @@ pub(crate) fn start(
     ask
 }
 
-async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: impl Fn(News)) {
+async fn stay_connected(
+    config: Config,
+    theme: Theme,
+    mut asked: Asked,
+    news: impl Fn(ConnectionNews),
+) {
     let mut view = None;
     loop {
         match serve(&config, theme, &mut asked, &news, &mut view).await {
             // The window is gone.
             Ok(()) => return,
-            Err(error) => news(News::Offline(error.to_string())),
+            Err(error) => news(ConnectionNews::Offline(error.to_string())),
         }
         if pause(&mut asked, &mut view, &news).await.is_none() {
             return;
@@ -48,26 +53,30 @@ async fn stay_connected(config: Config, theme: Theme, mut asked: Asked, news: im
 }
 
 /// Keeps up with the window until it's time to try again. `None` once the window is gone.
-async fn pause(asked: &mut Asked, view: &mut Option<Box<View>>, news: &dyn Fn(News)) -> Option<()> {
+async fn pause(
+    asked: &mut Asked,
+    view: &mut Option<Box<ShownTerminal>>,
+    news: &dyn Fn(ConnectionNews),
+) -> Option<()> {
     let retry = tokio::time::sleep(RETRY);
     tokio::pin!(retry);
     loop {
         tokio::select! {
             _ = &mut retry => return Some(()),
             ask = asked.recv() => match ask? {
-                Ask::View(new) => *view = Some(new),
-                Ask::Leave => *view = None,
-                Ask::Resize(size) => set_size(view, size),
+                ConnectionRequest::View(new) => *view = Some(new),
+                ConnectionRequest::Leave => *view = None,
+                ConnectionRequest::Resize(size) => set_size(view, size),
                 // Keys typed now would arrive at a moment nobody expects.
-                Ask::Input(_) => {}
+                ConnectionRequest::Input(_) => {}
                 // It's noted in `running.toml`, and done as soon as there is a connection.
-                Ask::Close(_) => {}
+                ConnectionRequest::Close(_) => {}
                 // Connecting looks at everything.
-                Ask::LookAtNew => {}
+                ConnectionRequest::LookAtNew => {}
                 // Nothing runs without Rex.
-                Ask::Doze(_) => {}
-                Ask::Start(_) | Ask::Sleep(_) | Ask::Recap(_) | Ask::LookFirst { .. } => {
-                    news(News::Refused(format!("{}.", Refusal::NoRex)));
+                ConnectionRequest::Doze(_) => {}
+                ConnectionRequest::Start(_) | ConnectionRequest::Sleep(_) | ConnectionRequest::Recap(_) | ConnectionRequest::LookFirst { .. } => {
+                    news(ConnectionNews::Refused(format!("{}.", Refusal::NoRex)));
                 }
             },
         }
@@ -79,12 +88,12 @@ async fn serve(
     config: &Config,
     theme: Theme,
     asked: &mut Asked,
-    news: &dyn Fn(News),
-    view: &mut Option<Box<View>>,
+    news: &dyn Fn(ConnectionNews),
+    view: &mut Option<Box<ShownTerminal>>,
 ) -> Result<()> {
     let (client, mut events) = Client::connect(&config.socket).await?;
-    let mut programs = Programs::recover(config, theme, news, client).await?;
-    news(News::Online);
+    let mut programs = RexConnection::recover(config, theme, news, client).await?;
+    news(ConnectionNews::Online);
 
     let mut stream = match view {
         Some(view) => programs.show(view).await?,
@@ -115,56 +124,58 @@ async fn serve(
     }
 }
 
-fn is_on(programs: &Programs<'_>, view: &Option<Box<View>>) -> bool {
+fn is_on(programs: &RexConnection<'_>, view: &Option<Box<ShownTerminal>>) -> bool {
     let node = view.as_ref().map(|view| &view.node.id);
     node.is_some_and(|node| programs.running(node).is_some())
 }
 
 async fn obey(
-    ask: Ask,
-    programs: &mut Programs<'_>,
-    view: &mut Option<Box<View>>,
-    stream: &mut Option<Stream>,
+    ask: ConnectionRequest,
+    programs: &mut RexConnection<'_>,
+    view: &mut Option<Box<ShownTerminal>>,
+    stream: &mut Option<TerminalOutputStream>,
 ) -> Result<()> {
     match ask {
-        Ask::View(new) => {
+        ConnectionRequest::View(new) => {
             // The old stream ends first, so that its output can't follow the new snapshot.
             *stream = None;
             // Kept before it's shown, so that it's shown again if the connection drops meanwhile.
             let new = view.insert(new);
             *stream = programs.show(new).await?;
         }
-        Ask::Leave => (*stream, *view) = (None, None),
-        Ask::Resize(size) => {
+        ConnectionRequest::Leave => (*stream, *view) = (None, None),
+        ConnectionRequest::Resize(size) => {
             set_size(view, size);
             if let Some(view) = view {
                 programs.resize(&view.node.id, size).await?;
             }
         }
-        Ask::Input(input) => {
+        ConnectionRequest::Input(input) => {
             if let Some(view) = view {
                 programs.input(&view.node.id, &input).await?;
             }
         }
-        Ask::Close(terminal) => programs.close(&terminal).await?,
-        Ask::Start(node) => programs.start_unseen(&node).await?,
-        Ask::Sleep(node) => programs.sleep(&node, true).await?,
-        Ask::Doze(node) => programs.sleep(&node, false).await?,
-        Ask::LookFirst { command, nodes } => programs.look_first(command, &nodes).await?,
-        Ask::Recap(node) => programs.recap(&node).await?,
-        Ask::LookAtNew => programs.look_at_new().await?,
+        ConnectionRequest::Close(terminal) => programs.close(&terminal).await?,
+        ConnectionRequest::Start(node) => programs.start_unseen(&node).await?,
+        ConnectionRequest::Sleep(node) => programs.sleep(&node, true).await?,
+        ConnectionRequest::Doze(node) => programs.sleep(&node, false).await?,
+        ConnectionRequest::LookFirst { command, nodes } => {
+            programs.look_first(command, &nodes).await?
+        }
+        ConnectionRequest::Recap(node) => programs.recap(&node).await?,
+        ConnectionRequest::LookAtNew => programs.look_at_new().await?,
     }
     Ok(())
 }
 
-fn set_size(view: &mut Option<Box<View>>, size: Size) {
+fn set_size(view: &mut Option<Box<ShownTerminal>>, size: Size) {
     if let Some(view) = view {
         view.size = size;
     }
 }
 
 /// Waits for ever without a stream, which leaves the other branches of a `select!` to run.
-async fn next(stream: &mut Option<Stream>) -> Option<Vec<u8>> {
+async fn next(stream: &mut Option<TerminalOutputStream>) -> Option<Vec<u8>> {
     match stream {
         Some(stream) => stream.next().await,
         None => future::pending().await,

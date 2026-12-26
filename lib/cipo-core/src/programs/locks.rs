@@ -8,13 +8,13 @@ use std::path::Path;
 
 /// Released when dropped.
 #[derive(Debug)]
-pub struct Held(#[allow(dead_code, reason = "it's held, not read")] File);
+pub struct NodeProgramLock(#[allow(dead_code, reason = "it's held, not read")] File);
 
 /// `None` while somebody else has the node's program.
-pub fn try_hold(project: &Path, node: &str) -> Result<Option<Held>> {
+pub fn try_lock_node_program(project: &Path, node: &str) -> Result<Option<NodeProgramLock>> {
     let file = open(project, node)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Held(file))),
+        Ok(()) => Ok(Some(NodeProgramLock(file))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
@@ -44,12 +44,12 @@ mod tests {
     fn one_at_a_time_for_each_node() {
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path();
-        let held = try_hold(folder, "a").unwrap();
+        let held = try_lock_node_program(folder, "a").unwrap();
         assert!(held.is_some());
-        assert!(try_hold(folder, "a").unwrap().is_none());
-        assert!(try_hold(folder, "b").unwrap().is_some());
+        assert!(try_lock_node_program(folder, "a").unwrap().is_none());
+        assert!(try_lock_node_program(folder, "b").unwrap().is_some());
         drop(held);
-        assert!(try_hold(folder, "a").unwrap().is_some());
-        assert!(try_hold(folder, "../a").is_err());
+        assert!(try_lock_node_program(folder, "a").unwrap().is_some());
+        assert!(try_lock_node_program(folder, "../a").is_err());
     }
 }

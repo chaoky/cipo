@@ -38,10 +38,10 @@ pub(super) enum CursorShape {
 
 /// Cells of one row, without those that show nothing.
 #[derive(Default)]
-pub(super) struct Row(pub Vec<Look>);
+pub(super) struct Row(pub Vec<CellAppearance>);
 
 #[derive(Debug)]
-pub(super) struct Look {
+pub(super) struct CellAppearance {
     pub col: usize,
     pub foreground: Rgb,
     /// Only if it isn't the terminal's own.
@@ -101,7 +101,7 @@ impl Row {
         while let (Some(cell), Some(col)) = (cells.next(), cols.next()) {
             let cursor = scene.cursor_at(row, col);
             if cursor.is_some() || has_selection || shows_something(cell)? {
-                self.0.push(Look::read(cell, col, cursor, scene)?);
+                self.0.push(CellAppearance::read(cell, col, cursor, scene)?);
             }
         }
         Ok(())
@@ -113,7 +113,7 @@ fn shows_something(cell: &CellIteration) -> Result<bool> {
     Ok(cell.graphemes_len()? > 0 || cell.has_styling()? || cell.bg_color()?.is_some())
 }
 
-impl Look {
+impl CellAppearance {
     fn read(
         cell: &CellIteration,
         col: usize,

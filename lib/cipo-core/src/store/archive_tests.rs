@@ -1,7 +1,7 @@
 //! Archiving and restoring: several nodes at once, wherever it's interrupted and whatever is in the way.
 
 use super::*;
-use crate::{Detail, Edit, Program, project::tests::sample};
+use crate::{Detail, Edit, ProgramStatus, project::tests::sample};
 use std::{collections::BTreeMap, fs, thread};
 
 /// `a` leads to `b`, and that to `c` and `d`. `b` needs `e`, which needs `c`.
@@ -30,33 +30,33 @@ fn delete(id: &str) -> Command {
     Command::Delete { node, seen }
 }
 
-fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
+fn by_user(folder: &Path, command: Command) -> Result<AppliedChange, Refusal> {
     change(folder, command, &Actor::User, &resting(folder)).unwrap()
 }
 
-fn undo_latest(folder: &Path) -> Result<Done, Refusal> {
+fn undo_latest(folder: &Path) -> Result<AppliedChange, Refusal> {
     let offer = load(folder).unwrap().undo[0].clone();
     undo(folder, &offer, &Actor::User).unwrap()
 }
 
-fn terminal(id: &str) -> Terminal {
+fn terminal(id: &str) -> RexTerminalAddress {
     ("s".to_owned(), id.to_owned()).into()
 }
 
 fn give_terminal(folder: &Path, id: &str) {
-    let give = |local: &mut Local| {
+    let give = |local: &mut LocalRunningState| {
         let running = local.nodes.entry(id.into()).or_default();
         running.terminal = Some(terminal(id));
         running.claude_session = Some("talk".into());
     };
-    Local::update(folder, give).unwrap();
+    LocalRunningState::update(folder, give).unwrap();
 }
 
 /// What Rex says of every terminal.
-fn resting(folder: &Path) -> Programs {
-    let local = Local::load(folder).unwrap();
+fn resting(folder: &Path) -> ProgramStatuses {
+    let local = LocalRunningState::load(folder).unwrap();
     let terminals = local.terminals().cloned();
-    terminals.map(|t| (t, Program::Resting)).collect()
+    terminals.map(|t| (t, ProgramStatus::Resting)).collect()
 }
 
 /// The files of both folders, by name.
@@ -166,7 +166,7 @@ fn an_interrupted_move_is_finished_by_whoever_comes_next() {
             for step in steps(&entry).take(stop) {
                 step.take(folder).unwrap();
             }
-            let is_archived = entry.moves[0].to == Shelf::Archive;
+            let is_archived = entry.moves[0].to == NodeFolder::Archive;
             let expected = if is_archived { "ae|bcd" } else { "abcde|" };
             assert_eq!(places(folder), expected, "stopped after {stop}");
             assert!(!pending_file(folder).exists());
@@ -215,7 +215,7 @@ fn an_interrupted_move_gives_way_to_whoever_was_quicker() {
 fn a_file_that_comes_between_the_look_and_the_move_stays() {
     let folder = shop();
     let folder = folder.path();
-    let plan = plan(folder, archive("b"), &Actor::User, &Programs::new());
+    let plan = plan(folder, archive("b"), &Actor::User, &ProgramStatuses::new());
     let plan = plan.unwrap().unwrap();
     write(folder, "archive/d.md", "Mine");
     let before = files(folder);
@@ -252,7 +252,7 @@ fn nothing_is_archived_while_something_inside_is_busy() {
     let folder = folder.path();
     give_terminal(folder, "d");
     let before = files(folder);
-    let refused = |program: Option<Program>, actor| {
+    let refused = |program: Option<ProgramStatus>, actor| {
         let programs = program.map(|program| (terminal("d"), program));
         let programs = programs.into_iter().collect();
         let refused = change(folder, archive("a"), &actor, &programs)
@@ -261,14 +261,14 @@ fn nothing_is_archived_while_something_inside_is_busy() {
         assert_eq!(files(folder), before);
         refused.unwrap().to_string()
     };
-    let working = Program::Working("a test".into());
+    let working = ProgramStatus::Working("a test".into());
     assert!(refused(Some(working), Actor::User).starts_with("\"d\" is"));
-    let unsent = refused(Some(Program::Unsent), Actor::User);
+    let unsent = refused(Some(ProgramStatus::Unsent), Actor::User);
     assert_eq!(unsent, "\"d\" has unsent text.");
     assert_eq!(refused(None, Actor::User), Refusal::Unknown.to_string());
-    let own = refused(Some(Program::Resting), Actor::Agent("c".into()));
+    let own = refused(Some(ProgramStatus::Resting), Actor::Agent("c".into()));
     assert_eq!(own, Refusal::Own(Verb::Archive).to_string());
-    let done = change(folder, archive("c"), &Actor::User, &Programs::new());
+    let done = change(folder, archive("c"), &Actor::User, &ProgramStatuses::new());
     done.unwrap().unwrap();
 }
 
@@ -441,7 +441,7 @@ fn older_changes_are_undone_wherever_their_node_is_now() {
         text: None,
         dir: None,
     });
-    let edited = change(folder, edit, &agent, &Programs::new());
+    let edited = change(folder, edit, &agent, &ProgramStatuses::new());
     let edited = edited.unwrap().unwrap().loaded.undo[0].clone();
     by_user(folder, archive("b")).unwrap();
     // Somebody else has done something with it since.

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// How a line is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Pattern {
+pub enum EdgeLinePattern {
     Solid,
     Dashes,
     DashDot,
@@ -22,7 +22,7 @@ pub enum Pattern {
 /// By name instead of as numbers, so that every one can be read on Cipó's background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Hue {
+pub enum EdgeColor {
     Rose,
     Lavender,
     Orange,
@@ -33,7 +33,7 @@ pub enum Hue {
     Blue,
 }
 
-impl Pattern {
+impl EdgeLinePattern {
     /// In the order they're given out.
     pub(crate) const ALL: [Self; 8] = [
         Self::Solid,
@@ -47,7 +47,7 @@ impl Pattern {
     ];
 }
 
-impl Hue {
+impl EdgeColor {
     const ALL: [Self; 7] = [
         Self::Rose,
         Self::Lavender,
@@ -60,9 +60,9 @@ impl Hue {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Look {
-    pub line: Pattern,
-    pub color: Hue,
+pub struct EdgeStyle {
+    pub line: EdgeLinePattern,
+    pub color: EdgeColor,
 }
 
 /// A kind as it's shown: with a capital letter.
@@ -89,7 +89,7 @@ impl Project {
     }
 
     /// The look of each of these kinds. Those in use come first, so that a new one changes none of them.
-    pub fn looks<'a>(&'a self, more: impl IntoIterator<Item = &'a str>) -> Looks {
+    pub fn looks<'a>(&'a self, more: impl IntoIterator<Item = &'a str>) -> EdgeStyles {
         let used: BTreeSet<_> = self
             .edge_kinds()
             .into_iter()
@@ -98,14 +98,14 @@ impl Project {
         let more = more.into_iter().map(str::to_lowercase);
         let more: Vec<_> = more.filter(|kind| !used.contains(kind)).collect();
         let kinds: Vec<_> = used.into_iter().chain(more).collect();
-        Looks::new(&self.settings.edges, &kinds)
+        EdgeStyles::new(&self.settings.edges, &kinds)
     }
 }
 
 /// By name, in lower case.
-pub struct Looks(BTreeMap<String, Look>);
+pub struct EdgeStyles(BTreeMap<String, EdgeStyle>);
 
-impl Looks {
+impl EdgeStyles {
     /// What's stored counts first. The rest take what's used least, one by one.
     fn new(stored: &BTreeMap<String, StoredLook>, kinds: &[String]) -> Self {
         let stored = |kind: &String| find_look(stored, kind).copied().unwrap_or_default();
@@ -113,13 +113,13 @@ impl Looks {
         let mut colors: Vec<_> = kinds.iter().filter_map(|kind| stored(kind).color).collect();
         let looks = kinds.iter().map(|kind| {
             let own = stored(kind);
-            let look = Look {
+            let look = EdgeStyle {
                 line: own
                     .line
-                    .unwrap_or_else(|| take_rarest(&Pattern::ALL, &mut lines)),
+                    .unwrap_or_else(|| take_rarest(&EdgeLinePattern::ALL, &mut lines)),
                 color: own
                     .color
-                    .unwrap_or_else(|| take_rarest(&Hue::ALL, &mut colors)),
+                    .unwrap_or_else(|| take_rarest(&EdgeColor::ALL, &mut colors)),
             };
             (kind.clone(), look)
         });
@@ -127,11 +127,11 @@ impl Looks {
     }
 
     /// For a kind that they were asked for.
-    pub fn of(&self, kind: &str) -> Look {
+    pub fn of(&self, kind: &str) -> EdgeStyle {
         let look = self.0.get(&kind.to_lowercase()).copied();
-        look.unwrap_or(Look {
-            line: Pattern::Solid,
-            color: Hue::Rose,
+        look.unwrap_or(EdgeStyle {
+            line: EdgeLinePattern::Solid,
+            color: EdgeColor::Rose,
         })
     }
 }
@@ -159,7 +159,7 @@ pub(crate) struct Restyle {
     pub kind: String,
     /// Its name before, if it had another.
     pub was: Option<String>,
-    pub line: Option<Pattern>,
+    pub line: Option<EdgeLinePattern>,
 }
 
 /// The settings after a change. As soon as anything about the kinds changes, every kind in use gets its look
@@ -240,7 +240,7 @@ mod tests {
     use super::*;
     use crate::map::graph::tests::project;
 
-    fn looks(kinds: [&str; 3]) -> Vec<Look> {
+    fn looks(kinds: [&str; 3]) -> Vec<EdgeStyle> {
         let edges = kinds.map(|kind| format!("b:{kind}")).join(" ");
         let project = project(&[("a", &edges), ("b", "")]);
         let looks = project.looks([]);
@@ -250,11 +250,11 @@ mod tests {
     #[test]
     fn no_name_is_special() {
         let expected = [
-            (Pattern::Solid, Hue::Rose),
-            (Pattern::Dashes, Hue::Lavender),
-            (Pattern::DashDot, Hue::Orange),
+            (EdgeLinePattern::Solid, EdgeColor::Rose),
+            (EdgeLinePattern::Dashes, EdgeColor::Lavender),
+            (EdgeLinePattern::DashDot, EdgeColor::Orange),
         ];
-        let expected = expected.map(|(line, color)| Look { line, color });
+        let expected = expected.map(|(line, color)| EdgeStyle { line, color });
         assert_eq!(looks(["branches", "depends-on", "groups"]), expected);
         assert_eq!(looks(["x", "y", "z"]), expected);
     }
@@ -263,23 +263,26 @@ mod tests {
     fn looks_repeat_as_late_as_they_can_and_go_round_what_is_stored() {
         let edges: String = ('c'..='k').map(|kind| format!("b:{kind} ")).collect();
         let mut project = project(&[("a", &edges), ("b", "")]);
-        let lines = |project: &Project| -> Vec<Pattern> {
+        let lines = |project: &Project| -> Vec<EdgeLinePattern> {
             let looks = project.looks([]);
             ('c'..='k')
                 .map(|kind| looks.of(&kind.to_string()).line)
                 .collect()
         };
-        assert_eq!(lines(&project)[..8], Pattern::ALL);
-        assert_eq!(lines(&project)[8], Pattern::Solid);
+        assert_eq!(lines(&project)[..8], EdgeLinePattern::ALL);
+        assert_eq!(lines(&project)[8], EdgeLinePattern::Solid);
         let stored = StoredLook {
-            line: Some(Pattern::Solid),
+            line: Some(EdgeLinePattern::Solid),
             color: None,
         };
         project.settings.edges.insert("K".into(), stored);
-        assert_eq!(lines(&project)[8], Pattern::Solid);
-        assert_eq!(lines(&project)[..2], [Pattern::Dashes, Pattern::DashDot]);
+        assert_eq!(lines(&project)[8], EdgeLinePattern::Solid);
+        assert_eq!(
+            lines(&project)[..2],
+            [EdgeLinePattern::Dashes, EdgeLinePattern::DashDot]
+        );
         let first = project.looks([]).of("c").color;
-        assert_eq!(first, Hue::Rose, "only the line is taken");
+        assert_eq!(first, EdgeColor::Rose, "only the line is taken");
     }
 
     #[test]

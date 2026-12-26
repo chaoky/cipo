@@ -2,7 +2,7 @@
 //! edges of its source.
 
 use crate::{
-    Actor, Detail, Edge, Graph, Link, Now, Refusal, Verb, command::Change, command::Write,
+    Actor, Detail, Edge, Graph, Link, Refusal, RuleContext, Verb, command::Change, command::Write,
     command::allowed, command::with_edge, edges::named,
 };
 
@@ -22,7 +22,11 @@ pub struct EdgeMove {
     pub to: Moved,
 }
 
-pub(crate) fn move_edge(now: &Now, moving: &EdgeMove, actor: &Actor) -> Result<Change, Refusal> {
+pub(crate) fn move_edge(
+    now: &RuleContext,
+    moving: &EdgeMove,
+    actor: &Actor,
+) -> Result<Change, Refusal> {
     let Link { from, to, kind } = &moving.link;
     let source = allowed(now, Verb::MoveEdge, from, actor)?;
     let target = allowed(now, Verb::MoveEdge, to, actor)?;

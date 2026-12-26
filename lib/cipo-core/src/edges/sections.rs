@@ -192,7 +192,7 @@ fn keep_comments(file: &mut DocumentMut, section: &Item) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Settings, edges::kinds::Hue, edges::kinds::Pattern};
+    use crate::{Settings, edges::kinds::EdgeColor, edges::kinds::EdgeLinePattern};
 
     const FILE: &str = r#"# Our shop
 max_working_agents = 3 # not more
@@ -217,7 +217,7 @@ color = "lavender"
         text
     }
 
-    fn look(line: Pattern, color: Hue) -> StoredLook {
+    fn look(line: EdgeLinePattern, color: EdgeColor) -> StoredLook {
         StoredLook {
             line: Some(line),
             color: Some(color),
@@ -228,11 +228,14 @@ color = "lavender"
     fn only_what_differs_is_touched() {
         assert_eq!(after(FILE, None, |_| {}), FILE);
         let restyled = after(FILE, None, |looks| {
-            looks.get_mut("branches").unwrap().line = Some(Pattern::Dots);
+            looks.get_mut("branches").unwrap().line = Some(EdgeLinePattern::Dots);
         });
         assert_eq!(restyled, FILE.replace("\"solid\"", "\"dots\""));
         let more = after(FILE, None, |looks| {
-            looks.insert("x y".into(), look(Pattern::DashDot, Hue::Orange));
+            looks.insert(
+                "x y".into(),
+                look(EdgeLinePattern::DashDot, EdgeColor::Orange),
+            );
         });
         let section = "\n[edges.\"x y\"]\nline = \"dash-dot\"\ncolor = \"orange\"\n";
         assert_eq!(more, format!("{FILE}{section}"));
@@ -315,7 +318,7 @@ color = "lavender"
             let change = |looks: &mut Looks| {
                 let old = looks.remove("a").unwrap_or_default();
                 looks.insert("a 2".into(), old);
-                looks.insert("c".into(), look(Pattern::Solid, Hue::Pink));
+                looks.insert("c".into(), look(EdgeLinePattern::Solid, EdgeColor::Pink));
             };
             let text = after(text, Some(("a", "a 2")), change);
             assert!(!text.starts_with('\n'), "{text}");

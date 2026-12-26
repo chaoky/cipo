@@ -11,13 +11,13 @@ const HELLO: u8 = 0x01;
 const WELCOME: u8 = 0x81;
 
 /// A terminal's output: a snapshot of its screen and history, then what the program prints.
-pub struct Stream {
+pub struct TerminalOutputStream {
     ws: WebSocketStream<UnixStream>,
     /// Marks Rex's own messages within the output.
     pub nonce: u64,
 }
 
-impl Stream {
+impl TerminalOutputStream {
     pub async fn open(client: &Client, block: &Block) -> Result<Self> {
         let ticket = ticket(client, block).await?;
         let mut ws = websocket(&client.socket, "/api/data", PROTOCOL).await?;

@@ -9,8 +9,8 @@ pub(crate) mod log;
 use crate::{
     Actor, Detail, Edge, Node, Project, Refusal, Settings, Verb, edges::kinds::Restyle,
     edges::kinds::find_look, edges::kinds::settled, is_same_kind, label, project::Texts,
-    settings::StoredLook, undo::entry::Entry, undo::entry::FileChange, undo::entry::Place,
-    undo::entry::Shelf,
+    settings::StoredLook, undo::entry::ChangeableFile, undo::entry::Entry, undo::entry::FileChange,
+    undo::entry::NodeFolder,
 };
 use anyhow::Result;
 use serde::Deserialize;
@@ -24,7 +24,7 @@ const MOST: usize = 100;
 
 /// A change that can be taken back.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Undoable {
+pub struct UndoableChange {
     /// Of its line in the log. A later change has a higher one.
     pub id: u64,
     pub by: Actor,
@@ -35,7 +35,7 @@ pub struct Undoable {
     pub detail: Option<Detail>,
 }
 
-impl From<Entry> for Undoable {
+impl From<Entry> for UndoableChange {
     fn from(entry: Entry) -> Self {
         Self {
             id: entry.id,
@@ -50,19 +50,19 @@ impl From<Entry> for Undoable {
 
 /// The changes that can be taken back one after the other, the latest first. What's impossible is left out. A
 /// log that's missing or damaged offers nothing, and stops nothing.
-pub(crate) fn undoables(folder: &Path, project: &Project) -> Vec<Undoable> {
+pub(crate) fn undoables(folder: &Path, project: &Project) -> Vec<UndoableChange> {
     let mut draft = Draft::new(project);
     let entries = standing(folder).take(MOST);
     let possible = entries.filter(|entry| {
         let earlier = draft.without(entry);
         earlier.map(|earlier| draft.apply(earlier)).is_ok()
     });
-    possible.map(Undoable::from).collect()
+    possible.map(UndoableChange::from).collect()
 }
 
 /// The latest thing that an agent did, if that's a change to take back. After making a node, it would only be
 /// surprised to undo something older.
-pub fn own_latest(folder: &Path, agent: &str) -> Option<Undoable> {
+pub fn own_latest(folder: &Path, agent: &str) -> Option<UndoableChange> {
     let is_own = |head: &Head| matches!(&head.by, Actor::Agent(id) if id == agent);
     let mut lines = not_undone(folder);
     let (head, line) = lines.find(|(head, _)| is_own(head))?;
@@ -72,7 +72,11 @@ pub fn own_latest(folder: &Path, agent: &str) -> Option<Undoable> {
 
 /// The change that they were offered, if it's still there and they may take it back. An agent may not once
 /// somebody has made another one to the same node, even if that one led back to how the agent left it.
-pub(crate) fn allowed(folder: &Path, offer: &Undoable, actor: &Actor) -> Result<Entry, Refusal> {
+pub(crate) fn allowed(
+    folder: &Path,
+    offer: &UndoableChange,
+    actor: &Actor,
+) -> Result<Entry, Refusal> {
     let mut later = vec![];
     let entry = standing(folder).find_map(|entry| {
         if entry.id == offer.id {
@@ -153,7 +157,7 @@ pub(crate) struct Earlier {
     /// By ID, and `None` if it isn't there. A node comes before the edges to it.
     nodes: Vec<(String, Option<Node>)>,
     /// Where nodes go that were somewhere else, or not there.
-    shelves: Vec<(String, Shelf)>,
+    shelves: Vec<(String, NodeFolder)>,
     looks: BTreeMap<String, StoredLook>,
 }
 
@@ -178,18 +182,18 @@ impl<'a> Draft<'a> {
         }
         for (id, shelf) in earlier.shelves {
             match shelf {
-                Shelf::Nodes => drop(self.archived.remove(&id)),
-                Shelf::Archive => drop(self.archived.insert(id)),
+                NodeFolder::Nodes => drop(self.archived.remove(&id)),
+                NodeFolder::Archive => drop(self.archived.insert(id)),
             }
         }
         self.looks = earlier.looks;
     }
 
-    fn shelf_of(&self, id: &str) -> Option<Shelf> {
+    fn shelf_of(&self, id: &str) -> Option<NodeFolder> {
         let is_archived = self.archived.contains(id);
         let shelf = || match is_archived {
-            true => Shelf::Archive,
-            false => Shelf::Nodes,
+            true => NodeFolder::Archive,
+            false => NodeFolder::Nodes,
         };
         self.nodes.contains_key(id).then(shelf)
     }
@@ -217,7 +221,7 @@ impl<'a> Draft<'a> {
     }
 
     /// A node that was deleted goes back where it was. One that was archived does too, if it's still there.
-    fn shelves_before(&self, entry: &Entry) -> Result<Vec<(String, Shelf)>, Refusal> {
+    fn shelves_before(&self, entry: &Entry) -> Result<Vec<(String, NodeFolder)>, Refusal> {
         let removed = entry.files.iter().filter(|file| file.removes_node());
         let removed = removed.filter_map(|file| file.path.node());
         let removed = removed.map(|(shelf, id)| Ok((id.to_owned(), shelf)));
@@ -293,11 +297,11 @@ impl<'a> Draft<'a> {
     /// that go are still there.
     fn looks_before(&self, entry: &Entry) -> Result<BTreeMap<String, StoredLook>, Refusal> {
         let mut files = entry.files.iter();
-        let Some(file) = files.find(|file| file.path == Place::Settings) else {
+        let Some(file) = files.find(|file| file.path == ChangeableFile::Settings) else {
             return Ok(self.looks.clone());
         };
         let moved = || Refusal::Moved {
-            title: Place::Settings.to_string(),
+            title: ChangeableFile::Settings.to_string(),
         };
         let is_about_kind = entry.did == Verb::EditKind;
         if self.project.settings_problem.is_some() {
@@ -446,7 +450,7 @@ pub(crate) fn files(
         .iter()
         .rev()
         .filter_map(|file| match &file.path {
-            Place::Node(id) | Place::Archive(id) => {
+            ChangeableFile::Node(id) | ChangeableFile::Archive(id) => {
                 let node = nodes.remove(id).flatten();
                 // It can have been archived or restored since.
                 let place = project.shelf_of(id).map(|shelf| shelf.place(id));
@@ -454,18 +458,18 @@ pub(crate) fn files(
                 Some(node_file(file, place, node, texts.nodes.get(id)))
             }
             // Whatever is in the trash by now, the node is no longer deleted.
-            Place::Trash(id) => {
-                let trash = Place::Trash(id.clone());
+            ChangeableFile::Trash(id) => {
+                let trash = ChangeableFile::Trash(id.clone());
                 Some(FileChange::to(folder, trash, file.before.clone()))
             }
-            Place::Settings => None,
+            ChangeableFile::Settings => None,
         });
     files.chain(settings.map(Ok)).collect()
 }
 
 fn node_file(
     file: &FileChange,
-    path: Place,
+    path: ChangeableFile,
     node: Option<Node>,
     now: Option<&String>,
 ) -> Result<FileChange> {
@@ -498,13 +502,13 @@ fn settings(
     texts: &Texts,
 ) -> Result<Option<FileChange>> {
     let mut files = entry.files.iter();
-    let own = files.find(|file| file.path == Place::Settings);
+    let own = files.find(|file| file.path == ChangeableFile::Settings);
     if own.is_none() && project.settings.edges.is_empty() {
         // No look was ever written down.
         return Ok(None);
     }
     // Edges can change while the settings can't.
-    let is_usable = entry.did == Verb::EditKind || Place::Settings.find(folder).is_ok();
+    let is_usable = entry.did == Verb::EditKind || ChangeableFile::Settings.find(folder).is_ok();
     if !is_usable || project.settings_problem.is_some() {
         return Ok(None);
     }
@@ -515,7 +519,7 @@ fn settings(
     // Only their kinds of edge count here, wherever they are.
     let draft = Draft::new(project);
     let nodes = draft.with(&earlier.nodes).cloned();
-    let nodes = nodes.map(|node| (Shelf::Nodes, node)).collect();
+    let nodes = nodes.map(|node| (NodeFolder::Nodes, node)).collect();
     let after = with_looks(project.with_nodes(nodes));
     let restyle = restyle(entry).map(|new| Restyle {
         line: find_look(&earlier.looks, &new.kind).and_then(|look| look.line),
@@ -536,7 +540,7 @@ fn settings(
         }
     };
     Ok(Some(FileChange {
-        path: Place::Settings,
+        path: ChangeableFile::Settings,
         before,
         after,
     }))

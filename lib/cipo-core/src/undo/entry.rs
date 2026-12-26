@@ -1,8 +1,8 @@
 //! A change as it's written down: before it's made, so that it can be finished, and in the log.
 
 use crate::{
-    Actor, Detail, Node, Terminal, Verb, files::inside, files::move_file, files::read_bytes,
-    files::remove, files::write, fs, settings::SETTINGS,
+    Actor, Detail, Node, RexTerminalAddress, Verb, files::inside, files::move_file,
+    files::read_bytes, files::remove, files::write, fs, settings::SETTINGS,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ pub(crate) struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<Move>,
     /// The terminals that go with it.
-    pub close: Vec<Terminal>,
+    pub close: Vec<RexTerminalAddress>,
 }
 
 impl Entry {
@@ -62,9 +62,11 @@ impl Entry {
     /// or none, whatever else has happened to the project.
     pub(crate) fn is_in_place(&self) -> bool {
         self.files.iter().all(|file| match file.path {
-            Place::Node(_) | Place::Archive(_) => file.before.is_some() && file.after.is_some(),
-            Place::Trash(_) => false,
-            Place::Settings => true,
+            ChangeableFile::Node(_) | ChangeableFile::Archive(_) => {
+                file.before.is_some() && file.after.is_some()
+            }
+            ChangeableFile::Trash(_) => false,
+            ChangeableFile::Settings => true,
         })
     }
 }
@@ -72,12 +74,12 @@ impl Entry {
 /// Which folder a node's file is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Shelf {
+pub enum NodeFolder {
     Nodes,
     Archive,
 }
 
-impl Shelf {
+impl NodeFolder {
     pub fn folder(self) -> &'static str {
         match self {
             Self::Nodes => NODES,
@@ -85,10 +87,10 @@ impl Shelf {
         }
     }
 
-    pub fn place(self, id: &str) -> Place {
+    pub fn place(self, id: &str) -> ChangeableFile {
         match self {
-            Self::Nodes => Place::Node(id.into()),
-            Self::Archive => Place::Archive(id.into()),
+            Self::Nodes => ChangeableFile::Node(id.into()),
+            Self::Archive => ChangeableFile::Archive(id.into()),
         }
     }
 
@@ -104,13 +106,13 @@ impl Shelf {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Move {
     pub node: String,
-    pub to: Shelf,
+    pub to: NodeFolder,
 }
 
 /// A file's exact text. `None` when there is no file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FileChange {
-    pub path: Place,
+    pub path: ChangeableFile,
     pub before: Option<String>,
     pub after: Option<String>,
 }
@@ -119,7 +121,7 @@ pub(crate) struct FileChange {
 /// be an unfinished change, so a free path would let it write anywhere.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub enum Place {
+pub enum ChangeableFile {
     /// With the node's ID.
     Node(String),
     Archive(String),
@@ -138,7 +140,7 @@ pub(crate) enum State {
 
 impl FileChange {
     /// From how the file is now.
-    pub(crate) fn to(project: &Path, path: Place, after: Option<String>) -> Result<Self> {
+    pub(crate) fn to(project: &Path, path: ChangeableFile, after: Option<String>) -> Result<Self> {
         let file = path.find(project)?;
         let before = read_bytes(&file)?.map(String::from_utf8).transpose();
         Ok(Self {
@@ -201,11 +203,11 @@ impl Move {
         }
     }
 
-    fn from(&self) -> Place {
+    fn from(&self) -> ChangeableFile {
         self.to.other().place(&self.node)
     }
 
-    pub(crate) fn place(&self) -> Place {
+    pub(crate) fn place(&self) -> ChangeableFile {
         self.to.place(&self.node)
     }
 
@@ -251,7 +253,7 @@ pub(crate) const NODES: &str = "nodes/";
 pub(crate) const ARCHIVE: &str = "archive/";
 const TRASH: &str = ".local/trash/";
 
-impl Place {
+impl ChangeableFile {
     /// Where it is on this computer.
     pub fn find(&self, project: &Path) -> Result<PathBuf> {
         if let Some(id) = self.id() {
@@ -269,16 +271,16 @@ impl Place {
     }
 
     /// The node whose file it is, unless that's only a deleted one.
-    pub fn node(&self) -> Option<(Shelf, &str)> {
+    pub fn node(&self) -> Option<(NodeFolder, &str)> {
         match self {
-            Self::Node(id) => Some((Shelf::Nodes, id)),
-            Self::Archive(id) => Some((Shelf::Archive, id)),
+            Self::Node(id) => Some((NodeFolder::Nodes, id)),
+            Self::Archive(id) => Some((NodeFolder::Archive, id)),
             Self::Trash(_) | Self::Settings => None,
         }
     }
 }
 
-impl fmt::Display for Place {
+impl fmt::Display for ChangeableFile {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Node(id) => write!(f, "{NODES}{id}.md"),
@@ -289,7 +291,7 @@ impl fmt::Display for Place {
     }
 }
 
-impl FromStr for Place {
+impl FromStr for ChangeableFile {
     type Err = String;
 
     fn from_str(path: &str) -> Result<Self, String> {
@@ -311,7 +313,7 @@ fn is_plain(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\0'])
 }
 
-impl TryFrom<String> for Place {
+impl TryFrom<String> for ChangeableFile {
     type Error = String;
 
     fn try_from(path: String) -> Result<Self, String> {
@@ -319,8 +321,8 @@ impl TryFrom<String> for Place {
     }
 }
 
-impl From<Place> for String {
-    fn from(place: Place) -> Self {
+impl From<ChangeableFile> for String {
+    fn from(place: ChangeableFile) -> Self {
         place.to_string()
     }
 }
@@ -339,7 +341,7 @@ mod tests {
             "nodes/a b.md",
             "nodes/a\\b.md",
         ] {
-            assert_eq!(path.parse::<Place>().unwrap().to_string(), path);
+            assert_eq!(path.parse::<ChangeableFile>().unwrap().to_string(), path);
         }
         for path in [
             "",
@@ -365,10 +367,15 @@ mod tests {
             "archive/.md",
             "./cipo.toml",
         ] {
-            assert!(path.parse::<Place>().is_err(), "{path}");
+            assert!(path.parse::<ChangeableFile>().is_err(), "{path}");
         }
         for id in ["", "..", ".hidden", "a/b", "../a", "/a"] {
-            assert!(Place::Node(id.into()).find(Path::new("x")).is_err(), "{id}");
+            assert!(
+                ChangeableFile::Node(id.into())
+                    .find(Path::new("x"))
+                    .is_err(),
+                "{id}"
+            );
         }
     }
 
@@ -385,7 +392,7 @@ mod tests {
             undoes: None,
             loose: vec![],
             files: vec![FileChange {
-                path: Place::Node("a".into()),
+                path: ChangeableFile::Node("a".into()),
                 before: Some("+++\n".into()),
                 after: None,
             }],

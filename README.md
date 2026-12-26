@@ -77,12 +77,12 @@ The tests that start a Rex server of their own need `rex` on the `PATH`.
 | Path | What it holds |
 |---|---|
 | `bin/cipo` | The program: the window, and the subcommands that Claude Code starts |
-| `lib/core` | Nodes, the rules for changing them, storage and undo |
+| `lib/cipo-core` | Nodes, the rules for changing them, storage and undo |
 | `lib/rex-client` | The Rex client |
 | `lib/harness-client` | Starts and talks with the program an agent runs in (Claude Code for now): its command line, its hooks, and the message for a recap |
-| `lib/mcp-client` | Claude's tools: the MCP server behind `cipo mcp` |
-| `lib/term` | Terminal state from `ghostty-vt`, drawn to images |
-| `lib/ui` | Generated Slint code, from the files in `lib/ui/slint` |
+| `lib/mcp-tools-server` | Claude's tools: the MCP server behind `cipo mcp` |
+| `lib/terminal-renderer` | Terminal state from `ghostty-vt`, drawn to images |
+| `lib/cipo-ui` | Generated Slint code, from the files in `lib/cipo-ui/slint` |
 | `examples/bike-shop` | A sample project |
 | `scripts/capped.sh` | The memory and CPU limits, for use outside `devenv shell` |
 

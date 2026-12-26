@@ -2,14 +2,15 @@
 
 use super::{
     SESSION,
-    start::{Wanted, start},
+    start::{StartRequest, start},
 };
 use crate::Config;
 use anyhow::{Context, Result, bail};
 use cipo_core::{
-    Actor, Command, Edit, Local, Names, Programs, Project, agree, session_name, store, title_in,
+    Actor, Command, Edit, LocalRunningState, NameSync, ProgramStatuses, Project, session_name,
+    store, sync_names, title_in,
 };
-use harness_client::Opened;
+use harness_client::OpenedConversation;
 use mcp_tools_server::{Readiness, Started};
 use rex_client::{Activity, Block, Client, Event, Events, Status};
 use std::{
@@ -24,7 +25,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
     let (client, mut events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    let on = start(config, &client, &session, Wanted::new(id)).await?;
+    let on = start(config, &client, &session, StartRequest::new(id)).await?;
     let name = Project::load(&config.project).map_or_else(
         |_| on.node.title.clone(),
         |project| session_name(&project, &on.node),
@@ -44,10 +45,10 @@ pub async fn start_agent(config: &Config, id: &str) -> Result<Started> {
 pub fn follow_session(
     project: &Path,
     node: &str,
-    opened: Opened,
+    opened: OpenedConversation,
     socket: Option<PathBuf>,
 ) -> Result<()> {
-    Local::update(project, |local| {
+    LocalRunningState::update(project, |local| {
         let running = local.nodes.entry(node.into()).or_default();
         running.follow(opened.session, opened.is_new);
         running.socket = socket;
@@ -58,7 +59,7 @@ pub fn follow_session(
 /// Notes that something was said in an agent's conversation, so it's the one that's open, and its transcript is
 /// worth something.
 pub fn note_turn(project: &Path, node: &str, session: String) -> Result<()> {
-    Local::update(project, |local| {
+    LocalRunningState::update(project, |local| {
         let running = local.nodes.entry(node.into()).or_default();
         running.follow(session, false);
         running.unused = false;
@@ -99,16 +100,16 @@ pub fn agree_on_name(project: &Path, node: &str, told: Option<&str>) -> Result<O
     let Some(it) = nodes.get(node) else {
         return Ok(None);
     };
-    let local = Local::load(project)?;
+    let local = LocalRunningState::load(project)?;
     let agreed = local
         .nodes
         .get(node)
         .and_then(|running| running.agreed_name.as_deref());
     let own = session_name(&nodes, it);
-    let (name, tell) = match agree(&own, told, agreed) {
-        Names::Same => (own, None),
-        Names::ToClaude(own) => (own.clone(), Some(own)),
-        Names::ToCipo(name) => {
+    let (name, tell) = match sync_names(&own, told, agreed) {
+        NameSync::Same => (own, None),
+        NameSync::ToClaude(own) => (own.clone(), Some(own)),
+        NameSync::ToCipo(name) => {
             let name = title_in(&name, it).to_owned();
             let rename = Edit {
                 node: node.into(),
@@ -118,11 +119,16 @@ pub fn agree_on_name(project: &Path, node: &str, told: Option<&str>) -> Result<O
                 dir: None,
             };
             let actor = Actor::Agent(node.into());
-            store::change(project, Command::Edit(rename), &actor, &Programs::new())??;
+            store::change(
+                project,
+                Command::Edit(rename),
+                &actor,
+                &ProgramStatuses::new(),
+            )??;
             (name, None)
         }
     };
-    Local::update(project, |local| {
+    LocalRunningState::update(project, |local| {
         local.nodes.entry(node.into()).or_default().agreed_name = Some(name);
     })?;
     Ok(tell)
@@ -159,7 +165,7 @@ mod tests {
         assert_eq!(agree_on_name(project, "a", Some("Payments")).unwrap(), None);
         assert_eq!(title(), "Payments");
         // Renamed in the window, while Claude Code still has the old name.
-        let local = Local::load(project).unwrap();
+        let local = LocalRunningState::load(project).unwrap();
         assert_eq!(local.nodes["a"].agreed_name.as_deref(), Some("Payments"));
         let file = nodes.join("a.md");
         let text = std::fs::read_to_string(&file)

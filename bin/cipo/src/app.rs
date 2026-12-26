@@ -3,12 +3,14 @@ use crate::{
     Config, programs, terminal::Pane, terminal::Unreadable, watch::watch, window::terminal_theme,
 };
 use crate::{
-    backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model, programs::Ask,
-    programs::News, ui::AppWindow, update::Effect, update::Failed, update::Message, update::update,
-    view::view, window::Window,
+    backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model,
+    programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow, update::Effect,
+    update::Failed, update::Message, update::update, view::view, window::Window,
 };
 use anyhow::Result;
-use cipo_core::{Actor, Command, Done, Edit, Local, Programs, Refusal, store};
+use cipo_core::{
+    Actor, AppliedChange, Command, Edit, LocalRunningState, ProgramStatuses, Refusal, store,
+};
 #[cfg(feature = "native")]
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
@@ -63,7 +65,7 @@ fn with_current(run: impl FnOnce(&App)) {
 }
 
 /// Passes on what Rex's side has to tell, from any thread.
-pub fn tell(news: News) {
+pub fn tell(news: ConnectionNews) {
     post(|app| app.hear(news));
 }
 
@@ -99,7 +101,7 @@ pub struct App {
 /// The real Rex, through the thread that talks to it.
 #[cfg(feature = "native")]
 struct Real {
-    ask: UnboundedSender<Ask>,
+    ask: UnboundedSender<ConnectionRequest>,
     harness: harness_client::Harness,
     /// Where the harness keeps its transcripts.
     harness_folder: PathBuf,
@@ -107,13 +109,13 @@ struct Real {
 
 #[cfg(feature = "native")]
 impl Rex for Real {
-    fn ask(&self, ask: Ask) {
+    fn ask(&self, ask: ConnectionRequest) {
         // Fails only once the thread has stopped.
         let _ = self.ask.send(ask);
     }
 
-    fn transcripts(&self) -> BTreeSet<String> {
-        self.harness.transcripts(&self.harness_folder)
+    fn transcript_ids(&self) -> BTreeSet<String> {
+        self.harness.transcript_ids(&self.harness_folder)
     }
 
     fn worktree(&self, project: &Path, dir: &Path, id: &str) -> Result<String> {
@@ -179,14 +181,14 @@ impl App {
     /// Follows what other programs do to the project's files, for as long as the answer is kept.
     #[cfg(feature = "native")]
     pub fn watch(&self) -> Result<impl Sized + use<>> {
-        let local = Local::folder(&self.project)?;
+        let local = LocalRunningState::folder(&self.project)?;
         // With what's in it: git can add the folder of the archive, or make one anew.
         let shared = local.parent().unwrap_or(&local).to_owned();
         let is_shared = {
             let local = local.clone();
             move |file: &Path| !file.starts_with(&local)
         };
-        let is_running = |file: &Path| file.ends_with(Local::FILE);
+        let is_running = |file: &Path| file.ends_with(LocalRunningState::FILE);
         let (all, only) = (RecursiveMode::Recursive, RecursiveMode::NonRecursive);
         Ok((
             watch(&shared, all, is_shared, || post(Self::reload))?,
@@ -198,7 +200,7 @@ impl App {
     #[cfg(feature = "native")]
     fn follow_local(&self) {
         self.reload_local();
-        self.rex.ask(Ask::LookAtNew);
+        self.rex.ask(ConnectionRequest::LookAtNew);
     }
 
     /// The one way to change something.
@@ -213,13 +215,13 @@ impl App {
     }
 
     fn look_for_transcripts(&self) {
-        let transcripts = self.rex.transcripts();
+        let transcripts = self.rex.transcript_ids();
         self.take(Message::Transcripts(transcripts));
     }
 
     /// What Rex tells often goes with a change to `.local/`, which can be noticed later.
-    fn hear(&self, news: News) {
-        if matches!(news, News::Doing(_)) {
+    fn hear(&self, news: ConnectionNews) {
+        if matches!(news, ConnectionNews::Doing(_)) {
             self.reload_local();
         }
         self.send(Message::News(news));
@@ -242,14 +244,16 @@ impl App {
             }
             Effect::SavePlaces => {
                 let places = self.model.borrow().local.places.clone();
-                let saved = Local::update(&self.project, |local| local.places = places);
+                let saved = LocalRunningState::update(&self.project, |local| local.places = places);
                 if let Ok(local) = saved {
                     self.send(Message::Local(local));
                 }
             }
             Effect::SavePins => {
                 let pins = self.model.borrow().local.pins.clone();
-                if let Ok(local) = Local::update(&self.project, |local| local.pins = pins) {
+                if let Ok(local) =
+                    LocalRunningState::update(&self.project, |local| local.pins = pins)
+                {
                     self.send(Message::Local(local));
                 }
             }
@@ -257,7 +261,7 @@ impl App {
                 Ok(()) => self.reload(),
                 Err(error) => {
                     let why = format!("The settings weren't saved: {error:#}");
-                    self.send(Message::News(News::Refused(why)));
+                    self.send(Message::News(ConnectionNews::Refused(why)));
                 }
             },
             Effect::Worktree(node) => {
@@ -277,7 +281,8 @@ impl App {
                 self.send(Message::Applied(applied));
             }
             Effect::LookFirst { command, nodes } => {
-                self.rex.ask(Ask::LookFirst { command, nodes });
+                self.rex
+                    .ask(ConnectionRequest::LookFirst { command, nodes });
             }
             Effect::Undo(change) => {
                 let undone = self.finish(store::undo(&self.project, &change, &Actor::User));
@@ -328,11 +333,11 @@ impl App {
             }
             Effect::SaveLater => self.save_in(SAVE_AGAIN_AFTER),
             // If the thread has stopped, the terminal is noted in `running.toml`, so the next one closes it.
-            Effect::Close(terminal) => self.rex.ask(Ask::Close(terminal)),
-            Effect::Start(node) => self.rex.ask(Ask::Start(node)),
-            Effect::Sleep(node) => self.rex.ask(Ask::Sleep(node)),
-            Effect::Doze(node) => self.rex.ask(Ask::Doze(node)),
-            Effect::Recap(node) => self.rex.ask(Ask::Recap(node)),
+            Effect::Close(terminal) => self.rex.ask(ConnectionRequest::Close(terminal)),
+            Effect::Start(node) => self.rex.ask(ConnectionRequest::Start(node)),
+            Effect::Sleep(node) => self.rex.ask(ConnectionRequest::Sleep(node)),
+            Effect::Doze(node) => self.rex.ask(ConnectionRequest::Doze(node)),
+            Effect::Recap(node) => self.rex.ask(ConnectionRequest::Recap(node)),
         }
     }
 
@@ -364,7 +369,7 @@ impl App {
 
     /// Reads again what only this computer knows.
     pub fn reload_local(&self) {
-        if let Ok(local) = Local::load(&self.project) {
+        if let Ok(local) = LocalRunningState::load(&self.project) {
             self.look_for_transcripts();
             self.send(Message::Local(local));
         }
@@ -386,7 +391,7 @@ impl App {
     }
 
     /// Makes it, and then moves the node there.
-    fn worktree(&self, id: &str) -> Result<Done, Failed> {
+    fn worktree(&self, id: &str) -> Result<AppliedChange, Failed> {
         let broken = |error: anyhow::Error| Failed::Broken(format!("No worktree: {error:#}"));
         let model = self.model.borrow();
         let node = model
@@ -408,18 +413,22 @@ impl App {
 
     /// Before anybody can open the fork.
     fn note_fork(&self, node: &str, from: String) -> Result<()> {
-        Local::update(&self.project, |local| {
+        LocalRunningState::update(&self.project, |local| {
             local.nodes.entry(node.into()).or_default().fork_of = Some(from);
         })
         .map(drop)
     }
 
-    fn apply(&self, command: Command) -> Result<Done, Failed> {
+    fn apply(&self, command: Command) -> Result<AppliedChange, Failed> {
         let programs = self.model.borrow().known_programs();
         self.apply_knowing(command, &programs)
     }
 
-    fn apply_knowing(&self, command: Command, programs: &Programs) -> Result<Done, Failed> {
+    fn apply_knowing(
+        &self,
+        command: Command,
+        programs: &ProgramStatuses,
+    ) -> Result<AppliedChange, Failed> {
         self.finish(store::change(
             &self.project,
             command,
@@ -428,7 +437,10 @@ impl App {
         ))
     }
 
-    fn finish(&self, done: Result<Result<Done, Refusal>>) -> Result<Done, Failed> {
+    fn finish(
+        &self,
+        done: Result<Result<AppliedChange, Refusal>>,
+    ) -> Result<AppliedChange, Failed> {
         if let Ok(Err(_)) = done {
             // The rules saw newer files than the user does.
             self.reload();

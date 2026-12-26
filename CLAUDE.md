@@ -11,24 +11,24 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
 - `devenv test`: clippy, tests, formatting. Run it before calling work done.
   Without `rex` on the PATH it skips the tests in `scripts/needs-rex.txt`. A new test that starts a
   Rex server goes on that list.
-- `slint-viewer --check lib/ui/slint`: a fast check of the UI files.
+- `slint-viewer --check lib/cipo-ui/slint`: a fast check of the UI files.
 
 ## Where things are
 
 - `bin/cipo` is the program: the window, and the subcommands that Claude Code starts. Everything else is a
-  library in `lib/`: `core`, `rex-client`, `harness-client`, `mcp-client`, `term`, and `ui`, whose Slint
-  files are in `lib/ui/slint`.
+  library in `lib/`: `cipo-core`, `rex-client`, `harness-client`, `mcp-tools-server`, `terminal-renderer`, and
+  `cipo-ui`, whose Slint files are in `lib/cipo-ui/slint`.
 - Inside a crate, code is grouped by feature, not by layer: one folder or file has a feature's state, its
   rules and how it's shown. Only what every feature shares stays at the top.
-  - `core`: `project/` (nodes and their headers), `map/` (the tree and the map), `edges/` (edge commands and
+  - `cipo-core`: `project/` (nodes and their headers), `map/` (the tree and the map), `edges/` (edge commands and
     kinds), `undo/` (the change log and undo), `programs/` (terminals, sessions and locks on this computer),
-    `search.rs` and `mistake.rs`. Shared by all: `command.rs` (the rules), `store.rs`, `files.rs`,
+    `search.rs` and `toml_errors.rs`. Shared by all: `command.rs` (the rules), `store.rs`, `files.rs`,
     `settings.rs`.
-  - `cipo`: `editing/` (names and notes: typing, saving, markdown), `edges/` (the edges table), `undo.rs`
+  - `cipo`: `editing/` (names and notes: typing, saving, markdown), `edges/` (the edges table), `undo_toast.rs`
     (the toast), `search.rs`, `programs/` (starting and ending agents and terminals) and `terminal/` (the
     terminal in Focus). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
-- `mcp-client` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
+- `mcp-tools-server` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
 - `harness-client` starts and talks with the program an agent runs in. Callers go through `Harness` and never
   name Claude Code: its command line, plugin, hook input and screen are in `claude_code/`. Another harness is
   another variant and module there.
@@ -43,9 +43,9 @@ Write for the reader: the flow of data should be clear at a glance.
   order they're used.
 - **Small functions**, with one job each. Past about 25 lines, look for the steps inside.
 - **Types over loose values.** An enum or a named struct, not a pair, a flag or a piece of text.
-- **Iterators** over loops that build something up, unless a plain loop reads better. `term` changes
+- **Iterators** over loops that build something up, unless a plain loop reads better. `terminal-renderer` changes
   its pixel buffers in place, for speed.
-- Make public only what another crate uses. The `unreachable_pub` lint, on in every crate but `ui`, warns about the rest.
+- Make public only what another crate uses. The `unreachable_pub` lint, on in every crate but `cipo-ui`, warns about the rest.
 
 ## How data flows in `cipo`
 
@@ -58,24 +58,24 @@ Write for the reader: the flow of data should be clear at a glance.
 - `Cipo.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.
-- `search.rs` is the search in the sidebar. `Query` in `core` says what matches, for Claude's `search_nodes` too.
+- `search.rs` is the search in the sidebar. `Query` in `cipo-core` says what matches, for Claude's `search_nodes` too.
 - `edges/` is the table of edges. Its rows go by the edge they show, never by their place, because Claude
   and git move them.
-- `terminal/` turns keys and the mouse into an `Act` (`input.rs`, pure) and carries it out. Its
+- `terminal/` turns keys and the mouse into a `TerminalAction` (`input.rs`, pure) and carries it out. Its
   pixels and keys go to and from Rex directly, not through the model.
 - `programs/` runs on its own thread: `connection.rs` keeps the connection up, `start.rs` decides
   what to run for a node, `doing.rs` works out its status.
 - `cipo mcp`, `cipo session`, `cipo turn` and `cipo message` are started by Claude Code, not by the window:
   its tools, and the hooks in the files that `Harness::setup_files` writes. They use the same files in
   `programs/`: `agent.rs`, `start.rs`, `sleep.rs`, `close.rs` and `limit.rs`. They run beside the window, so
-  change `running.toml` only with `Local::update`.
-- **Nodes change only through `store::change`** in `core`, for the window and Claude alike. The rules are
-  in `command.rs`, which is pure. It holds the project's lock, so `Local::update` inside it would hang.
+  change `running.toml` only with `LocalRunningState::update`.
+- **Nodes change only through `store::change`** in `cipo-core`, for the window and Claude alike. The rules are
+  in `command.rs`, which is pure. It holds the project's lock, so `LocalRunningState::update` inside it would hang.
   `store::undo` takes back any change in the log, but only the parts it touched (`undo.rs`). A new command
   says in `Verb::is_destructive` whether it takes something away. Then it gets a toast with Undo. Before
   closing a deleted node's terminal, ask `store::start_closing`, because the node may be back.
 - **Start and end programs with `programs::start` and `programs::sleep`**, for the window and Claude alike.
-  They hold the node's lock (`lib/core/src/programs/locks.rs`), which is what stops two programs for one conversation.
+  They hold the node's lock (`lib/cipo-core/src/programs/locks.rs`), which is what stops two programs for one conversation.
 - **Only a click on Recap may message an agent**, because it costs the user a turn. `programs/recap.rs` checks
   that the node's own agent listens, and sends it. The line it writes for Claude Code (`message_line` in
   `lib/harness-client/src/claude_code`) isn't documented, so after an update of Claude Code, run
@@ -117,7 +117,7 @@ Entering the shell moves it, and everything started from it, into the systemd sl
 ## Slint
 
 - `slint`, `slint-build` and `i-slint-backend-testing` must be the same version; bump them together.
-- UI files live in `lib/ui/slint`. `slint-project.json` there sets the main file and the edition.
+- UI files live in `lib/cipo-ui/slint`. `slint-project.json` there sets the main file and the edition.
 - `cipo-ui` holds only generated code and is hidden from rust-analyzer, so the editor doesn't know
   those types. `cargo check` does.
 - Tests find elements by `accessible-label` and activate them with `accessible-action-default`. Give

@@ -1,7 +1,10 @@
 //! Edges and their kinds, in the files.
 
 use super::*;
-use crate::{Kind, Link, NewEdge, NewNode, Other, Pattern, Source, Way, project::tests::sample};
+use crate::{
+    EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode, OtherEnd, Source,
+    project::tests::sample,
+};
 use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
 
 const LOOKS: &str = r#"# Our shop
@@ -25,18 +28,18 @@ fn shop(settings: Option<&str>) -> tempfile::TempDir {
     folder
 }
 
-fn add(kind: &str, other: Other) -> Command {
+fn add(kind: &str, other: OtherEnd) -> Command {
     Command::AddEdge(NewEdge {
         node: "c".into(),
-        way: Way::Out,
+        way: EdgeDirection::Out,
         other,
         kind: kind.into(),
-        line: Some(Pattern::LongDashes),
+        line: Some(EdgeLinePattern::LongDashes),
     })
 }
 
-fn to(id: &str) -> Other {
-    Other::Node(id.into())
+fn to(id: &str) -> OtherEnd {
+    OtherEnd::Node(id.into())
 }
 
 fn remove(from: &str, kind: &str) -> Command {
@@ -59,7 +62,7 @@ fn restyle(kind: &str) -> Command {
     Command::EditKind {
         kind: kind.into(),
         name: None,
-        line: Some(Pattern::Dots),
+        line: Some(EdgeLinePattern::Dots),
     }
 }
 
@@ -68,8 +71,8 @@ fn delete(id: &str) -> Command {
     Command::Delete { node, seen }
 }
 
-fn by_user(folder: &Path, command: Command) -> Result<Done, Refusal> {
-    change(folder, command, &Actor::User, &Programs::new()).unwrap()
+fn by_user(folder: &Path, command: Command) -> Result<AppliedChange, Refusal> {
+    change(folder, command, &Actor::User, &ProgramStatuses::new()).unwrap()
 }
 
 fn settings(folder: &Path) -> Option<String> {
@@ -116,7 +119,7 @@ fn looks_are_written_down_when_a_kind_comes_or_goes() {
     // It comes first by name, and would take the looks of the others.
     let done = by_user(folder, add("alternatives", to("a"))).unwrap();
     assert_eq!((look("needs"), look("groups")), (needs, groups));
-    assert_eq!(look("alternatives").line, Pattern::LongDashes);
+    assert_eq!(look("alternatives").line, EdgeLinePattern::LongDashes);
     let sections = settings(folder).unwrap().matches("[edges.").count();
     assert_eq!(sections, 3);
     let project = Project::load(folder).unwrap();
@@ -186,7 +189,7 @@ fn everything() -> Vec<Command> {
     vec![
         add("groups", to("b")),
         add("blocks", to("a")),
-        add("blocks", Other::NewNote("Pay".into())),
+        add("blocks", OtherEnd::NewNote("Pay".into())),
         remove("a", "groups"),
         remove("c", "needs"),
         rename("needs", "waits for"),
@@ -296,7 +299,7 @@ fn kinds_that_look_alike_already_do_not_end_undo() {
 }
 
 fn plan(folder: &Path, command: Command) -> Plan {
-    super::plan(folder, command, &Actor::User, &Programs::new())
+    super::plan(folder, command, &Actor::User, &ProgramStatuses::new())
         .unwrap()
         .unwrap()
 }
@@ -384,7 +387,7 @@ fn edges_can_change_while_the_settings_cannot_be_used() {
     fs::write(&outside, LOOKS).unwrap();
     symlink(&outside, folder.path().join(".cipo/cipo.toml")).unwrap();
     by_user(folder.path(), add("blocks", to("a"))).unwrap();
-    let nothing = Programs::new();
+    let nothing = ProgramStatuses::new();
     let error = change(folder.path(), restyle("needs"), &Actor::User, &nothing).map(drop);
     assert!(error.is_ok(), "it has dots already");
     let error = change(folder.path(), restyle("groups"), &Actor::User, &nothing).unwrap_err();
@@ -427,7 +430,7 @@ fn a_moved_edge_can_be_undone() {
         folder,
         Command::MoveEdge(moving.clone()),
         &Actor::User,
-        &Programs::new(),
+        &ProgramStatuses::new(),
     );
     assert!(
         matches!(refused.unwrap(), Err(Refusal::SameEdge(_))),
@@ -444,7 +447,7 @@ fn a_moved_edge_can_be_undone() {
         folder,
         Command::MoveEdge(moving),
         &Actor::User,
-        &Programs::new(),
+        &ProgramStatuses::new(),
     );
     let moved = moved.unwrap().unwrap();
     let kinds = |project: &Project, id: &str| {

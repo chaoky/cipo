@@ -3,7 +3,7 @@
 use cipo::{
     App, Config, Message, ask_programs, check_message, close_terminal, start_agent, ui::Cipo,
 };
-use cipo_core::{Actor, Command, Local, Program, Programs, store};
+use cipo_core::{Actor, Command, LocalRunningState, ProgramStatus, ProgramStatuses, store};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use mcp_tools_server::Readiness;
 use rex_client::testing::Server;
@@ -102,22 +102,22 @@ fn the_window_follows_an_agent_it_did_not_start() {
             .unwrap()
     };
     let terminal = |id: &str| {
-        let local = Local::load(folder.path()).unwrap();
+        let local = LocalRunningState::load(folder.path()).unwrap();
         local.nodes[id].terminal.clone().unwrap()
     };
-    let says = |id: &str, program| Programs::from([(terminal(id), program)]);
+    let says = |id: &str, program| ProgramStatuses::from([(terminal(id), program)]);
     assert_eq!(
         program("works"),
-        says("works", Program::Working(String::new()))
+        says("works", ProgramStatus::Working(String::new()))
     );
-    assert_eq!(program("asks"), says("asks", Program::Resting));
-    assert_eq!(program("dev"), Programs::new(), "it has none");
-    let before = Local::load(folder.path()).unwrap();
+    assert_eq!(program("asks"), says("asks", ProgramStatus::Resting));
+    assert_eq!(program("dev"), ProgramStatuses::new(), "it has none");
+    let before = LocalRunningState::load(folder.path()).unwrap();
     assert!(before.nodes["works"].terminal.is_some());
     let ends = before.nodes["ends"].terminal.clone().unwrap();
     let close = || runtime.block_on(close_terminal(&config, &ends));
     close().unwrap();
-    let kept = says("ends", Program::Ended);
+    let kept = says("ends", ProgramStatus::Ended);
     assert_eq!(program("ends"), kept, "its node is there");
     let (node, seen) = ("ends".into(), None);
     let delete = Command::Delete { node, seen };
@@ -125,14 +125,14 @@ fn the_window_follows_an_agent_it_did_not_start() {
     deleted.unwrap().unwrap();
     close().unwrap();
     close().expect("one that's gone counts as closed");
-    assert_eq!(program("ends"), Programs::new());
-    let after = Local::load(folder.path()).unwrap();
+    assert_eq!(program("ends"), ProgramStatuses::new());
+    let after = LocalRunningState::load(folder.path()).unwrap();
     assert_eq!(after.nodes["ends"].terminal, None);
     assert!(after.nodes["ends"].claude_session.is_some());
 
     let local = {
         let folder = folder.path().to_owned();
-        move || Local::load(&folder).unwrap()
+        move || LocalRunningState::load(&folder).unwrap()
     };
     let started = local().nodes["ready"].clone();
     assert_eq!(started.claude_session.as_ref(), Some(&ready.session));

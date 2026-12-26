@@ -3,7 +3,7 @@
 mod shop;
 
 use cipo::{Message, ui::Keyboard};
-use cipo_core::{Actor, Command, Local, Programs, Verb, store};
+use cipo_core::{Actor, Command, LocalRunningState, ProgramStatuses, Verb, store};
 use i_slint_backend_testing::mock_elapsed_time;
 use shop::*;
 use slint::{Model, SharedString, platform::Key, platform::WindowEvent};
@@ -26,7 +26,7 @@ impl Shop {
 
     /// As `cipo mcp` does it, in a process of its own.
     fn claude_does(&self, command: Command) {
-        let (claude, nothing) = (Actor::Agent("x".into()), Programs::new());
+        let (claude, nothing) = (Actor::Agent("x".into()), ProgramStatuses::new());
         let done = store::change(self.folder.path(), command, &claude, &nothing);
         done.unwrap().unwrap();
         self.reload();
@@ -341,11 +341,11 @@ fn an_empty_archive_says_so_and_git_can_fill_it() {
 #[test]
 fn nothing_is_archived_while_a_program_cannot_be_asked() {
     let shop = open();
-    let local = |local: &mut Local| {
+    let local = |local: &mut LocalRunningState| {
         let terminal = ("s".to_owned(), "b".to_owned()).into();
         local.nodes.entry("b".into()).or_default().terminal = Some(terminal);
     };
-    Local::update(shop.folder.path(), local).unwrap();
+    LocalRunningState::update(shop.folder.path(), local).unwrap();
     shop.reload();
     shop.act(Verb::Archive, "a");
     assert!(shop.has("a") && shop.has("b"));

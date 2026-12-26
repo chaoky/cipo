@@ -3,7 +3,7 @@
 use super::{SESSION, close::close_noted, close::look_at, start::hold_program};
 use crate::Config;
 use anyhow::{Context, Result};
-use cipo_core::{Actor, Command, Effect, Local, Programs, store};
+use cipo_core::{Actor, Command, Effect, LocalRunningState, ProgramStatuses, store};
 use rex_client::{Client, Session};
 
 /// Only closes the program. A refusal is an error.
@@ -28,11 +28,11 @@ pub(super) async fn sleep(
 
 /// For a tool of Claude's. One that's off already needs no Rex.
 pub async fn stop(config: &Config, id: &str, actor: &Actor) -> Result<()> {
-    let local = Local::load(&config.project)?;
+    let local = LocalRunningState::load(&config.project)?;
     let running = local.nodes.get(id);
     if running.is_none_or(|running| running.terminal.is_none()) {
         let command = Command::Sleep { node: id.into() };
-        store::change(&config.project, command, actor, &Programs::new())??;
+        store::change(&config.project, command, actor, &ProgramStatuses::new())??;
         return Ok(());
     }
     let (client, _events) = Client::connect(&config.socket).await?;

@@ -1,6 +1,6 @@
 //! Which nodes a new edge could lead to, or come from.
 
-use crate::{Graph, Node, Project, Way, map::graph::Tree};
+use crate::{EdgeDirection, Graph, Node, Project, map::graph::Tree};
 use std::collections::{HashMap, HashSet};
 
 /// How soon a node is offered.
@@ -19,7 +19,7 @@ pub fn offers<'a>(
     project: &'a Project,
     followed: &str,
     node: &str,
-    way: Way,
+    way: EdgeDirection,
     kind: Option<&str>,
 ) -> Vec<&'a Node> {
     let graph = Graph::new(project, followed);
@@ -28,7 +28,7 @@ pub fn offers<'a>(
     let taken = taken(project, node, way, kind);
     let leads = |other: &Node| {
         let mut edges = other.edges.iter();
-        way == Way::In && edges.any(|edge| Some(&edge.kind[..]) == kind)
+        way == EdgeDirection::In && edges.any(|edge| Some(&edge.kind[..]) == kind)
     };
     let rank = |other: &Node| match () {
         () if leads(other) => Rank::Leads,
@@ -75,16 +75,16 @@ fn levels<'a>(graph: &Graph<'a>) -> HashMap<&'a str, usize> {
 fn taken<'a>(
     project: &'a Project,
     node: &'a str,
-    way: Way,
+    way: EdgeDirection,
     kind: Option<&str>,
 ) -> HashSet<&'a str> {
     match way {
-        Way::Out => {
+        EdgeDirection::Out => {
             let edges = project.get(node).into_iter().flat_map(|node| &node.edges);
             let same = edges.filter(|edge| Some(&edge.kind[..]) == kind);
             same.map(|edge| &edge.to[..]).collect()
         }
-        Way::In => {
+        EdgeDirection::In => {
             let edges = project.incoming(node);
             let same = edges.filter(|(_, edge)| Some(&edge.kind[..]) == kind);
             same.map(|(source, _)| &source.id[..]).collect()
@@ -97,7 +97,7 @@ mod tests {
     use super::*;
     use crate::map::graph::tests::project;
 
-    fn ids(project: &Project, node: &str, way: Way, kind: Option<&str>) -> String {
+    fn ids(project: &Project, node: &str, way: EdgeDirection, kind: Option<&str>) -> String {
         let nodes = offers(project, "leads to", node, way, kind);
         nodes.iter().map(|node| &node.id[..]).collect()
     }
@@ -120,31 +120,37 @@ mod tests {
     #[test]
     fn the_nearest_come_first() {
         let project = sample();
-        assert_eq!(ids(&project, "a", Way::Out, None), "bcdresxy");
+        assert_eq!(ids(&project, "a", EdgeDirection::Out, None), "bcdresxy");
         assert_eq!(
-            ids(&project, "b", Way::Out, None),
+            ids(&project, "b", EdgeDirection::Out, None),
             "acdresxy",
             "two sources"
         );
-        assert_eq!(ids(&project, "x", Way::Out, None), "yraebcsd");
-        assert_eq!(ids(&project, "r", Way::Out, None), "saebcdxy");
+        assert_eq!(ids(&project, "x", EdgeDirection::Out, None), "yraebcsd");
+        assert_eq!(ids(&project, "r", EdgeDirection::Out, None), "saebcdxy");
     }
 
     #[test]
     fn what_has_the_edge_is_left_out() {
         let project = sample();
         let needs = Some("needs");
-        assert_eq!(ids(&project, "a", Way::Out, needs), "bcdresx");
-        assert_eq!(ids(&project, "a", Way::Out, Some("leads to")), "bcdrsxy");
+        assert_eq!(ids(&project, "a", EdgeDirection::Out, needs), "bcdresx");
+        assert_eq!(
+            ids(&project, "a", EdgeDirection::Out, Some("leads to")),
+            "bcdrsxy"
+        );
         // Those that need something already come first, but `c` needs this one.
-        assert_eq!(ids(&project, "b", Way::In, needs), "adresxy");
-        assert_eq!(ids(&project, "y", Way::In, needs), "cxrebsd");
+        assert_eq!(ids(&project, "b", EdgeDirection::In, needs), "adresxy");
+        assert_eq!(ids(&project, "y", EdgeDirection::In, needs), "cxrebsd");
     }
 
     #[test]
     fn a_loop_is_no_trouble() {
         let project = project(&[("a", "b"), ("b", "a c"), ("c", "")]);
-        assert_eq!(ids(&project, "a", Way::Out, Some("leads to")), "c");
-        assert_eq!(ids(&project, "a", Way::In, Some("leads to")), "c");
+        assert_eq!(
+            ids(&project, "a", EdgeDirection::Out, Some("leads to")),
+            "c"
+        );
+        assert_eq!(ids(&project, "a", EdgeDirection::In, Some("leads to")), "c");
     }
 }

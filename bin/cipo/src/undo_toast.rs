@@ -3,14 +3,14 @@
 use crate::ui::Toast;
 use crate::{editing::Draft, model::Model, update::Effect};
 use cipo_core::{Actor, Detail, Verb, label};
-use cipo_core::{Refusal, Undoable};
+use cipo_core::{Refusal, UndoableChange};
 
 /// What can be undone, the latest first. The toast is about that one, and counts the others.
 pub(crate) type Notice = Vec<Loss>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Loss {
-    Change(Undoable),
+    Change(UndoableChange),
     Text(Dropped),
 }
 
@@ -22,8 +22,8 @@ pub(crate) struct Dropped {
 }
 
 /// Takes in what can be undone now, and tells about what was changed since the window last looked.
-pub(crate) fn follow(model: &mut Model, undo: Vec<Undoable>, at: u64) -> Option<Effect> {
-    let is_new = |change: &&Undoable| model.at < change.id && change.id <= at;
+pub(crate) fn follow(model: &mut Model, undo: Vec<UndoableChange>, at: u64) -> Option<Effect> {
+    let is_new = |change: &&UndoableChange| model.at < change.id && change.id <= at;
     let news = undo.iter().filter(is_new);
     let news = news.filter(|change| change.did.is_destructive(&change.by));
     let news: Vec<_> = news.cloned().map(Loss::Change).collect();
@@ -124,11 +124,11 @@ pub(crate) fn what_happened(model: &Model, loss: &Loss) -> String {
 }
 
 /// As when an agent saves its recap.
-pub(crate) fn is_own_edit(change: &Undoable, agent: &str) -> bool {
+pub(crate) fn is_own_edit(change: &UndoableChange, agent: &str) -> bool {
     change.did == Verb::Edit && change.detail.is_none() && change.node == agent
 }
 
-pub(crate) fn what_changed(change: &Undoable) -> String {
+pub(crate) fn what_changed(change: &UndoableChange) -> String {
     let title = &change.title;
     match (&change.detail, change.did) {
         (Some(Detail::Edge { from, to }), did) => {
@@ -180,7 +180,7 @@ mod tests {
                 "An agent deleted \"Email receipts\"",
             ),
         ] {
-            model.notice = Some(vec![Loss::Change(Undoable {
+            model.notice = Some(vec![Loss::Change(UndoableChange {
                 id: 1,
                 by,
                 did: Verb::Delete,
@@ -197,7 +197,7 @@ mod tests {
     fn an_agent_that_saves_its_recap_is_named_once() {
         let mut model = sample();
         let mut told = |by: &str| {
-            model.notice = Some(vec![Loss::Change(Undoable {
+            model.notice = Some(vec![Loss::Change(UndoableChange {
                 id: 1,
                 by: Actor::Agent(by.into()),
                 did: Verb::Edit,
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn an_edge_is_named_whether_it_is_new_or_gone() {
         for (did, what) in [(Verb::AddEdge, "added"), (Verb::RemoveEdge, "removed")] {
-            let change = Undoable {
+            let change = UndoableChange {
                 id: 1,
                 by: Actor::User,
                 did,

@@ -1,7 +1,7 @@
 use super::*;
-use crate::programs::{Doing, Seen};
-use crate::undo::Loss;
-use cipo_core::{Actor, Program, Running};
+use crate::programs::{ObservedActivity, ProgramActivity};
+use crate::undo_toast::Loss;
+use cipo_core::{Actor, NodeRunState, ProgramStatus};
 use std::{iter, path::Path};
 
 pub(crate) fn sample() -> Model {
@@ -9,17 +9,17 @@ pub(crate) fn sample() -> Model {
     Model::new(loaded(Project::load(&folder).unwrap()))
 }
 
-pub(crate) fn loaded(project: Project) -> Loaded {
-    Loaded {
+pub(crate) fn loaded(project: Project) -> LoadedProject {
+    LoadedProject {
         project,
-        local: Local::default(),
+        local: LocalRunningState::default(),
         undo: vec![],
         at: 0,
     }
 }
 
 fn done(verb: Verb, node: &str, project: Project) -> Message {
-    Message::Applied(Ok(Done {
+    Message::Applied(Ok(AppliedChange {
         loaded: loaded(project),
         verb,
         node: node.into(),
@@ -32,27 +32,27 @@ fn done(verb: Verb, node: &str, project: Project) -> Message {
 pub(crate) fn ask(model: &mut Model, nodes: &[&str]) {
     let asks = nodes
         .iter()
-        .map(|id| (*id, Doing::NeedsYou("Which?".into())));
+        .map(|id| (*id, ProgramActivity::NeedsYou("Which?".into())));
     update(model, says(asks));
 }
 
-pub(crate) fn terminal_of(node: &str) -> Terminal {
+pub(crate) fn terminal_of(node: &str) -> RexTerminalAddress {
     ("s".to_owned(), format!("of {node}")).into()
 }
 
 /// What Rex tells of some nodes.
-pub(crate) fn says<'a>(doing: impl IntoIterator<Item = (&'a str, Doing)>) -> Message {
-    let seen = |(id, doing): (&str, Doing)| {
+pub(crate) fn says<'a>(doing: impl IntoIterator<Item = (&'a str, ProgramActivity)>) -> Message {
+    let seen = |(id, doing): (&str, ProgramActivity)| {
         let terminal = terminal_of(id);
-        (id.to_owned(), Seen { doing, terminal })
+        (id.to_owned(), ObservedActivity { doing, terminal })
     };
-    Message::News(News::Doing(doing.into_iter().map(seen).collect()))
+    Message::News(ConnectionNews::Doing(doing.into_iter().map(seen).collect()))
 }
 
 /// "mail" with a conversation that can go on.
 fn asleep() -> Model {
     let mut model = sample();
-    let mail = Running {
+    let mail = NodeRunState {
         claude_session: Some("talk".into()),
         socket: Some("/tmp/1.sock".into()),
         ..Default::default()
@@ -85,10 +85,13 @@ fn a_menu_acts_on_its_own_node_and_only_if_that_still_fits() {
 
     let mail = model.local.nodes.get_mut("mail").unwrap();
     mail.terminal = Some(terminal_of("mail"));
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     assert_eq!(act(&mut model, Verb::Resume), "", "it's on already");
     assert_eq!(act(&mut model, Verb::Sleep), "sleep mail");
-    update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+    update(
+        &mut model,
+        says([("mail", ProgramActivity::Working("Tests".into()))]),
+    );
     assert!(act(&mut model, Verb::Sleep).contains("is working: Tests"));
     assert_eq!(act(&mut model, Verb::Recap), "recap mail");
 }
@@ -132,7 +135,10 @@ fn a_fork_is_a_new_agent_under_its_source_that_copies_the_conversation() {
 #[test]
 fn an_agent_that_does_not_hear_is_named_until_the_next_step() {
     let mut model = asleep();
-    update(&mut model, Message::News(News::Unreached("mail".into())));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Unreached("mail".into())),
+    );
     let why = "\"Email receipts\" can't take messages. Sleep and resume it.";
     assert_eq!(model.problems.refused.as_deref(), Some(why));
     update(&mut model, Message::Select("card".into()));
@@ -222,7 +228,10 @@ fn a_node_that_did_not_open_is_reported_until_it_does() {
     let mut model = sample();
     let fail = |model: &mut Model, node: &str, reason: &str| {
         let (node, reason) = (node.into(), reason.into());
-        update(model, Message::News(News::Failed { node, reason }));
+        update(
+            model,
+            Message::News(ConnectionNews::Failed { node, reason }),
+        );
     };
     fail(&mut model, "dev", "no folder");
     fail(&mut model, "card", "no shell");
@@ -234,7 +243,10 @@ fn a_node_that_did_not_open_is_reported_until_it_does() {
     assert!(dev.ends_with("didn't start: no room"), "{dev}");
     assert!(card.ends_with("didn't start: no shell"), "{card}");
 
-    update(&mut model, Message::News(News::Opened("dev".into())));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Opened("dev".into())),
+    );
     assert_eq!(model.problems.all(&[]).len(), 1);
     let mut project = model.project.clone();
     project.nodes.retain(|n| n.id != "card");
@@ -270,7 +282,7 @@ fn create(model: &mut Model) {
 #[test]
 fn a_refusal_comes_first_and_stays_until_the_user_goes_on() {
     let mut model = sample();
-    let away = News::Offline("Rex isn't running".into());
+    let away = ConnectionNews::Offline("Rex isn't running".into());
     update(&mut model, Message::News(away));
     let refuse = |model: &mut Model| {
         let refusal = Refusal::NoNode("x".into());
@@ -298,8 +310,8 @@ fn a_deleted_nodes_terminal_is_closed_and_it_is_no_longer_open() {
     let mut model = sample();
     update(&mut model, Message::Open("dev".into()));
     let project = without(&model, "dev", Actor::User).project;
-    let terminal: Terminal = ("s".to_owned(), "b".to_owned()).into();
-    let deleted = Done {
+    let terminal: RexTerminalAddress = ("s".to_owned(), "b".to_owned()).into();
+    let deleted = AppliedChange {
         loaded: loaded(project),
         verb: Verb::Delete,
         node: "dev".into(),
@@ -337,14 +349,14 @@ fn programs_are_asked_before_archiving_and_nobody_without_one() {
         model.problems.refused.is_some(),
         "nobody knows what it does"
     );
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     let effects = update(&mut model, archive("mail"));
     let [Effect::LookFirst { command, nodes }] = &effects[..] else {
         panic!("it isn't asked");
     };
     assert!(nodes.contains(&"mail".into()));
-    let (command, programs) = (command.clone(), Programs::new());
-    let looked = Message::News(News::Looked { command, programs });
+    let (command, programs) = (command.clone(), ProgramStatuses::new());
+    let looked = Message::News(ConnectionNews::Looked { command, programs });
     let effects = update(&mut model, looked);
     assert!(matches!(&effects[..], [Effect::ApplyKnowing(..)]));
 }
@@ -375,14 +387,14 @@ fn programs_are_asked_before_deleting_and_nobody_without_one() {
 }
 
 /// What the window hears once a node is gone.
-fn without(model: &Model, id: &str, by: Actor) -> Loaded {
+fn without(model: &Model, id: &str, by: Actor) -> LoadedProject {
     let title = model.project.get(id).unwrap().title.clone();
     let mut project = model.project.clone();
     project.nodes.retain(|node| node.id != id);
     for node in &mut project.nodes {
         node.edges.retain(|edge| edge.to != id);
     }
-    let offer = Undoable {
+    let offer = UndoableChange {
         id: 1 + model.undo.len() as u64,
         by,
         did: Verb::Delete,
@@ -390,15 +402,15 @@ fn without(model: &Model, id: &str, by: Actor) -> Loaded {
         title,
         detail: None,
     };
-    Loaded {
+    LoadedProject {
         at: offer.id,
         undo: iter::once(offer).chain(model.undo.clone()).collect(),
         ..loaded(project)
     }
 }
 
-fn made(model: &Model, verb: Verb, node: &str, loaded: Loaded) -> Message {
-    Message::Applied(Ok(Done {
+fn made(model: &Model, verb: Verb, node: &str, loaded: LoadedProject) -> Message {
+    Message::Applied(Ok(AppliedChange {
         loaded,
         verb,
         node: node.into(),
@@ -484,7 +496,7 @@ fn a_change_that_can_be_undone_is_told_once() {
     // It has become impossible, and then possible again.
     update(
         &mut model,
-        Message::Loaded(Ok(Loaded {
+        Message::Loaded(Ok(LoadedProject {
             at: news.at,
             ..loaded(news.project.clone())
         })),
@@ -501,11 +513,11 @@ fn an_old_change_that_is_offered_late_is_no_news() {
     let news = without(&model, "card", Actor::User);
     let at = news.at;
     let project = news.project.clone();
-    model = Model::new(Loaded {
+    model = Model::new(LoadedProject {
         at,
         ..loaded(project)
     });
-    let later = Loaded { at: at + 9, ..news };
+    let later = LoadedProject { at: at + 9, ..news };
     assert!(update(&mut model, Message::Loaded(Ok(later))).is_empty());
     assert_eq!((model.notice, model.undo.len()), (None, 1));
 }
@@ -540,7 +552,7 @@ fn a_later_change_leaves_the_offer() {
     let mut model = sample();
     delete(&mut model, "card");
     let mut news = loaded(model.project.clone());
-    let edge = Undoable {
+    let edge = UndoableChange {
         id: 9,
         did: Verb::AddEdge,
         node: "pay".into(),
@@ -641,11 +653,11 @@ fn a_name_that_could_not_be_saved_goes_with_its_node() {
 fn terminals_that_others_left_are_closed_unless_their_node_is_back() {
     let mut model = sample();
     let [gone, back] = ["gone", "dev"].map(terminal_of);
-    let running = Running {
+    let running = NodeRunState {
         terminal: Some(back.clone()),
         ..Default::default()
     };
-    let local = Local {
+    let local = LocalRunningState {
         closing: vec![gone.clone(), back],
         nodes: [("dev".into(), running)].into(),
         ..Default::default()
@@ -653,7 +665,7 @@ fn terminals_that_others_left_are_closed_unless_their_node_is_back() {
     let project = model.project.clone();
     let effects = update(
         &mut model,
-        Message::Loaded(Ok(Loaded {
+        Message::Loaded(Ok(LoadedProject {
             local,
             ..loaded(project)
         })),
@@ -663,7 +675,7 @@ fn terminals_that_others_left_are_closed_unless_their_node_is_back() {
 
 fn still_open(reason: &str) -> Message {
     let (terminal, reason) = (terminal_of("gone"), reason.into());
-    Message::News(News::StillOpen { terminal, reason })
+    Message::News(ConnectionNews::StillOpen { terminal, reason })
 }
 
 #[test]
@@ -809,16 +821,19 @@ fn the_window_closes_at_once_unless_something_is_unsaved() {
 fn the_rules_hear_of_no_program_while_rex_is_away() {
     let mut model = sample();
     let doing = [
-        ("dev", Doing::Working(String::new())),
-        ("card", Doing::NeedsYou("?".into())),
+        ("dev", ProgramActivity::Working(String::new())),
+        ("card", ProgramActivity::NeedsYou("?".into())),
     ];
     update(&mut model, says(doing));
     let known = model.known_programs();
     assert_eq!(
         (&known[&terminal_of("dev")], &known[&terminal_of("card")]),
-        (&Program::Working(String::new()), &Program::Resting)
+        (
+            &ProgramStatus::Working(String::new()),
+            &ProgramStatus::Resting
+        )
     );
-    let away = News::Offline("Rex isn't running".into());
+    let away = ConnectionNews::Offline("Rex isn't running".into());
     update(&mut model, Message::News(away));
     assert!(model.known_programs().is_empty());
 }
@@ -827,11 +842,11 @@ fn the_rules_hear_of_no_program_while_rex_is_away() {
 fn nobody_needs_the_user_while_rex_is_away() {
     let mut model = sample();
     ask(&mut model, &["dev"]);
-    let away = News::Offline("Rex isn't running".into());
+    let away = ConnectionNews::Offline("Rex isn't running".into());
     update(&mut model, Message::News(away));
     assert!(update(&mut model, Message::NextNeeding).is_empty());
     assert_eq!(model.problems.all(&[]), ["Rex isn't running"]);
-    update(&mut model, Message::News(News::Online));
+    update(&mut model, Message::News(ConnectionNews::Online));
     assert!(!update(&mut model, Message::NextNeeding).is_empty());
 }
 
@@ -936,7 +951,7 @@ fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
     let mut model = asleep();
     let mail = model.local.nodes.get_mut("mail").unwrap();
     mail.terminal = Some(terminal_of("mail"));
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     let dozes = |model: &mut Model, now: u64| {
         let effects = update(model, Message::Minute(1_000_000 + now));
         effects
@@ -947,16 +962,19 @@ fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
     assert!(!dozes(&mut model, 100 * 60), "off without the setting");
 
     model.project.settings.sleep_after_minutes = Some(30);
-    model.dozing = Default::default();
+    model.auto_sleep = Default::default();
     assert!(!dozes(&mut model, 0), "idle from now");
     assert!(!dozes(&mut model, 29 * 60));
     assert!(dozes(&mut model, 30 * 60));
     assert!(!dozes(&mut model, 31 * 60), "only once while it stays idle");
 
     // Working again, then idle: it counts from then.
-    update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+    update(
+        &mut model,
+        says([("mail", ProgramActivity::Working("Tests".into()))]),
+    );
     assert!(!dozes(&mut model, 32 * 60));
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     assert!(!dozes(&mut model, 33 * 60));
     // Open in Focus, it stays on.
     update(&mut model, Message::Select("mail".into()));

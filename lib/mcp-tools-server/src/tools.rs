@@ -1,7 +1,7 @@
 //! The tools themselves.
 
 use crate::{
-    Tools,
+    McpToolServer,
     answers::{
         UNDOABLE, brief, edge_value, edges_between, explain, explain_refusal, has_edge, moved,
         read_version, session, whole, why_not_started, with_warning,
@@ -12,14 +12,15 @@ use crate::{
 };
 use anyhow::Result;
 use cipo_core::{
-    Actor, Command, DEFAULT_EDGE, Done, Edit, Effect, Kind, Link, Local, NewEdge, NewNode, Node,
-    Other, Programs, Project, Query, Refusal, SearchText, Source, Way, store,
+    Actor, AppliedChange, Command, DEFAULT_EDGE, EdgeDirection, Edit, Effect, Kind, Link,
+    LocalRunningState, NewEdge, NewNode, Node, OtherEnd, ProgramStatuses, Project, Query, Refusal,
+    SearchText, Source, store,
 };
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router};
 use serde_json::{Value, json};
 
 #[tool_router(vis = "pub(crate)")]
-impl Tools {
+impl McpToolServer {
     /// Find nodes on the user's map. Every word has to match. `in_archive` counts the matches there.
     #[tool(annotations(read_only_hint = true))]
     fn search_nodes(&self, Parameters(search): Parameters<Search>) -> Result<String, String> {
@@ -82,7 +83,7 @@ impl Tools {
                 kind: create.edge.unwrap_or_else(|| DEFAULT_EDGE.into()),
             }),
         };
-        let done = self.change(Command::Create(node), &Programs::new())?;
+        let done = self.change(Command::Create(node), &ProgramStatuses::new())?;
         let id = done.node;
         let mut answer = json!({ "created": id });
         if let Some(warning) = done.warning {
@@ -112,7 +113,7 @@ impl Tools {
             text: change.text,
             dir: change.dir,
         };
-        let done = self.change(Command::Edit(edit), &Programs::new())?;
+        let done = self.change(Command::Edit(edit), &ProgramStatuses::new())?;
         let node = done.loaded.project.get(&done.node);
         let mut answer = json!({ "version": node.map(|node| node.version().to_string()) });
         if let Some(warning) = done.warning {
@@ -175,7 +176,8 @@ impl Tools {
     fn pin_node(&self, Parameters(Program { id }): Parameters<Program>) -> Result<String, String> {
         self.node_on_the_map(&id)?;
         let now = cipo_core::clock::seconds();
-        Local::update(&self.project, |local| local.pin(&id, now, false)).map_err(explain)?;
+        LocalRunningState::update(&self.project, |local| local.pin(&id, now, false))
+            .map_err(explain)?;
         Ok(json!({}).to_string())
     }
 
@@ -185,7 +187,7 @@ impl Tools {
         &self,
         Parameters(Program { id }): Parameters<Program>,
     ) -> Result<String, String> {
-        Local::update(&self.project, |local| local.unpin(&id)).map_err(explain)?;
+        LocalRunningState::update(&self.project, |local| local.unpin(&id)).map_err(explain)?;
         Ok(json!({}).to_string())
     }
 
@@ -196,7 +198,7 @@ impl Tools {
         Parameters(WithInside { id, edge }): Parameters<WithInside>,
     ) -> Result<String, String> {
         let kind = edge.unwrap_or_else(|| DEFAULT_EDGE.into());
-        let done = self.change(Command::Restore { node: id, kind }, &Programs::new())?;
+        let done = self.change(Command::Restore { node: id, kind }, &ProgramStatuses::new())?;
         let answer = json!({ "restored": moved(&done) });
         Ok(with_warning(answer, done.warning))
     }
@@ -211,8 +213,8 @@ impl Tools {
             &link,
             Command::AddEdge(NewEdge {
                 node: link.from.clone(),
-                way: Way::Out,
-                other: Other::Node(link.to.clone()),
+                way: EdgeDirection::Out,
+                other: OtherEnd::Node(link.to.clone()),
                 kind: link.kind.clone(),
                 line: None,
             }),
@@ -249,7 +251,7 @@ impl Tools {
             name: change.name,
             line: change.line.map(Into::into),
         };
-        let done = self.change(command, &Programs::new())?;
+        let done = self.change(command, &ProgramStatuses::new())?;
         let after = &done.loaded.project;
         let kind = after
             .find_kind(new.as_deref().unwrap_or(&old))
@@ -364,7 +366,11 @@ impl Tools {
         }
     }
 
-    fn change(&self, command: Command, programs: &Programs) -> Result<Done, String> {
+    fn change(
+        &self,
+        command: Command,
+        programs: &ProgramStatuses,
+    ) -> Result<AppliedChange, String> {
         let actor = Actor::Agent(self.node.clone());
         store::change(&self.project, command, &actor, programs)
             .map_err(explain)?
@@ -382,9 +388,9 @@ impl Tools {
     }
 
     /// An edge that isn't there is mostly a slip, so the reason says what is.
-    fn change_edge(&self, link: &Link, command: Command) -> Result<Done, String> {
+    fn change_edge(&self, link: &Link, command: Command) -> Result<AppliedChange, String> {
         let is_removal = matches!(command, Command::RemoveEdge(_));
-        self.change(command, &Programs::new())
+        self.change(command, &ProgramStatuses::new())
             .map_err(|reason| match self.load() {
                 Ok(project) if is_removal && !has_edge(&project, link) => {
                     format!("{reason}{}", edges_between(&project, link))

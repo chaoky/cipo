@@ -2,12 +2,14 @@
 //! new behaviour is tested here first.
 
 use crate::{
-    edges::Table, editing::Typing, programs::Doing, programs::Seen, search::Search, undo::Notice,
+    edges::Table, editing::Typing, programs::ObservedActivity, programs::ProgramActivity,
+    search::Search, undo_toast::Notice,
 };
 use cipo_core::{
-    Action, Actor, Collapsed, DEFAULT_EDGE, Flaw, Graph, Kind, Link, Loaded, Local, Node, Now,
-    Place, Programs, Project, Running, Settings, Talk, Talks, Terminal, Undoable, Verb, available,
-    talk,
+    Action, Actor, ChangeableFile, Collapsed, ConversationState, ConversationStates, DEFAULT_EDGE,
+    FileProblem, Graph, Kind, Link, LoadedProject, LocalRunningState, Node, NodeRunState,
+    ProgramStatuses, Project, RexTerminalAddress, RuleContext, Settings, UndoableChange, Verb,
+    available, conversation_state,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,17 +23,17 @@ pub struct RenamedKind {
 pub(crate) struct Model {
     pub project: Project,
     /// Which terminals belong to the nodes. It can be a little old, and only decides what's greyed out.
-    pub local: Local,
+    pub local: LocalRunningState,
     /// The changes that can be taken back, the latest first.
-    pub undo: Vec<Undoable>,
+    pub undo: Vec<UndoableChange>,
     /// When the window last looked. Changes with a higher ID are news.
     pub at: u64,
     pub notice: Option<Notice>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
-    pub programs: BTreeMap<String, Seen>,
+    pub programs: BTreeMap<String, ObservedActivity>,
     /// For automatic sleep.
-    pub dozing: crate::dozing::Dozing,
+    pub auto_sleep: crate::auto_sleep::IdleAgents,
     /// The conversations that can go on, by Claude Code's ID.
     pub transcripts: BTreeSet<String>,
     /// The kind of edge that the tree and the map follow.
@@ -104,23 +106,23 @@ pub(crate) struct Problems {
     /// There is no connection to Rex.
     pub offline: Option<String>,
     /// The nodes whose terminal didn't open, the latest first.
-    pub unopened: Vec<Unopened>,
+    pub unopened: Vec<OpenFailure>,
     /// What's wrong in the project's files, one for each. Everything else works.
-    pub mistakes: Vec<Flaw>,
+    pub mistakes: Vec<FileProblem>,
     /// Terminals that couldn't be closed, and that the bar has said so about. Closing is tried again with every
     /// change to the files, and failing again is no news.
-    pub still_open: BTreeSet<Terminal>,
+    pub still_open: BTreeSet<RexTerminalAddress>,
 }
 
-pub(crate) struct Unopened {
+pub(crate) struct OpenFailure {
     pub node: String,
-    pub why: NotOpen,
+    pub why: OpenFailureReason,
     pub problem: String,
 }
 
 /// Why a node isn't open in Focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NotOpen {
+pub(crate) enum OpenFailureReason {
     /// Its program didn't start, so there's none.
     DidNotStart,
     /// What it shows can't be read.
@@ -129,8 +131,8 @@ pub(crate) enum NotOpen {
 
 impl Model {
     /// What was changed before the window opened can be undone, but it's no news.
-    pub(crate) fn new(loaded: Loaded) -> Self {
-        let Loaded {
+    pub(crate) fn new(loaded: LoadedProject) -> Self {
+        let LoadedProject {
             project,
             local,
             undo,
@@ -153,7 +155,7 @@ impl Model {
             at,
             notice: None,
             programs: BTreeMap::new(),
-            dozing: Default::default(),
+            auto_sleep: Default::default(),
             transcripts: BTreeSet::new(),
             collapsed: Collapsed::new(),
             archive: false,
@@ -203,19 +205,19 @@ impl Model {
     }
 
     /// What a node's program is doing. Without Rex, nobody knows. An archived one's is about to close.
-    pub(crate) fn doing(&self, node: &Node) -> Option<&Doing> {
+    pub(crate) fn doing(&self, node: &Node) -> Option<&ProgramActivity> {
         let seen = self.seen(node).filter(|_| !self.is_archived(node));
         seen.map(|seen| &seen.doing)
     }
 
-    fn seen(&self, node: &Node) -> Option<&Seen> {
+    fn seen(&self, node: &Node) -> Option<&ObservedActivity> {
         self.programs
             .get(&node.id)
             .filter(|_| self.problems.offline.is_none())
     }
 
     /// What the rules need to know about programs.
-    pub(crate) fn known_programs(&self) -> Programs {
+    pub(crate) fn known_programs(&self) -> ProgramStatuses {
         let nodes = self.project.all();
         nodes
             .filter_map(|node| self.seen(node))
@@ -225,11 +227,11 @@ impl Model {
 
     /// Everything the user can do with a node, and why not.
     pub(crate) fn actions(&self, node: &Node) -> Vec<Action> {
-        let now = Now {
+        let now = RuleContext {
             project: &self.project,
             local: &self.local,
             programs: &self.known_programs(),
-            talks: &self.talks(),
+            conversation_states: &self.conversation_states(),
             has_rex: self.problems.offline.is_none(),
         };
         available(&now, node, &self.followed, &Actor::User)
@@ -241,41 +243,41 @@ impl Model {
         actions.find(|action| action.verb == verb)
     }
 
-    fn talks(&self) -> Talks {
+    fn conversation_states(&self) -> ConversationStates {
         let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
         agents
-            .map(|node| (node.id.clone(), self.talk(node)))
+            .map(|node| (node.id.clone(), self.conversation_state(node)))
             .collect()
     }
 
     /// Whether an agent's conversation can go on.
-    pub(crate) fn talk(&self, node: &Node) -> Talk {
+    pub(crate) fn conversation_state(&self, node: &Node) -> ConversationState {
         let running = self.running(node);
         let session = running.and_then(|running| running.claude_session.as_ref());
         let has_transcript = session.is_some_and(|session| self.transcripts.contains(session));
-        talk(node, running, has_transcript)
+        conversation_state(node, running, has_transcript)
     }
 
-    pub(crate) fn running(&self, node: &Node) -> Option<&Running> {
+    pub(crate) fn running(&self, node: &Node) -> Option<&NodeRunState> {
         self.local.nodes.get(&node.id)
     }
 
     /// Whether its program hasn't ended, as last told.
     pub(crate) fn is_on(&self, node: &str) -> bool {
         let seen = self.programs.get(node);
-        seen.is_some_and(|seen| seen.doing != Doing::Ended)
+        seen.is_some_and(|seen| seen.doing != ProgramActivity::Ended)
     }
 
     /// How many agents are at work. Idle ones, and those that wait for the user, aren't.
     pub(crate) fn working(&self) -> usize {
         let agents = self.project.nodes.iter().filter(|n| n.kind == Kind::Agent);
         agents
-            .filter(|node| matches!(self.doing(node), Some(Doing::Working(_))))
+            .filter(|node| matches!(self.doing(node), Some(ProgramActivity::Working(_))))
             .count()
     }
 
     pub(crate) fn needs_you(&self, node: &Node) -> bool {
-        matches!(self.doing(node), Some(Doing::NeedsYou(_)))
+        matches!(self.doing(node), Some(ProgramActivity::NeedsYou(_)))
     }
 
     /// A sleeping agent with a recap shows that instead.
@@ -294,14 +296,17 @@ impl Model {
     fn starts_when_open(&self, node: &Node) -> bool {
         self.opening.as_ref() == Some(&node.id)
             && node.body.is_empty()
-            && matches!(self.talk(node), Talk::New | Talk::Here)
+            && matches!(
+                self.conversation_state(node),
+                ConversationState::New | ConversationState::Here
+            )
     }
 }
 
 /// Everything that's wrong in the files of a project that can be used all the same.
-pub(crate) fn mistakes(project: &Project) -> Vec<Flaw> {
-    let settings = unusable_settings(project).map(|reason| Flaw {
-        place: Place::Settings,
+pub(crate) fn mistakes(project: &Project) -> Vec<FileProblem> {
+    let settings = unusable_settings(project).map(|reason| FileProblem {
+        place: ChangeableFile::Settings,
         reason,
     });
     project.mistakes().into_iter().chain(settings).collect()

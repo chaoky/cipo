@@ -3,7 +3,7 @@
 
 use crate::Config;
 use anyhow::{Context, Result, ensure};
-use harness_client::{NODE, PROJECT, RECAP};
+use harness_client::{NODE_ENV_VAR, PROJECT_ENV_VAR, RECAP_PROMPT};
 use std::{
     fs,
     os::unix::fs::{FileTypeExt, MetadataExt},
@@ -30,7 +30,7 @@ async fn send(config: &Config, node: &str, socket: &Path) -> Result<()> {
     ensure!(is_own(about.uid()), "it's another user's");
     let mut stream = UnixStream::connect(socket).await?;
     check_listener(config, node, stream.peer_cred()?)?;
-    let line = config.harness.message_line(RECAP);
+    let line = config.harness.message_line(RECAP_PROMPT);
     stream.write_all(line.as_bytes()).await?;
     Ok(stream.shutdown().await?)
 }
@@ -41,7 +41,8 @@ fn check_listener(config: &Config, node: &str, listener: UCred) -> Result<()> {
     let pid = listener.pid().context("nobody knows who listens there")?;
     let environment = fs::read(format!("/proc/{pid}/environ"))?;
     let project = config.project.to_string_lossy();
-    let is_agent = has(&environment, PROJECT, &project) && has(&environment, NODE, node);
+    let is_agent =
+        has(&environment, PROJECT_ENV_VAR, &project) && has(&environment, NODE_ENV_VAR, node);
     ensure!(is_agent, "another program listens there");
     Ok(())
 }

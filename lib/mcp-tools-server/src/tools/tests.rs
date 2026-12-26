@@ -1,18 +1,18 @@
 use crate::{
-    Readiness, Started, Tools, With,
+    AsyncCall, McpToolServer, Readiness, Started,
     params::{
         Change, ChangeKind, Create, Delete, EdgeEnds, LinePattern, NewKind, Program, Read, Search,
         WithInside,
     },
 };
 use anyhow::Result;
-use cipo_core::{Actor, Command, Programs, Refusal, store};
+use cipo_core::{Actor, Command, ProgramStatuses, Refusal, store};
 use rmcp::handler::server::wrapper::Parameters;
 use serde_json::{Value, json};
 
-use cipo_core::Local;
+use cipo_core::LocalRunningState;
 
-fn tools() -> (tempfile::TempDir, Tools) {
+fn tools() -> (tempfile::TempDir, McpToolServer) {
     let folder = tempfile::tempdir().unwrap();
     let nodes = folder.path().join(".cipo/nodes");
     std::fs::create_dir_all(&nodes).unwrap();
@@ -27,7 +27,7 @@ fn tools() -> (tempfile::TempDir, Tools) {
         let text = format!("+++\nkind = \"agent\"\n{rest}+++\n{body}\n");
         std::fs::write(nodes.join(format!("{id}.md")), text).unwrap();
     }
-    let tools = Tools {
+    let tools = McpToolServer {
         project: folder.path().into(),
         node: "pay".into(),
         start_agent: Box::new(|id| {
@@ -64,20 +64,20 @@ fn searches_titles_and_text() {
     assert_eq!(search("card shop"), 0);
 }
 
-async fn delete(tools: &Tools, id: &str, version: Option<&str>) -> Result<String, String> {
+async fn delete(tools: &McpToolServer, id: &str, version: Option<&str>) -> Result<String, String> {
     let (id, version) = (id.into(), version.map(Into::into));
     tools.delete_node(Parameters(Delete { id, version })).await
 }
 
 fn give_terminal(folder: &tempfile::TempDir, id: &str) {
-    Local::update(folder.path(), |local| {
+    LocalRunningState::update(folder.path(), |local| {
         let terminal = ("s".to_owned(), "b".to_owned()).into();
         local.nodes.entry(id.into()).or_default().terminal = Some(terminal);
     })
     .unwrap();
 }
 
-fn says(program: cipo_core::Program) -> With<Vec<String>, Programs> {
+fn says(program: cipo_core::ProgramStatus) -> AsyncCall<Vec<String>, ProgramStatuses> {
     Box::new(move |_| {
         let terminal = ("s".to_owned(), "b".to_owned()).into();
         let programs = [(terminal, program.clone())].into();
@@ -96,7 +96,7 @@ async fn deletes_what_is_not_in_use() {
     give_terminal(&folder, "root");
     let unknown = delete(&tools, "root", None).await.unwrap_err();
     assert!(unknown.contains("Rex isn't answering"), "{unknown}");
-    tools.ask = says(cipo_core::Program::Working("a test".into()));
+    tools.ask = says(cipo_core::ProgramStatus::Working("a test".into()));
     let working = delete(&tools, "root", None).await.unwrap_err();
     assert!(
         working.contains("ask the user to interrupt it"),
@@ -105,12 +105,18 @@ async fn deletes_what_is_not_in_use() {
     assert_eq!(tools.load().unwrap().nodes.len(), 2);
 
     // It's idle, but Rex goes away before it can be closed.
-    tools.ask = says(cipo_core::Program::Resting);
+    tools.ask = says(cipo_core::ProgramStatus::Resting);
     let gone = json(delete(&tools, "root", None).await);
     let still_open = gone["still_open"].as_str().unwrap();
     assert!(still_open.starts_with("Rex isn't running. Cipó closes it"));
     assert_eq!(tools.load().unwrap().nodes.len(), 1);
-    assert_eq!(Local::load(folder.path()).unwrap().closing.len(), 1);
+    assert_eq!(
+        LocalRunningState::load(folder.path())
+            .unwrap()
+            .closing
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -126,12 +132,12 @@ async fn archives_with_everything_inside_and_restores() {
     give_terminal(&folder, "pay");
     let unknown = tools.archive_node(inside("root")).await.unwrap_err();
     assert_eq!(unknown, "Rex isn't answering.");
-    tools.ask = says(cipo_core::Program::Unsent);
+    tools.ask = says(cipo_core::ProgramStatus::Unsent);
     let unsent = tools.archive_node(inside("root")).await.unwrap_err();
     assert!(unsent.contains("unsent text in \"Checkout\""), "{unsent}");
     assert_eq!(tools.load().unwrap().archived, []);
 
-    let resting = says(cipo_core::Program::Resting);
+    let resting = says(cipo_core::ProgramStatus::Resting);
     tools.ask = Box::new(move |ids| {
         assert_eq!(ids, ["root", "pay"]);
         resting(ids)
@@ -188,7 +194,12 @@ async fn takes_back_its_own_deletion_and_nobody_elses() {
 
     let (node, seen) = ("pay".into(), None);
     let command = Command::Delete { node, seen };
-    let done = store::change(folder.path(), command, &Actor::User, &Programs::new());
+    let done = store::change(
+        folder.path(),
+        command,
+        &Actor::User,
+        &ProgramStatuses::new(),
+    );
     done.unwrap().unwrap();
     assert!(tools.undo().unwrap_err().starts_with("There's nothing"));
     assert_eq!(tools.load().unwrap().nodes.len(), 1);
@@ -203,7 +214,7 @@ async fn the_answer_says_what_was_deleted() {
     tools.ask = Box::new(move |_| {
         let text = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, text + "And cash\n").unwrap();
-        Box::pin(async { Ok(Programs::new()) })
+        Box::pin(async { Ok(ProgramStatuses::new()) })
     });
     let gone = json(delete(&tools, "pay", None).await);
     assert_eq!(gone["deleted"]["incoming"][0]["node"], "root");
@@ -268,7 +279,7 @@ async fn a_broken_file_is_told_about_and_no_tool_changes_it() {
     assert_eq!(found["nodes"].as_array().unwrap().len(), 1);
     assert_eq!(found["mistakes_in_files"].as_array().unwrap().len(), 1);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
-    assert_eq!(Local::load(folder.path()).unwrap().closing, []);
+    assert_eq!(LocalRunningState::load(folder.path()).unwrap().closing, []);
 
     // An edge to a node that isn't there can be removed.
     std::fs::write(&file, good.replace("pay", "gone")).unwrap();
@@ -559,8 +570,13 @@ fn pins_a_node_for_the_tree() {
     let pin = |id: &str| Parameters(Program { id: id.into() });
     tools.pin_node(pin("root")).unwrap();
     assert!(tools.pin_node(pin("gone")).is_err());
-    let local = Local::load(&tools.project).unwrap();
+    let local = LocalRunningState::load(&tools.project).unwrap();
     assert_eq!(local.pinned(), ["root"]);
     tools.unpin_node(pin("root")).unwrap();
-    assert!(Local::load(&tools.project).unwrap().pins.is_empty());
+    assert!(
+        LocalRunningState::load(&tools.project)
+            .unwrap()
+            .pins
+            .is_empty()
+    );
 }

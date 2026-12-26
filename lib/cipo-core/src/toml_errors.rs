@@ -7,7 +7,7 @@ use std::{fmt, io, path::Path};
 
 /// Something in a file that Cipó can't use.
 #[derive(Debug)]
-struct Mistake {
+struct TomlError {
     /// Counted from 1. A field that's missing is on none.
     line: Option<usize>,
     /// What can be there instead is on a line of its own.
@@ -15,7 +15,7 @@ struct Mistake {
 }
 
 pub(crate) fn read_toml<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
-    toml::from_str(text).map_err(|error| or_conflict(text, Mistake::new(text, &error).into()))
+    toml::from_str(text).map_err(|error| or_conflict(text, TomlError::new(text, &error).into()))
 }
 
 /// Git's marks explain every other mistake in a file.
@@ -24,7 +24,7 @@ pub(crate) fn or_conflict(text: &str, error: Error) -> Error {
     marked.map_or(error, |at| {
         let reason = "git left a conflict here".into();
         let line = Some(at + 1);
-        Mistake { line, reason }.into()
+        TomlError { line, reason }.into()
     })
 }
 
@@ -39,13 +39,13 @@ pub(crate) fn unreadable(error: io::Error) -> Error {
 /// Puts the file's name before what went wrong with it.
 pub(crate) fn in_file(path: &Path, error: &Error) -> Error {
     let name = path.file_name().unwrap_or(path.as_os_str()).display();
-    match error.downcast_ref::<Mistake>() {
-        Some(Mistake { line: Some(_), .. }) => anyhow!("{name}, {error}"),
+    match error.downcast_ref::<TomlError>() {
+        Some(TomlError { line: Some(_), .. }) => anyhow!("{name}, {error}"),
         _ => anyhow!("{name}: {error:#}"),
     }
 }
 
-impl Mistake {
+impl TomlError {
     fn new(text: &str, error: &toml::de::Error) -> Self {
         let span = error.span().unwrap_or_default();
         let before = text.get(..span.start).unwrap_or_default();
@@ -141,7 +141,7 @@ fn kind_of_value(key: &str) -> &'static str {
     }
 }
 
-impl fmt::Display for Mistake {
+impl fmt::Display for TomlError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.line {
             Some(line) => write!(f, "line {line}: {}", self.reason),
@@ -150,7 +150,7 @@ impl fmt::Display for Mistake {
     }
 }
 
-impl std::error::Error for Mistake {}
+impl std::error::Error for TomlError {}
 
 #[cfg(test)]
 mod tests {

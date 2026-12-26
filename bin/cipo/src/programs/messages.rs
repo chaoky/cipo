@@ -1,21 +1,21 @@
 //! What the window and Rex's side tell each other.
 
-use super::Seen;
+use super::ObservedActivity;
 #[cfg(feature = "native")]
 use cipo_core::Node;
-use cipo_core::{Command, Terminal};
+use cipo_core::{Command, RexTerminalAddress};
 use rex_client::{Input, Size};
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::{path::PathBuf, sync::Arc};
 #[cfg(feature = "native")]
-use terminal_renderer::Screen;
+use terminal_renderer::TerminalThread;
 
-pub enum News {
+pub enum ConnectionNews {
     Online,
     Offline(String),
     /// Every node that has a program.
-    Doing(BTreeMap<String, Seen>),
+    Doing(BTreeMap<String, ObservedActivity>),
     /// A node's terminal is on the screen.
     Opened(String),
     /// It isn't, although there is a connection.
@@ -26,11 +26,11 @@ pub enum News {
     /// What the programs are doing that this command is about.
     Looked {
         command: Command,
-        programs: cipo_core::Programs,
+        programs: cipo_core::ProgramStatuses,
     },
     /// The terminal of a deleted or archived node couldn't be closed, for this reason.
     StillOpen {
-        terminal: Terminal,
+        terminal: RexTerminalAddress,
         reason: String,
     },
     /// What the user asked for wasn't done, for this reason.
@@ -39,25 +39,25 @@ pub enum News {
     Unreached(String),
 }
 
-pub enum Ask {
+pub enum ConnectionRequest {
     /// Only `terminal` makes one, and only with the native feature.
     #[cfg(feature = "native")]
     #[allow(private_interfaces)]
-    View(Box<View>),
+    View(Box<ShownTerminal>),
     /// Stop showing. The program goes on.
     Leave,
     Resize(Size),
     /// For the terminal that's showing.
     Input(Input),
     /// Ends the program of a node that was deleted or archived, unless the node is back.
-    Close(Terminal),
+    Close(RexTerminalAddress),
     /// Starts the program of the node with this ID, without showing it.
     Start(String),
     /// Ends it.
     Sleep(String),
     /// Ends it, unless something would be lost. A refusal isn't told.
     Doze(String),
-    /// Finds out what the programs of these nodes are doing. The answer is `News::Looked`, with the command that
+    /// Finds out what the programs of these nodes are doing. The answer is `ConnectionNews::Looked`, with the command that
     /// needs it.
     LookFirst {
         command: Command,
@@ -71,7 +71,7 @@ pub enum Ask {
 
 /// A node's terminal, to be shown on a screen.
 #[cfg(feature = "native")]
-pub(crate) struct View {
+pub(crate) struct ShownTerminal {
     pub number: u64,
     pub node: Node,
     pub dir: PathBuf,
@@ -79,5 +79,5 @@ pub(crate) struct View {
     /// and an agent stays asleep.
     pub start: bool,
     pub size: Size,
-    pub screen: Arc<Screen>,
+    pub screen: Arc<TerminalThread>,
 }

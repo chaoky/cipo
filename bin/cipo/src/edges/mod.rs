@@ -8,8 +8,8 @@ use crate::{
     model::Model, model::RenamedKind, search, update::Effect,
 };
 use cipo_core::{
-    Command, Done, Edge, Graph, Link, Look, NewEdge, Node, Other, Pattern, Project, Way,
-    is_same_kind, label, offers, renamed,
+    AppliedChange, Command, Edge, EdgeDirection, EdgeLinePattern, EdgeStyle, Graph, Link, NewEdge,
+    Node, OtherEnd, Project, is_same_kind, label, offers, renamed,
 };
 
 pub(crate) struct Table {
@@ -20,17 +20,17 @@ pub(crate) struct Table {
 
 /// The row that adds an edge.
 pub(crate) struct NewLink {
-    pub way: Way,
+    pub way: EdgeDirection,
     /// What's typed for the kind.
     pub kind: String,
     /// The kind that was picked: one in use, or a name for a new one.
     pub picked: Option<String>,
     /// The line of a new kind, if the user chose it.
-    pub line: Option<Pattern>,
+    pub line: Option<EdgeLinePattern>,
     /// What's typed for the other node.
     pub node: String,
     /// The one that was picked, while the edge can't be added yet.
-    pub chosen: Option<Other>,
+    pub chosen: Option<OtherEnd>,
     pub list: Option<List>,
 }
 
@@ -77,11 +77,11 @@ pub enum TableMessage {
     /// Turns the new edge round.
     Flip,
     /// The line for the new kind.
-    ChooseLine(Pattern),
+    ChooseLine(EdgeLinePattern),
     /// Another line for a kind in use.
     Restyle {
         kind: String,
-        line: Pattern,
+        line: EdgeLinePattern,
     },
     /// Removes the edge of the row with this key.
     Remove(String),
@@ -135,7 +135,7 @@ impl TableMessage {
 impl NewLink {
     fn new(followed: &str) -> Self {
         Self {
-            way: Way::Out,
+            way: EdgeDirection::Out,
             kind: label(followed),
             picked: Some(followed.into()),
             line: None,
@@ -244,13 +244,13 @@ fn find_kind(model: &Model, typed: &str) -> Option<String> {
 }
 
 /// Whether the picked kind has no edges yet, and with which look it will start.
-pub(crate) fn look(model: &Model) -> (bool, Look) {
+pub(crate) fn look(model: &Model) -> (bool, EdgeStyle) {
     let link = &model.table.link;
     let kind = link.picked.as_deref().unwrap_or(&link.kind);
     let is_new = model.project.find_kind(kind).is_none();
     let look = model.project.looks([kind]).of(kind);
     let line = link.line.filter(|_| is_new).unwrap_or(look.line);
-    (is_new, Look { line, ..look })
+    (is_new, EdgeStyle { line, ..look })
 }
 
 // Lists.
@@ -307,8 +307,8 @@ fn mark(model: &mut Model, by: i32) {
 fn flip(model: &mut Model) {
     let link = &mut model.table.link;
     link.way = match link.way {
-        Way::Out => Way::In,
-        Way::In => Way::Out,
+        EdgeDirection::Out => EdgeDirection::In,
+        EdgeDirection::In => EdgeDirection::Out,
     };
     mark_first(model);
 }
@@ -414,8 +414,8 @@ fn choose(model: &mut Model, key: Option<String>) -> Vec<Effect> {
     let is_closed = model.table.link.list.is_none();
     match pick.cloned() {
         Some(Pick::Kind(name) | Pick::NewKind(name)) => pick_kind(model, name),
-        Some(Pick::Node(id)) => pick_node(model, Other::Node(id)),
-        Some(Pick::NewNote(title)) => pick_node(model, Other::NewNote(title)),
+        Some(Pick::Node(id)) => pick_node(model, OtherEnd::Node(id)),
+        Some(Pick::NewNote(title)) => pick_node(model, OtherEnd::NewNote(title)),
         // Once more, after it was refused.
         None if is_closed && key.is_none() => add(model),
         None => vec![],
@@ -440,10 +440,10 @@ fn pick_kind(model: &mut Model, name: String) -> Vec<Effect> {
     vec![Effect::FocusField(Field::Node)]
 }
 
-fn pick_node(model: &mut Model, other: Other) -> Vec<Effect> {
+fn pick_node(model: &mut Model, other: OtherEnd) -> Vec<Effect> {
     let title = match &other {
-        Other::Node(id) => model.project.get(id).map(|node| node.title.clone()),
-        Other::NewNote(title) => Some(title.clone()),
+        OtherEnd::Node(id) => model.project.get(id).map(|node| node.title.clone()),
+        OtherEnd::NewNote(title) => Some(title.clone()),
     };
     let link = &mut model.table.link;
     link.node = title.unwrap_or_default();
@@ -559,7 +559,7 @@ pub(crate) fn link_of(key: &str) -> Option<Link> {
 }
 
 /// The row that takes the place of one that was just removed. Without any, the field for the next edge.
-pub(crate) fn removed(model: &Model, done: &Done) -> Vec<Effect> {
+pub(crate) fn removed(model: &Model, done: &AppliedChange) -> Vec<Effect> {
     let now: Vec<_> = links(&done.loaded.project).collect();
     let Some(gone) = links(&done.before).find(|link| !now.contains(link)) else {
         return vec![];
@@ -595,8 +595,8 @@ pub(crate) fn follow(model: &mut Model, before: &Project) {
         link.picked = Some(name);
     }
     link.chosen.take_if(|chosen| match chosen {
-        Other::Node(id) => project.get(id).is_none(),
-        Other::NewNote(_) => false,
+        OtherEnd::Node(id) => project.get(id).is_none(),
+        OtherEnd::NewNote(_) => false,
     });
     let has = |link: &Link| links(project).any(|other| other == *link);
     model.born.take_if(|born| !has(born));
@@ -642,7 +642,7 @@ pub(crate) fn keep_name(model: &mut Model) -> Option<String> {
 mod tests {
     use super::*;
     use crate::{update::Failed, update::Message, update::tests::sample, update::update};
-    use cipo_core::{Loaded, Local, Verb};
+    use cipo_core::{LoadedProject, LocalRunningState, Verb};
 
     fn open_at(id: &str) -> Model {
         let mut model = sample();
@@ -663,10 +663,10 @@ mod tests {
         picks(model).iter().map(title).collect()
     }
 
-    fn loaded(project: Project) -> Loaded {
-        Loaded {
+    fn loaded(project: Project) -> LoadedProject {
+        LoadedProject {
             project,
-            local: Local::default(),
+            local: LocalRunningState::default(),
             undo: vec![],
             at: 0,
         }
@@ -695,7 +695,7 @@ mod tests {
     }
 
     fn apply(model: &mut Model, verb: Verb, project: Project) -> Vec<Effect> {
-        let done = Done {
+        let done = AppliedChange {
             loaded: loaded(project),
             verb,
             node: model.selected.clone().unwrap(),
@@ -743,8 +743,8 @@ mod tests {
         let [Effect::Apply(Command::AddEdge(edge))] = &effects[..] else {
             panic!("{effects:?}");
         };
-        assert_eq!((edge.node.as_str(), edge.way), ("root", Way::In));
-        assert_eq!(edge.other, Other::Node("pay".into()));
+        assert_eq!((edge.node.as_str(), edge.way), ("root", EdgeDirection::In));
+        assert_eq!(edge.other, OtherEnd::Node("pay".into()));
     }
 
     #[test]
@@ -765,7 +765,7 @@ mod tests {
         apply(&mut model, Verb::AddEdge, after);
         let link = &model.table.link;
         assert_eq!((link.node.as_str(), link.kind.as_str()), ("", "Depends on"));
-        assert_eq!((link.way, link.chosen.clone()), (Way::In, None));
+        assert_eq!((link.way, link.chosen.clone()), (EdgeDirection::In, None));
         assert_eq!(model.born, None, "the tree follows another kind");
     }
 

@@ -12,9 +12,9 @@ use crate::{
     model::LostName,
     model::Model,
     model::RenamedKind,
-    update::{Effect, Failed, Place, close_missing, select, use_loaded},
+    update::{Effect, Failed, TextClick, close_missing, select, use_loaded},
 };
-use cipo_core::{Command, Done, Edit, Kind, Refusal};
+use cipo_core::{AppliedChange, Command, Edit, Kind, Refusal};
 
 pub(crate) fn rename(model: &mut Model, node: &str, row: Option<String>) -> Vec<Effect> {
     // The bar shows the selected node.
@@ -87,7 +87,7 @@ pub(crate) fn save(model: &mut Model, name: Option<String>) -> Vec<Effect> {
     edits.map(Effect::Save).collect()
 }
 
-pub(crate) fn edit_text(model: &mut Model, place: Option<Place>) {
+pub(crate) fn edit_text(model: &mut Model, place: Option<TextClick>) {
     let line = place.map(|place| text::clicked_line(&place));
     if let Some(node) = model
         .project
@@ -159,7 +159,11 @@ pub(crate) fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
     edit.into_iter().collect()
 }
 
-pub(crate) fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>) -> Vec<Effect> {
+pub(crate) fn saved(
+    model: &mut Model,
+    save: Save,
+    result: Result<AppliedChange, Failed>,
+) -> Vec<Effect> {
     match (save, result) {
         (Save::Edit(edit), Ok(done)) => {
             let naming = model
@@ -235,7 +239,7 @@ pub(crate) fn saved(model: &mut Model, save: Save, result: Result<Done, Failed>)
     }
 }
 
-pub(crate) fn use_done(model: &mut Model, done: Done) -> Vec<Effect> {
+pub(crate) fn use_done(model: &mut Model, done: AppliedChange) -> Vec<Effect> {
     let effects = use_loaded(model, done.loaded);
     model.problems.refused = done.warning;
     effects

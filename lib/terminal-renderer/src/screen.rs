@@ -40,9 +40,9 @@ pub enum Event {
     },
     Frame(Frame),
     Copied(String),
-    /// What [`Screen::links`] found on the screen.
+    /// What [`TerminalThread::links`] found on the screen.
     Links(Vec<crate::Link>),
-    /// How many matches [`Screen::find`] has, and which one is selected and in view, counted from the newest.
+    /// How many matches [`TerminalThread::find`] has, and which one is selected and in view, counted from the newest.
     Found {
         total: usize,
         at: Option<usize>,
@@ -58,7 +58,7 @@ pub enum Event {
 
 #[derive(Debug)]
 pub struct Frame {
-    /// The number given to [`Screen::start`], to tell a late frame of an earlier stream.
+    /// The number given to [`TerminalThread::start`], to tell a late frame of an earlier stream.
     pub view: u64,
     pub cols: u16,
     pub rows: u16,
@@ -76,11 +76,11 @@ pub struct Frame {
 }
 
 /// A handle to the thread. Dropping it stops the thread.
-pub struct Screen {
+pub struct TerminalThread {
     commands: Sender<Command>,
 }
 
-impl Screen {
+impl TerminalThread {
     /// `events` is called on the screen's own thread.
     pub fn new(family: String, size: f32, events: impl Fn(Event) + Send + 'static) -> Self {
         let (commands, receiver) = channel();
@@ -144,7 +144,7 @@ impl Screen {
     }
 }
 
-impl Drop for Screen {
+impl Drop for TerminalThread {
     fn drop(&mut self) {
         self.send(Command::Stop);
     }

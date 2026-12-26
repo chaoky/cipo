@@ -4,7 +4,7 @@ use super::{
     Rgb, blocks,
     canvas::{Area, Canvas},
     font::Font,
-    look::{CursorShape, Look, Row, Scene},
+    look::{CellAppearance, CursorShape, Row, Scene},
 };
 use cosmic_text::{PhysicalGlyph, SwashContent, SwashImage};
 use ghostty_vt::style::Underline;
@@ -26,7 +26,7 @@ pub(super) fn row(canvas: &mut Canvas, row: &Row, scene: &Scene, font: &mut Font
     }
 }
 
-fn area(look: &Look, font: &Font) -> Area {
+fn area(look: &CellAppearance, font: &Font) -> Area {
     Area {
         x: look.col * font.cell.width,
         y: 0,
@@ -40,7 +40,7 @@ fn thin(height: usize) -> usize {
     (height / 16).max(1)
 }
 
-fn lines(canvas: &mut Canvas, look: &Look, font: &Font) {
+fn lines(canvas: &mut Canvas, look: &CellAppearance, font: &Font) {
     let area = area(look, font);
     let thin = thin(area.height);
     let mut line = |y| {
@@ -81,7 +81,7 @@ fn cursor(canvas: &mut Canvas, cell: Area, shape: CursorShape, scene: &Scene) {
     }
 }
 
-fn text(canvas: &mut Canvas, look: &Look, font: &mut Font) {
+fn text(canvas: &mut Canvas, look: &CellAppearance, font: &mut Font) {
     let text = look.letter.text.as_str();
     if text.is_empty() || text == " " {
         return;

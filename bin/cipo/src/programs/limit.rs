@@ -2,10 +2,10 @@
 //! starts to work when it gets a message, so that's when this is asked. What the user types is never
 //! held back, so there can still be more.
 
-use super::{Doing, SESSION, from_saved};
+use super::{ProgramActivity, SESSION, from_saved};
 use crate::Config;
 use anyhow::Result;
-use cipo_core::{Kind, Local, Node, Project, session_name};
+use cipo_core::{Kind, LocalRunningState, Node, Project, session_name};
 use rex_client::Client;
 use std::{
     collections::BTreeSet,
@@ -25,7 +25,7 @@ pub async fn check_message(config: &Config, name: &str) -> Result<Result<(), Str
     };
     let working = working(config).await?;
     let mut admitted = false;
-    Local::update(&config.project, |local| {
+    LocalRunningState::update(&config.project, |local| {
         admitted = admit(local, &working, &receiver, now(), limit);
     })?;
     Ok(admitted.then_some(()).ok_or_else(|| {
@@ -50,11 +50,11 @@ fn agent_named(project: &Project, name: &str) -> Option<String> {
 
 /// The agents that are at work now. Idle ones and those that wait for the user aren't.
 async fn working(config: &Config) -> Result<BTreeSet<String>> {
-    let local = Local::load(&config.project)?;
+    let local = LocalRunningState::load(&config.project)?;
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
     let mut working = BTreeSet::new();
-    if local.rex != session.server {
+    if local.rex_server_id != session.server {
         return Ok(working);
     }
     for (node, running) in &local.nodes {
@@ -65,7 +65,10 @@ async fn working(config: &Config) -> Result<BTreeSet<String>> {
         // One that was closed a moment ago has no answer, and does no work.
         if let Ok((status, activity)) =
             tokio::try_join!(client.status(&block), client.activity(&block))
-            && matches!(Doing::from(status, activity, true), Doing::Working(_))
+            && matches!(
+                ProgramActivity::from(status, activity, true),
+                ProgramActivity::Working(_)
+            )
         {
             working.insert(node.clone());
         }
@@ -75,7 +78,7 @@ async fn working(config: &Config) -> Result<BTreeSet<String>> {
 
 /// Notes the message if there's room for its receiver, which a working one already has.
 fn admit(
-    local: &mut Local,
+    local: &mut LocalRunningState,
     working: &BTreeSet<String>,
     receiver: &str,
     now: u64,
@@ -109,7 +112,7 @@ mod tests {
 
     #[test]
     fn only_work_counts_and_so_does_a_message_on_its_way() {
-        let mut local = Local::default();
+        let mut local = LocalRunningState::default();
         let working = ["a".to_owned()].into();
         assert!(admit(&mut local, &working, "b", 100, 2));
         assert!(!admit(&mut local, &working, "c", 100, 2), "b has its place");

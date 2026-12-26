@@ -1,7 +1,7 @@
 //! Markdown as blocks. Slint's styled text draws what's within a paragraph; headings, checkboxes and
 //! code are drawn by the UI.
 
-use crate::{ui::BlockKind, ui::TextBlock, update::Place};
+use crate::{ui::BlockKind, ui::TextBlock, update::TextClick};
 use slint::StyledText;
 use std::{
     iter::{self, Enumerate, Peekable},
@@ -38,7 +38,7 @@ fn next_block(lines: &mut Peekable<Enumerate<Lines>>) -> Option<TextBlock> {
 }
 
 /// The line under the mouse. Long ones wrap, so it's a guess.
-pub(crate) fn clicked_line(place: &Place) -> usize {
+pub(crate) fn clicked_line(place: &TextClick) -> usize {
     let last = place.lines.saturating_sub(1);
     let down = (place.share.max(0.) * place.lines as f32) as usize;
     place.line + down.min(last)
@@ -239,7 +239,7 @@ mod tests {
     fn a_click_leads_to_the_end_of_its_line() {
         let text = "Ä first\nsecond\nthird\n\n```\ncode\n```";
         let at = |line, lines, share| {
-            let line = clicked_line(&Place { line, lines, share });
+            let line = clicked_line(&TextClick { line, lines, share });
             let end = end_of_line(text, Some(line));
             text[..end].lines().last().unwrap_or_default()
         };

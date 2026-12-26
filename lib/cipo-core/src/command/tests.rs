@@ -1,22 +1,22 @@
 use super::*;
-use crate::{Flaw, Moved, Place, Running, map::graph::tests::project};
+use crate::{ChangeableFile, FileProblem, Moved, NodeRunState, map::graph::tests::project};
 
-pub(crate) fn terminal_of(id: &str) -> Terminal {
+pub(crate) fn terminal_of(id: &str) -> RexTerminalAddress {
     ("s".to_owned(), format!("of {id}")).into()
 }
 
-fn local(nodes: &[&str]) -> Local {
+fn local(nodes: &[&str]) -> LocalRunningState {
     let running = |id: &&str| {
         let terminal = Some(terminal_of(id));
         let claude_session = Some("talk".into());
-        let running = Running {
+        let running = NodeRunState {
             terminal,
             claude_session,
             ..Default::default()
         };
         (id.to_string(), running)
     };
-    Local {
+    LocalRunningState {
         nodes: nodes.iter().map(running).collect(),
         ..Default::default()
     }
@@ -71,14 +71,19 @@ fn saved<'a>(change: &'a Change) -> Vec<&'a Node> {
 }
 
 /// What deleting `a` is refused for, after checking that `available` says the same.
-fn refused(local: &Local, programs: &Programs, kind: Kind, actor: &Actor) -> Option<Refusal> {
+fn refused(
+    local: &LocalRunningState,
+    programs: &ProgramStatuses,
+    kind: Kind,
+    actor: &Actor,
+) -> Option<Refusal> {
     let mut project = project(&[("a", "b"), ("b", "")]);
     project.nodes[0].kind = kind;
-    let now = Now {
+    let now = RuleContext {
         project: &project,
         local,
         programs,
-        talks: &NO_TALKS,
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let node = &project.nodes[0];
@@ -105,32 +110,35 @@ fn refused(local: &Local, programs: &Programs, kind: Kind, actor: &Actor) -> Opt
 
 #[test]
 fn a_menu_and_the_change_itself_agree() {
-    let (runs, nothing) = (local(&["a"]), Local::default());
-    let says = |program| Programs::from([(terminal_of("a"), program)]);
+    let (runs, nothing) = (local(&["a"]), LocalRunningState::default());
+    let says = |program| ProgramStatuses::from([(terminal_of("a"), program)]);
     let title = || "a".to_owned();
     for kind in [Kind::Agent, Kind::Note, Kind::Terminal] {
         for actor in [Actor::User, agent("b")] {
             let refused = |local, programs| refused(local, &programs, kind, &actor);
             assert_eq!(
-                refused(&runs, says(Program::Working("a test".into()))),
+                refused(&runs, says(ProgramStatus::Working("a test".into()))),
                 Some(Refusal::Working {
                     title: title(),
                     kind,
                     doing: "a test".into()
                 })
             );
-            assert_eq!(refused(&runs, Programs::new()), Some(Refusal::Unknown));
-            let older = [(terminal_of("a before"), Program::Resting)];
-            assert_eq!(refused(&runs, older.into()), Some(Refusal::Unknown));
-            assert_eq!(refused(&runs, says(Program::Resting)), None);
             assert_eq!(
-                refused(&runs, says(Program::Unsent)),
+                refused(&runs, ProgramStatuses::new()),
+                Some(Refusal::Unknown)
+            );
+            let older = [(terminal_of("a before"), ProgramStatus::Resting)];
+            assert_eq!(refused(&runs, older.into()), Some(Refusal::Unknown));
+            assert_eq!(refused(&runs, says(ProgramStatus::Resting)), None);
+            assert_eq!(
+                refused(&runs, says(ProgramStatus::Unsent)),
                 Some(Refusal::Unsent { title: title() })
             );
-            assert_eq!(refused(&nothing, Programs::new()), None);
+            assert_eq!(refused(&nothing, ProgramStatuses::new()), None);
         }
         // An agent is working when it asks, whatever Rex says.
-        for programs in [says(Program::Resting), Programs::new()] {
+        for programs in [says(ProgramStatus::Resting), ProgramStatuses::new()] {
             let own = refused(&runs, &programs, kind, &agent("a"));
             assert_eq!(own, Some(Refusal::Own(Verb::Delete)));
         }
@@ -140,11 +148,11 @@ fn a_menu_and_the_change_itself_agree() {
 #[test]
 fn deleting_takes_the_edges_along_and_closes_the_program() {
     let project = project(&[("a", "b c b:groups"), ("b", "c"), ("c", "")]);
-    let now = Now {
+    let now = RuleContext {
         project: &project,
         local: &local(&["b"]),
-        programs: &[(terminal_of("b"), Program::Resting)].into(),
-        talks: &NO_TALKS,
+        programs: &[(terminal_of("b"), ProgramStatus::Resting)].into(),
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let change = apply(&now, delete("b"), &Actor::User).unwrap();
@@ -166,11 +174,11 @@ fn a_node_that_changed_since_it_was_read_is_left_alone() {
     let try_after = |change: fn(&mut Node)| {
         let mut project = before.clone();
         change(&mut project.nodes[0]);
-        let now = Now {
+        let now = RuleContext {
             project: &project,
-            local: &Local::default(),
-            programs: &Programs::new(),
-            talks: &NO_TALKS,
+            local: &LocalRunningState::default(),
+            programs: &ProgramStatuses::new(),
+            conversation_states: &NO_CONVERSATION_STATES,
             has_rex: true,
         };
         let node = "a".into();
@@ -203,12 +211,12 @@ fn an_edit_changes_what_it_names_and_nothing_else() {
     project.nodes[0].body = "Old".into();
     project.nodes[1].kind = Kind::Agent;
     project.nodes[2].kind = Kind::Terminal;
-    let now = Now {
+    let now = RuleContext {
         project: &project,
         // It works, and Rex doesn't answer.
         local: &local(&["a", "b"]),
-        programs: &Programs::new(),
-        talks: &NO_TALKS,
+        programs: &ProgramStatuses::new(),
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let [note, by, shell] = &project.nodes[..] else {
@@ -290,13 +298,13 @@ fn an_edit_changes_what_it_names_and_nothing_else() {
 fn an_agent_gets_a_text_only_once_it_has_a_conversation() {
     let mut project = project(&[("a", "")]);
     project.nodes[0].kind = Kind::Agent;
-    let mut local = Local::default();
-    let edited = |project: &Project, local: &Local| {
-        let now = Now {
+    let mut local = LocalRunningState::default();
+    let edited = |project: &Project, local: &LocalRunningState| {
+        let now = RuleContext {
             project,
             local,
-            programs: &Programs::new(),
-            talks: &NO_TALKS,
+            programs: &ProgramStatuses::new(),
+            conversation_states: &NO_CONVERSATION_STATES,
             has_rex: true,
         };
         let recap = Edit {
@@ -315,18 +323,18 @@ fn an_agent_gets_a_text_only_once_it_has_a_conversation() {
     edited(&project, &local).unwrap();
     // One from another computer.
     project.nodes[0].body = "Old".into();
-    edited(&project, &Local::default()).unwrap();
+    edited(&project, &LocalRunningState::default()).unwrap();
 }
 
 #[test]
 fn a_new_node_gets_its_edge_and_its_folder() {
     let mut project = project(&[("a", "b:needs"), ("b", "")]);
     project.nodes[0].dir = Some("shop".into());
-    let now = Now {
+    let now = RuleContext {
         project: &project,
-        local: &Local::default(),
-        programs: &Programs::new(),
-        talks: &NO_TALKS,
+        local: &LocalRunningState::default(),
+        programs: &ProgramStatuses::new(),
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let create = |new| apply(&now, Command::Create(new), &agent("a"));
@@ -375,15 +383,18 @@ fn a_new_id_is_nobodys_and_never_was() {
 
     // With all but a few IDs taken by deleted nodes, only those few are given out.
     let all = (0..=u16::MAX).map(|n| format!("{n:04x}"));
-    let nodes = all.skip(64).map(|id| (id, Running::default())).collect();
-    let now = Now {
+    let nodes = all
+        .skip(64)
+        .map(|id| (id, NodeRunState::default()))
+        .collect();
+    let now = RuleContext {
         project: &project,
-        local: &Local {
+        local: &LocalRunningState {
             nodes,
             ..Default::default()
         },
-        programs: &Programs::new(),
-        talks: &NO_TALKS,
+        programs: &ProgramStatuses::new(),
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let id = free_id(&now, "New");
@@ -399,18 +410,18 @@ fn a_new_id_is_nobodys_and_never_was() {
         })
         .collect();
     damaged.broken = (30..60)
-        .map(|n| Flaw {
-            place: Place::Node(format!("{n:04x}")),
+        .map(|n| FileProblem {
+            place: ChangeableFile::Node(format!("{n:04x}")),
             reason: "?".into(),
         })
         .collect();
     damaged.archived = damaged.nodes.split_off(0);
-    let trashed = Local {
+    let trashed = LocalRunningState {
         trashed: (60..62).map(|n| format!("{n:04x}")).collect(),
         ..now.local.clone()
     };
     let id = free_id(
-        &Now {
+        &RuleContext {
             project: &damaged,
             local: &trashed,
             ..now
@@ -429,7 +440,7 @@ fn kinds(kind: Kind, body: &str) -> Project {
 }
 
 /// What the menu says about these two, or nothing if it doesn't have them.
-fn offered(project: &Project, now: &Now) -> Vec<(Verb, Option<Refusal>)> {
+fn offered(project: &Project, now: &RuleContext) -> Vec<(Verb, Option<Refusal>)> {
     let actions = available(now, &project.nodes[0], "leads to", &Actor::User).into_iter();
     let ours = [Verb::Resume, Verb::Sleep, Verb::Recap];
     let actions = actions.filter(|action| ours.contains(&action.verb));
@@ -441,17 +452,22 @@ fn offered(project: &Project, now: &Now) -> Vec<(Verb, Option<Refusal>)> {
 #[test]
 fn an_agent_can_sleep_and_recap_or_resume() {
     let title = || "a".to_owned();
-    let (starting, off) = (local(&["a"]), Local::default());
+    let (starting, off) = (local(&["a"]), LocalRunningState::default());
     let mut on = starting.clone();
     on.nodes.get_mut("a").unwrap().socket = Some("/tmp/1.sock".into());
-    let offered = |kind, body, local: &Local, program: Option<Program>, talk, has_rex| {
+    let offered = |kind,
+                   body,
+                   local: &LocalRunningState,
+                   program: Option<ProgramStatus>,
+                   conversation_state,
+                   has_rex| {
         let project = kinds(kind, body);
         let programs = program.map(|program| (terminal_of("a"), program));
-        let now = Now {
+        let now = RuleContext {
             project: &project,
             local,
             programs: &programs.into_iter().collect(),
-            talks: &[("a".to_owned(), talk)].into(),
+            conversation_states: &[("a".to_owned(), conversation_state)].into(),
             has_rex,
         };
         let sleep = Command::Sleep { node: "a".into() };
@@ -461,29 +477,45 @@ fn an_agent_can_sleep_and_recap_or_resume() {
         }
         offered
     };
-    let agent = |body, local, program, talk| offered(Kind::Agent, body, local, program, talk, true);
+    let agent = |body, local, program, conversation_state| {
+        offered(Kind::Agent, body, local, program, conversation_state, true)
+    };
     assert_eq!(
-        agent("Text", &off, None, Talk::Here),
+        agent("Text", &off, None, ConversationState::Here),
         [(Verb::Resume, None)]
     );
-    assert_eq!(agent("", &off, None, Talk::New), [], "opening it does");
+    assert_eq!(
+        agent("", &off, None, ConversationState::New),
+        [],
+        "opening it does"
+    );
     let mut slept = local(&["a"]);
     slept.nodes.get_mut("a").unwrap().terminal = None;
-    for talk in [Talk::Here, Talk::New] {
-        assert_eq!(agent("", &slept, None, talk), [(Verb::Resume, None)]);
+    for conversation_state in [ConversationState::Here, ConversationState::New] {
+        assert_eq!(
+            agent("", &slept, None, conversation_state),
+            [(Verb::Resume, None)]
+        );
     }
     let expired = Some(Refusal::Expired { title: title() });
     for body in ["", "Text"] {
-        let resume = agent(body, &slept, None, Talk::Expired);
+        let resume = agent(body, &slept, None, ConversationState::Expired);
         assert_eq!(resume, [(Verb::Resume, expired.clone())]);
     }
     let elsewhere = Some(Refusal::Elsewhere { title: title() });
     assert_eq!(
-        agent("Text", &off, None, Talk::Elsewhere),
+        agent("Text", &off, None, ConversationState::Elsewhere),
         [(Verb::Resume, elsewhere)]
     );
     assert_eq!(
-        offered(Kind::Agent, "Text", &off, None, Talk::Here, false),
+        offered(
+            Kind::Agent,
+            "Text",
+            &off,
+            None,
+            ConversationState::Here,
+            false
+        ),
         [(Verb::Resume, Some(Refusal::NoRex))]
     );
 
@@ -504,37 +536,57 @@ fn an_agent_can_sleep_and_recap_or_resume() {
     };
     assert_eq!(command.to_string(), "\"a\" is running a command.");
     for (program, refused) in [
-        (Some(Program::Resting), None),
-        (Some(Program::Working(doing())), Some(working)),
+        (Some(ProgramStatus::Resting), None),
+        (Some(ProgramStatus::Working(doing())), Some(working)),
         (
-            Some(Program::Unsent),
+            Some(ProgramStatus::Unsent),
             Some(Refusal::Unsent { title: title() }),
         ),
         (None, Some(Refusal::Unknown)),
     ] {
-        let sleep = agent("Text", &on, program, Talk::Here);
+        let sleep = agent("Text", &on, program, ConversationState::Here);
         assert_eq!(sleep, [(Verb::Sleep, refused), (Verb::Recap, None)]);
     }
-    let early = agent("", &starting, Some(Program::Resting), Talk::New);
+    let early = agent(
+        "",
+        &starting,
+        Some(ProgramStatus::Resting),
+        ConversationState::New,
+    );
     assert_eq!(early, [(Verb::Sleep, None)], "it can't take messages yet");
-    let ended = agent("Text", &on, Some(Program::Ended), Talk::Here);
+    let ended = agent(
+        "Text",
+        &on,
+        Some(ProgramStatus::Ended),
+        ConversationState::Here,
+    );
     assert_eq!(ended, [(Verb::Sleep, None)], "nobody is there to write one");
-    let away = offered(Kind::Agent, "Text", &on, None, Talk::Here, false);
+    let away = offered(
+        Kind::Agent,
+        "Text",
+        &on,
+        None,
+        ConversationState::Here,
+        false,
+    );
     assert_eq!(away[1], (Verb::Recap, Some(Refusal::NoRex)));
     for kind in [Kind::Note, Kind::Terminal] {
-        let resting = Some(Program::Resting);
-        assert_eq!(offered(kind, "", &on, resting, Talk::New, true), []);
+        let resting = Some(ProgramStatus::Resting);
+        assert_eq!(
+            offered(kind, "", &on, resting, ConversationState::New, true),
+            []
+        );
     }
 }
 
 #[test]
 fn an_agent_cannot_put_itself_to_sleep_but_can_close_a_terminal() {
     let project = kinds(Kind::Terminal, "");
-    let now = Now {
+    let now = RuleContext {
         project: &project,
         local: &local(&["a"]),
-        programs: &[(terminal_of("a"), Program::Resting)].into(),
-        talks: &NO_TALKS,
+        programs: &[(terminal_of("a"), ProgramStatus::Resting)].into(),
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let sleep = |by: &str| apply(&now, Command::Sleep { node: "a".into() }, &agent(by));
@@ -549,12 +601,12 @@ fn an_agent_cannot_put_itself_to_sleep_but_can_close_a_terminal() {
 #[test]
 fn an_edge_moves_to_another_source_or_place_but_never_into_its_own_inside() {
     let project = project(&[("a", "b c d"), ("b", "e"), ("c", ""), ("d", ""), ("e", "")]);
-    let (local, programs) = (Local::default(), Programs::new());
-    let now = Now {
+    let (local, programs) = (LocalRunningState::default(), ProgramStatuses::new());
+    let now = RuleContext {
         project: &project,
         local: &local,
         programs: &programs,
-        talks: &NO_TALKS,
+        conversation_states: &NO_CONVERSATION_STATES,
         has_rex: true,
     };
     let moving = |from: &str, to: &str, moved| {

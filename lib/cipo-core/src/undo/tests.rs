@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    Command, Edit, Kind, Local, NewNode, Programs, Terminal, Version, project::tests::sample,
-    store, store::Done, store::load, store::trash_file,
+    Command, Edit, Kind, LocalRunningState, NewNode, ProgramStatuses, RexTerminalAddress, Version,
+    project::tests::sample, store, store::AppliedChange, store::load, store::trash_file,
 };
 use std::{fs, path::PathBuf};
 
@@ -9,13 +9,13 @@ fn claude(id: &str) -> Actor {
     Actor::Agent(id.into())
 }
 
-fn change(folder: &Path, command: Command, actor: &Actor) -> Done {
-    let programs = Programs::new();
+fn change(folder: &Path, command: Command, actor: &Actor) -> AppliedChange {
+    let programs = ProgramStatuses::new();
     let done = store::change(folder, command, actor, &programs);
     done.unwrap().unwrap()
 }
 
-fn delete(folder: &Path, id: &str, actor: &Actor) -> Undoable {
+fn delete(folder: &Path, id: &str, actor: &Actor) -> UndoableChange {
     let (node, seen) = (id.into(), None);
     let done = change(folder, Command::Delete { node, seen }, actor);
     done.loaded.undo[0].clone()
@@ -33,7 +33,7 @@ fn edit(folder: &Path, id: &str, title: &str) {
     change(folder, Command::Edit(edit), &Actor::User);
 }
 
-fn undo(folder: &Path, offer: &Undoable) -> Result<Done, Refusal> {
+fn undo(folder: &Path, offer: &UndoableChange) -> Result<AppliedChange, Refusal> {
     store::undo(folder, offer, &Actor::User).unwrap()
 }
 
@@ -96,7 +96,7 @@ fn a_deleted_node_comes_back_as_it_was() {
     }
 }
 
-fn ids(changes: &[Undoable]) -> Vec<&str> {
+fn ids(changes: &[UndoableChange]) -> Vec<&str> {
     changes.iter().map(|change| &change.node[..]).collect()
 }
 
@@ -157,7 +157,7 @@ fn a_node_that_led_to_a_later_deletion_is_still_offered() {
     assert_eq!(load(folder).unwrap().project.nodes.len(), 2);
 }
 
-fn rewrite(folder: &Path, id: &str, text: &str, actor: &Actor) -> Vec<Undoable> {
+fn rewrite(folder: &Path, id: &str, text: &str, actor: &Actor) -> Vec<UndoableChange> {
     let node = load(folder).unwrap().project.get(id).unwrap().clone();
     let edit = Edit {
         node: node.id.clone(),
@@ -222,7 +222,7 @@ fn a_note_that_came_with_an_edge_is_not_taken_back_once_it_is_used() {
         let edge = |node: &str, other| {
             Command::AddEdge(crate::NewEdge {
                 node: node.into(),
-                way: crate::Way::Out,
+                way: crate::EdgeDirection::Out,
                 other,
                 kind: "needs".into(),
                 line: None,
@@ -230,7 +230,7 @@ fn a_note_that_came_with_an_edge_is_not_taken_back_once_it_is_used() {
         };
         let made = change(
             folder,
-            edge("a", crate::Other::NewNote("New".into())),
+            edge("a", crate::OtherEnd::NewNote("New".into())),
             &Actor::User,
         );
         let project = &made.loaded.project;
@@ -244,7 +244,7 @@ fn a_note_that_came_with_an_edge_is_not_taken_back_once_it_is_used() {
         } else {
             change(
                 folder,
-                edge("d", crate::Other::Node(new.id.clone())),
+                edge("d", crate::OtherEnd::Node(new.id.clone())),
                 &Actor::User,
             );
         }
@@ -277,7 +277,7 @@ fn a_new_node_is_never_taken_back() {
 fn an_agent_undoes_only_its_own_and_the_user_everything() {
     let folder = shop();
     let folder = folder.path();
-    let by = |actor: Actor, offer: &Undoable| store::undo(folder, offer, &actor).unwrap();
+    let by = |actor: Actor, offer: &UndoableChange| store::undo(folder, offer, &actor).unwrap();
     for owner in [Actor::User, claude("d")] {
         let offer = delete(folder, "b", &owner);
         assert_eq!(by(claude("a"), &offer).unwrap_err(), Refusal::NotYours);
@@ -302,8 +302,8 @@ fn an_agent_does_not_override_what_was_chosen_later() {
     let offer = remove(claude("a")).undo[0].clone();
     let again = crate::NewEdge {
         node: "a".into(),
-        way: crate::Way::Out,
-        other: crate::Other::Node("c".into()),
+        way: crate::EdgeDirection::Out,
+        other: crate::OtherEnd::Node("c".into()),
         kind: "needs".into(),
         line: None,
     };
@@ -370,19 +370,19 @@ fn a_missing_or_damaged_log_offers_nothing_and_stops_nothing() {
     undo(folder, &offer).unwrap();
 }
 
-fn terminal() -> Terminal {
+fn terminal() -> RexTerminalAddress {
     ("s".to_owned(), "t".to_owned()).into()
 }
 
 /// "b" is deleted while it has a terminal that rests.
-fn delete_with_terminal(folder: &Path) -> Undoable {
-    Local::update(folder, |local| {
+fn delete_with_terminal(folder: &Path) -> UndoableChange {
+    LocalRunningState::update(folder, |local| {
         let running = local.nodes.entry("b".into()).or_default();
         running.terminal = Some(terminal());
         running.claude_session = Some("talk".into());
     })
     .unwrap();
-    let programs = [(terminal(), crate::Program::Resting)].into();
+    let programs = [(terminal(), crate::ProgramStatus::Resting)].into();
     let (node, seen) = ("b".into(), None);
     let command = Command::Delete { node, seen };
     let done = store::change(folder, command, &Actor::User, &programs);
@@ -426,13 +426,13 @@ fn only_the_terminal_of_the_node_that_is_back_stays_open() {
     let folder = shop();
     let folder = folder.path();
     let older = delete_with_terminal(folder);
-    Local::update(folder, |local| {
+    LocalRunningState::update(folder, |local| {
         let other = ("s".to_owned(), "other".to_owned()).into();
         local.nodes.entry("d".into()).or_default().terminal = Some(other);
     })
     .unwrap();
-    let other = Terminal::from(("s".to_owned(), "other".to_owned()));
-    let programs = [(other.clone(), crate::Program::Resting)].into();
+    let other = RexTerminalAddress::from(("s".to_owned(), "other".to_owned()));
+    let programs = [(other.clone(), crate::ProgramStatus::Resting)].into();
     let (node, seen) = ("d".into(), None);
     let command = Command::Delete { node, seen };
     let done = store::change(folder, command, &Actor::User, &programs);

@@ -1,7 +1,7 @@
 use crate::fs;
 use crate::{
-    edges::kinds::Hue, edges::kinds::Pattern, edges::sections, files::cipo_folder,
-    mistake::in_file, mistake::read_toml, mistake::unreadable,
+    edges::kinds::EdgeColor, edges::kinds::EdgeLinePattern, edges::sections, files::cipo_folder,
+    toml_errors::in_file, toml_errors::read_toml, toml_errors::unreadable,
 };
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -26,8 +26,8 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StoredLook {
-    pub line: Option<Pattern>,
-    pub color: Option<Hue>,
+    pub line: Option<EdgeLinePattern>,
+    pub color: Option<EdgeColor>,
 }
 
 impl Default for Settings {
@@ -77,13 +77,13 @@ impl Settings {
 
 /// What the settings screen changes. Each value is written only where it differs from the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Chosen {
+pub struct SettingsScreenValues {
     pub max_working_agents: usize,
     pub sleep_after_minutes: Option<u32>,
 }
 
 /// The file's text with these values, and its comments and everything else as they were.
-pub(crate) fn with_chosen(old: Option<&str>, chosen: Chosen) -> Result<String> {
+pub(crate) fn with_chosen(old: Option<&str>, chosen: SettingsScreenValues) -> Result<String> {
     let mut document: toml_edit::DocumentMut = old.unwrap_or_default().parse()?;
     let max = i64::try_from(chosen.max_working_agents)?;
     if chosen.max_working_agents == Settings::default().max_working_agents {
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn chosen_values_go_into_the_file_and_its_comments_stay() {
         let old = "# Ours\nmax_working_agents = 3 # not more\n\n[edges.needs]\nline = \"dots\"\n";
-        let chosen = |max, sleep| Chosen {
+        let chosen = |max, sleep| SettingsScreenValues {
             max_working_agents: max,
             sleep_after_minutes: sleep,
         };
@@ -161,8 +161,8 @@ mod tests {
     fn a_look_has_names_and_a_mistake_names_its_line() {
         let text = "[edges.\"depends on\"]\nline = \"dash-two-dots\"\ncolor = \"lavender\"\n";
         let look = Settings::parse(text).unwrap().edges["depends on"];
-        assert_eq!(look.line, Some(Pattern::DashTwoDots));
-        assert_eq!(look.color, Some(Hue::Lavender));
+        assert_eq!(look.line, Some(EdgeLinePattern::DashTwoDots));
+        assert_eq!(look.color, Some(EdgeColor::Lavender));
         for (right, wrong, line) in [
             ("dash-two-dots", "wavy", "line 2"),
             ("lavender", "#cdbbff", "line 3"),

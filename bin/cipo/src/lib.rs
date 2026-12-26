@@ -10,10 +10,10 @@
 //! gives it a stand-in, as the mock in `mock/` does.
 
 mod app;
+mod auto_sleep;
 mod backend;
 #[cfg(feature = "native")]
 mod config;
-mod dozing;
 mod dragging;
 mod edges;
 mod editing;
@@ -22,7 +22,7 @@ mod programs;
 mod search;
 #[cfg(feature = "native")]
 mod terminal;
-mod undo;
+mod undo_toast;
 mod update;
 mod view;
 #[cfg(feature = "native")]
@@ -42,13 +42,13 @@ pub use cipo_ui as ui;
 #[cfg(feature = "native")]
 pub use config::Config;
 pub use edges::TableMessage;
-pub use programs::{Ask, Doing, News, Seen};
+pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use programs::{
     agree_on_name, ask_programs, check_message, close_terminal, follow_session, note_turn,
     start_agent, start_terminal, stop,
 };
-pub use update::{Failed, Message, Place};
+pub use update::{Failed, Message, TextClick};
 pub use view::Focus;
 
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.

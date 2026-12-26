@@ -17,17 +17,17 @@ pub(crate) fn message_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RECAP;
+    use crate::RECAP_PROMPT;
     use serde_json::Value;
 
     #[test]
     fn a_message_is_one_line_with_the_whole_text_from_cipo() {
-        let line = message_line(RECAP);
+        let line = message_line(RECAP_PROMPT);
         assert_eq!(line.find('\n'), Some(line.len() - 1));
         let message: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(message["type"], "user");
         let content = message["message"]["content"].as_str().unwrap();
-        assert!(content.contains(RECAP) && content.contains("from-name=\"cipo\""));
+        assert!(content.contains(RECAP_PROMPT) && content.contains("from-name=\"cipo\""));
         assert!(!content.contains("from=") && !content.contains("from-mode"));
         assert!(message.get("from").is_none());
     }
