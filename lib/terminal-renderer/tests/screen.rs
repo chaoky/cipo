@@ -5,7 +5,7 @@ use std::{
     sync::mpsc::{Receiver, channel},
     time::Duration,
 };
-use term::{Event, Frame, Screen};
+use terminal_renderer::{Event, Frame, Screen};
 
 const NONCE: u64 = 42;
 

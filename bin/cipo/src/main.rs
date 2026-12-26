@@ -28,7 +28,7 @@ fn main() -> Result<()> {
     match first {
         Some(arg) if arg == "mcp" => {
             let config = Arc::new(Config::new(project()?)?);
-            mcp_client::serve(mcp_client::Tools {
+            mcp_tools_server::serve(mcp_tools_server::Tools {
                 project: config.project.clone(),
                 node: read(harness_client::NODE)?,
                 start_agent: {

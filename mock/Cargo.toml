@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 app = { package = "cipo", path = "../bin/cipo", default-features = false }
 anyhow = "1"
-cipo-core = { path = "../lib/core" }
+cipo-core = { path = "../lib/cipo-core" }
 fontdue = "0.9"
 slint = "1.19.1"
 

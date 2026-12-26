@@ -5,7 +5,7 @@ use cipo::{
 };
 use cipo_core::{Actor, Command, Local, Program, Programs, store};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
-use mcp_client::Readiness;
+use mcp_tools_server::Readiness;
 use rex_client::testing::Server;
 use slint::ComponentHandle;
 use std::{fs, time::Duration};

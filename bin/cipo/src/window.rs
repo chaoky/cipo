@@ -52,7 +52,7 @@ impl Window {
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
-        Theme::get(&window.ui).set_mono(term::installed_font("monospace").into());
+        Theme::get(&window.ui).set_mono(terminal_renderer::installed_font("monospace").into());
         let cipo = window.cipo();
         cipo.set_card_width(layout::CARD.width);
         cipo.set_card_height(layout::CARD.height);

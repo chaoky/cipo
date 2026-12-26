@@ -1,5 +1,5 @@
 [package]
-name = "mcp-client"
+name = "mcp-tools-server"
 version.workspace = true
 edition.workspace = true
 description = "The MCP server behind `cipo mcp`, which lets agents search, read and change nodes"

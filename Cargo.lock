@@ -769,14 +769,14 @@ dependencies = [
  "cipo-ui",
  "harness-client",
  "i-slint-backend-testing",
- "mcp-client",
+ "mcp-tools-server",
  "notify",
  "rex-client",
  "rustix 1.1.7",
  "serde_json",
  "slint",
  "tempfile",
- "term",
+ "terminal-renderer",
  "tokio",
 ]
 
@@ -3121,7 +3121,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mcp-client"
+name = "mcp-tools-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -5356,7 +5356,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "term"
+name = "terminal-renderer"
 version = "0.1.0"
 dependencies = [
  "anyhow",

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::{path::PathBuf, sync::Arc};
 #[cfg(feature = "native")]
-use term::Screen;
+use terminal_renderer::Screen;
 
 pub enum News {
     Online,

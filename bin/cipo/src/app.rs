@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 #[cfg(feature = "native")]
-use term::Event;
+use terminal_renderer::Event;
 #[cfg(feature = "native")]
 use tokio::sync::mpsc::UnboundedSender;
 

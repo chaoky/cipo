@@ -18,7 +18,7 @@ fn main() -> Result<()> {
     })?;
     terminal.vt_write(text.replace('\n', "\r\n").as_bytes());
 
-    let mut renderer = term::Renderer::new("monospace", size)?;
+    let mut renderer = terminal_renderer::Renderer::new("monospace", size)?;
     renderer.draw(&terminal)?;
     let pixels = renderer.images().concat();
     let cell = renderer.cell();

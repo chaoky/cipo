@@ -30,7 +30,7 @@ fn main() -> Result<()> {
     })?;
     let screen: Vec<_> = (0..60).map(dense_line).collect();
     terminal.vt_write(screen.join("\r\n").as_bytes());
-    let mut renderer = term::Renderer::new("monospace", 16.)?;
+    let mut renderer = terminal_renderer::Renderer::new("monospace", 16.)?;
     renderer.draw(&terminal)?;
 
     let full = (0..ROUNDS).map(|_| {

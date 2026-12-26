@@ -10,7 +10,7 @@ use cipo_core::{
     Actor, Command, Edit, Local, Names, Programs, Project, agree, session_name, store, title_in,
 };
 use harness_client::Opened;
-use mcp_client::{Readiness, Started};
+use mcp_tools_server::{Readiness, Started};
 use rex_client::{Activity, Block, Client, Event, Events, Status};
 use std::{
     path::{Path, PathBuf},

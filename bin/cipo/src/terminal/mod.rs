@@ -20,7 +20,7 @@ use slint::{
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use term::{Event, Frame, Link, Screen};
+use terminal_renderer::{Event, Frame, Link, Screen};
 use tokio::sync::mpsc::UnboundedSender;
 
 const FONT: &str = "monospace";

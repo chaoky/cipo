@@ -15,10 +15,10 @@ default = ["native"]
 # browser too, and runs with a stand-in for Rex (see `backend`).
 native = [
     "dep:harness-client",
-    "dep:mcp-client",
+    "dep:mcp-tools-server",
     "dep:notify",
     "dep:rustix",
-    "dep:term",
+    "dep:terminal-renderer",
     "dep:tokio",
     "rex-client/client",
 ]
@@ -29,7 +29,7 @@ live-preview = ["slint/live-preview"]
 [dependencies]
 anyhow = { workspace = true }
 harness-client = { workspace = true, optional = true }
-mcp-client = { workspace = true, optional = true }
+mcp-tools-server = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 rex-client = { workspace = true }
 rustix = { workspace = true, optional = true }
@@ -37,7 +37,7 @@ serde_json = { workspace = true }
 slint = { workspace = true }
 cipo-core = { workspace = true }
 cipo-ui = { workspace = true }
-term = { workspace = true, optional = true }
+terminal-renderer = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]

@@ -1,5 +1,5 @@
 [package]
-name = "term"
+name = "terminal-renderer"
 version.workspace = true
 edition.workspace = true
 description = "A terminal's screen: state from ghostty-vt, drawn to one image per row"
