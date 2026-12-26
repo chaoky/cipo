@@ -1,6 +1,6 @@
 //! A Rex server for one test, apart from the user's own, and a connection to it that can be cut.
 
-use crate::{Block, Client, Program, Spawn};
+use crate::{Block, Client, ProgramToRun, SpawnRequest};
 use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::{
@@ -203,10 +203,10 @@ impl Relay {
 }
 
 /// A plain shell that behaves the same on every computer.
-pub fn plain_shell() -> Spawn {
-    Spawn {
+pub fn plain_shell() -> SpawnRequest {
+    SpawnRequest {
         label: "test".into(),
-        program: Program::Direct(vec!["/bin/sh".into()]),
+        program: ProgramToRun::Direct(vec!["/bin/sh".into()]),
         env: vec![("PS1".into(), "$ ".into()), ("ENV".into(), String::new())],
         ..Default::default()
     }

@@ -1,7 +1,7 @@
 //! A running agent whose file breaks, on a real Rex server.
 
 use cipo::{App, Config, Message, start_agent, ui::Cipo};
-use cipo_core::{Local, Terminal, Verb};
+use cipo_core::{LocalRunningState, RexTerminalAddress, Verb};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex_client::{Client, testing::Server};
 use slint::{ComponentHandle, Model};
@@ -25,8 +25,8 @@ async fn until(what: &str, is_true: impl Fn() -> bool) {
     panic!("waited too long until {what}");
 }
 
-fn terminal(folder: &Path, id: &str) -> Option<Terminal> {
-    let local = Local::load(folder).unwrap();
+fn terminal(folder: &Path, id: &str) -> Option<RexTerminalAddress> {
+    let local = LocalRunningState::load(folder).unwrap();
     local.nodes.get(id)?.terminal.clone()
 }
 

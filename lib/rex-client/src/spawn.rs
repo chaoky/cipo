@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 /// What to run in a new terminal.
 #[derive(Clone, Debug, Default)]
-pub struct Spawn {
+pub struct SpawnRequest {
     pub label: String,
-    pub program: Program,
+    pub program: ProgramToRun,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
     pub size: Option<Size>,
@@ -14,13 +14,13 @@ pub struct Spawn {
 }
 
 #[derive(Clone, Debug)]
-pub enum Program {
+pub enum ProgramToRun {
     /// Run by the user's own shell, so that it's found as it would be in a terminal.
     InShell(Vec<String>),
     Direct(Vec<String>),
 }
 
-impl Default for Program {
+impl Default for ProgramToRun {
     /// Just the shell.
     fn default() -> Self {
         Self::InShell(vec![])
@@ -37,7 +37,7 @@ pub struct Theme {
     pub cursor: Rgb,
 }
 
-impl Spawn {
+impl SpawnRequest {
     /// Rex's options, without those that keep their default.
     pub(crate) fn options(&self) -> Value {
         let always = json!({
@@ -52,7 +52,7 @@ impl Spawn {
     }
 }
 
-impl Program {
+impl ProgramToRun {
     fn json(&self) -> Value {
         match self {
             Self::InShell(command) if command.is_empty() => json!({}),
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn leaves_out_what_keeps_its_default() {
-        let options = Spawn::default().options();
+        let options = SpawnRequest::default().options();
         for name in ["command", "shell", "login", "size", "theme"] {
             assert!(options.get(name).is_none(), "{name}");
         }
@@ -103,8 +103,8 @@ mod tests {
 
     #[test]
     fn a_direct_program_needs_no_login() {
-        let spawn = Spawn {
-            program: Program::Direct(vec!["top".into()]),
+        let spawn = SpawnRequest {
+            program: ProgramToRun::Direct(vec!["top".into()]),
             theme: Some(Theme {
                 foreground: [255, 227, 233],
                 background: [33, 6, 18],

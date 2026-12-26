@@ -8,14 +8,15 @@ use super::{
 use crate::Config;
 use anyhow::{Context, Result, bail, ensure};
 use cipo_core::{
-    Kind, Loaded, Local, Node, Project, Refusal, Running, Talk, Terminal,
-    locks::{Held, try_hold},
+    ConversationState, Kind, LoadedProject, LocalRunningState, Node, NodeRunState, Project,
+    Refusal, RexTerminalAddress, conversation_state,
+    locks::{NodeProgramLock, try_lock_node_program},
     session_name,
     store::{self, Started},
-    talk, write_local,
+    write_local,
 };
-use harness_client::{Agent, Conversation};
-use rex_client::{Activity, Block, Client, Program, Session, Size, Spawn, Theme};
+use harness_client::{AgentLaunch, Conversation};
+use rex_client::{Activity, Block, Client, ProgramToRun, Session, Size, SpawnRequest, Theme};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -25,7 +26,7 @@ use std::{
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What to start.
-pub(super) struct Wanted<'a> {
+pub(super) struct StartRequest<'a> {
     pub id: &'a str,
     /// The node and its folder as they were last read, for when its file can't be read now.
     pub known: Option<(&'a Node, &'a Path)>,
@@ -33,7 +34,7 @@ pub(super) struct Wanted<'a> {
     pub theme: Option<Theme>,
 }
 
-impl<'a> Wanted<'a> {
+impl<'a> StartRequest<'a> {
     pub(super) fn new(id: &'a str) -> Self {
         Self {
             id,
@@ -45,7 +46,7 @@ impl<'a> Wanted<'a> {
 }
 
 /// A node's program, whoever started it.
-pub(super) struct On {
+pub(super) struct StartedProgram {
     pub node: Node,
     pub block: Block,
     pub claude_session: Option<String>,
@@ -57,19 +58,19 @@ pub(super) async fn start(
     config: &Config,
     client: &Client,
     session: &Session,
-    wanted: Wanted<'_>,
-) -> Result<On> {
+    wanted: StartRequest<'_>,
+) -> Result<StartedProgram> {
     let _held = hold_program(config, wanted.id).await?;
     let (node, dir, local) = find(config, &wanted)?;
     let saved = local.nodes.get(&node.id);
     let terminal = saved.and_then(|saved| saved.terminal.as_ref());
     let block = terminal
-        .filter(|_| local.rex == session.server)
+        .filter(|_| local.rex_server_id == session.server)
         .map(from_saved);
     if let Some(block) = &block
         && is_running(client, session, block).await?
     {
-        return Ok(On {
+        return Ok(StartedProgram {
             claude_session: saved.and_then(|saved| saved.claude_session.clone()),
             block: block.clone(),
             node,
@@ -77,7 +78,7 @@ pub(super) async fn start(
     }
     // First what can be refused, so that the last screen stays.
     let conversation = conversation(config, &node, saved)?;
-    let spawn = Spawn {
+    let spawn = SpawnRequest {
         size: wanted.size,
         theme: wanted.theme,
         ..spawn(config, &node, folder(&node, dir)?, conversation.as_ref())?
@@ -96,7 +97,7 @@ pub(super) async fn start(
         is_new,
     };
     note_started(config, client, session, &node.id, started).await?;
-    Ok(On {
+    Ok(StartedProgram {
         node,
         block,
         claude_session,
@@ -112,16 +113,16 @@ async fn is_running(client: &Client, session: &Session, block: &Block) -> Result
 pub async fn start_terminal(config: &Config, id: &str) -> Result<()> {
     let (client, _events) = Client::connect(&config.socket).await?;
     let session = client.open_session(SESSION).await?;
-    start(config, &client, &session, Wanted::new(id))
+    start(config, &client, &session, StartRequest::new(id))
         .await
         .map(drop)
 }
 
 /// Whoever has this is the only one who starts or closes the node's program.
-pub(super) async fn hold_program(config: &Config, id: &str) -> Result<Held> {
+pub(super) async fn hold_program(config: &Config, id: &str) -> Result<NodeProgramLock> {
     let since = Instant::now();
     loop {
-        if let Some(held) = try_hold(&config.project, id)? {
+        if let Some(held) = try_lock_node_program(&config.project, id)? {
             return Ok(held);
         }
         if since.elapsed() >= PATIENCE {
@@ -141,9 +142,9 @@ fn who_is_busy(project: Option<&Project>, id: &str) -> String {
 }
 
 /// The node as it is now, and makes sure that its terminal isn't about to be closed.
-fn find(config: &Config, wanted: &Wanted) -> Result<(Node, PathBuf, Local)> {
+fn find(config: &Config, wanted: &StartRequest) -> Result<(Node, PathBuf, LocalRunningState)> {
     match store::settle(&config.project) {
-        Ok(Loaded { project, local, .. }) => match (project.find(wanted.id), wanted.known) {
+        Ok(LoadedProject { project, local, .. }) => match (project.find(wanted.id), wanted.known) {
             (Ok(node), _) if project.archived(&node.id).is_some() => {
                 let title = node.title.clone();
                 bail!(Refusal::Archived { title })
@@ -156,7 +157,11 @@ fn find(config: &Config, wanted: &Wanted) -> Result<(Node, PathBuf, Local)> {
         // While the nodes can't be read, nobody closes anything.
         Err(error) => {
             let (node, dir) = wanted.known.ok_or(error)?;
-            Ok((node.clone(), dir.to_owned(), Local::load(&config.project)?))
+            Ok((
+                node.clone(),
+                dir.to_owned(),
+                LocalRunningState::load(&config.project)?,
+            ))
         }
     }
 }
@@ -165,7 +170,7 @@ fn find(config: &Config, wanted: &Wanted) -> Result<(Node, PathBuf, Local)> {
 fn conversation(
     config: &Config,
     node: &Node,
-    saved: Option<&Running>,
+    saved: Option<&NodeRunState>,
 ) -> Result<Option<Conversation>> {
     match node.kind {
         Kind::Agent => {}
@@ -176,7 +181,7 @@ fn conversation(
     let has_transcript = id.is_some_and(|id| {
         config
             .harness
-            .transcripts(&config.harness_folder)
+            .transcript_ids(&config.harness_folder)
             .contains(id)
     });
     if let Some(from) = saved.and_then(|saved| saved.fork_of.clone())
@@ -188,11 +193,11 @@ fn conversation(
         return Ok(Some(Conversation::Fork { from, id }));
     }
     let title = node.title.clone();
-    match (talk(node, saved, has_transcript), id) {
-        (Talk::Here, Some(id)) => Ok(Some(Conversation::Old(id.clone()))),
-        (Talk::Here | Talk::New, _) => Ok(Some(Conversation::fresh())),
-        (Talk::Expired, _) => bail!(Refusal::Expired { title }),
-        (Talk::Elsewhere, _) => bail!(Refusal::Elsewhere { title }),
+    match (conversation_state(node, saved, has_transcript), id) {
+        (ConversationState::Here, Some(id)) => Ok(Some(Conversation::Old(id.clone()))),
+        (ConversationState::Here | ConversationState::New, _) => Ok(Some(Conversation::fresh())),
+        (ConversationState::Expired, _) => bail!(Refusal::Expired { title }),
+        (ConversationState::Elsewhere, _) => bail!(Refusal::Elsewhere { title }),
     }
 }
 
@@ -215,9 +220,9 @@ async fn close_what_is_left(
     config: &Config,
     client: &Client,
     session: &Session,
-    own: Option<&Terminal>,
+    own: Option<&RexTerminalAddress>,
 ) -> Result<()> {
-    for terminal in Local::load(&config.project)?.closing {
+    for terminal in LocalRunningState::load(&config.project)?.closing {
         let closed = close_noted(config, client, session, &terminal).await;
         if own == Some(&terminal) {
             closed.context("an older terminal is still open")?;
@@ -228,7 +233,7 @@ async fn close_what_is_left(
 
 /// Before the new one starts, because its hook can note the new socket at any time after that.
 fn forget_program(config: &Config, id: &str) -> Result<()> {
-    Local::update(&config.project, |local| {
+    LocalRunningState::update(&config.project, |local| {
         if let Some(running) = local.nodes.get_mut(id) {
             running.lose_program();
         }
@@ -242,14 +247,14 @@ fn spawn(
     node: &Node,
     dir: PathBuf,
     conversation: Option<&Conversation>,
-) -> Result<Spawn> {
+) -> Result<SpawnRequest> {
     let (own, env) = match conversation {
         Some(conversation) => agent(config, node, conversation)?,
         None => (shell(&config.shell), vec![]),
     };
-    Ok(Spawn {
+    Ok(SpawnRequest {
         label: node.title.clone(),
-        program: config.stand_in.clone().map_or(own, Program::Direct),
+        program: config.stand_in.clone().map_or(own, ProgramToRun::Direct),
         cwd: dir,
         env,
         ..Default::default()
@@ -258,7 +263,7 @@ fn spawn(
 
 type Env = Vec<(String, String)>;
 
-fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(Program, Env)> {
+fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(ProgramToRun, Env)> {
     let folder = config.harness.setup_folder();
     for file in config.harness.setup_files(&config.cipo) {
         write_local(
@@ -272,7 +277,7 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
         |_| node.title.clone(),
         |project| session_name(&project, node),
     );
-    let agent = Agent {
+    let agent = AgentLaunch {
         node: &node.id,
         title: &name,
         project: &config.project,
@@ -282,14 +287,14 @@ fn agent(config: &Config, node: &Node, conversation: &Conversation) -> Result<(P
         conversation,
     };
     let command = config.harness.command(&agent);
-    Ok((Program::InShell(command), agent.env()))
+    Ok((ProgramToRun::InShell(command), agent.env()))
 }
 
 /// Many shells join a running tmux as they start, and then every terminal here would show the user's
 /// own session. They leave that out when TMUX is set. Rex removes it from the environment, so `env`
 /// sets it after Rex. While it's empty, tmux itself still works.
-fn shell(shell: &str) -> Program {
-    Program::Direct(
+fn shell(shell: &str) -> ProgramToRun {
+    ProgramToRun::Direct(
         ["/usr/bin/env", "TMUX=", shell, "-l"]
             .map(Into::into)
             .into(),
@@ -314,7 +319,7 @@ mod tests {
 
     #[test]
     fn a_shell_stays_out_of_tmux() {
-        let Program::Direct(command) = shell("/bin/fish") else {
+        let ProgramToRun::Direct(command) = shell("/bin/fish") else {
             panic!("another shell would run it, and that one could join tmux");
         };
         assert_eq!(command, ["/usr/bin/env", "TMUX=", "/bin/fish", "-l"]);

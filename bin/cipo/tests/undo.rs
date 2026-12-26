@@ -3,7 +3,7 @@
 mod shop;
 
 use cipo::{App, Config, Message, ui::Keyboard};
-use cipo_core::{Edge, Local, Terminal};
+use cipo_core::{Edge, LocalRunningState, RexTerminalAddress};
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{
@@ -793,11 +793,11 @@ fn with_an_agent_that_is_on() -> Shop {
     shop
 }
 
-fn set_terminal(shop: &Shop, terminal: Option<Terminal>) {
-    let change = |local: &mut Local| {
+fn set_terminal(shop: &Shop, terminal: Option<RexTerminalAddress>) {
+    let change = |local: &mut LocalRunningState| {
         local.nodes.entry("g".into()).or_default().terminal = terminal;
     };
-    Local::update(shop.folder.path(), change).unwrap();
+    LocalRunningState::update(shop.folder.path(), change).unwrap();
     shop.reload();
 }
 

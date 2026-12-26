@@ -1,10 +1,10 @@
 //! From Slint's keys to Rex's.
 
-use rex_client::{Action, Key, Mods};
+use rex_client::{Action, Key, Modifiers};
 use slint::platform::Key as Named;
 
 /// Rex's version of a key, or `None` for keys that mean nothing by themselves, such as Shift.
-pub(super) fn key(text: &str, mods: Mods, action: Action) -> Option<Key> {
+pub(super) fn key(text: &str, mods: Modifiers, action: Action) -> Option<Key> {
     let first = text.chars().next()?;
     if let Some(name) = name(first) {
         // Slint has a key of its own for this one.
@@ -12,7 +12,7 @@ pub(super) fn key(text: &str, mods: Mods, action: Action) -> Option<Key> {
         return Some(Key {
             name: Some(name),
             text: String::new(),
-            mods: Mods {
+            mods: Modifiers {
                 shift: mods.shift || backtab,
                 ..mods
             },
@@ -84,7 +84,7 @@ mod tests {
 
     fn named(key: Named) -> Option<Key> {
         let text = char::from(key).to_string();
-        super::key(&text, Mods::default(), Action::Press)
+        super::key(&text, Modifiers::default(), Action::Press)
     }
 
     #[test]
@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn text_is_typed() {
         for text in ["a", "é", "€", "日本"] {
-            let typed = key(text, Mods::default(), Action::Press).unwrap();
+            let typed = key(text, Modifiers::default(), Action::Press).unwrap();
             assert_eq!((typed.name, &typed.text[..]), (None, text));
         }
     }

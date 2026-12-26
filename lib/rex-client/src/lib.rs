@@ -1,7 +1,7 @@
 //! A client for Rex, which keeps shells and agents running while Cipó is closed.
 //!
 //! [`Client`] is one control connection: requests, answers and [`Event`]s. A terminal's output comes
-//! over a second connection, a [`Stream`], as bytes for the `term` crate. Rex speaks JSON, and that
+//! over a second connection, a [`TerminalOutputStream`], as bytes for the `terminal-renderer` crate. Rex speaks JSON, and that
 //! stays in here.
 //!
 //! Without the `client` feature only the types are here: what the window and a stand-in for Rex agree
@@ -24,8 +24,8 @@ pub mod testing;
 #[cfg(feature = "client")]
 pub use client::{Client, Events, socket_path};
 pub use event::Event;
-pub use input::{Action, Button, Input, Key, Mods, Mouse, Place};
-pub use spawn::{Program, Rgb, Spawn, Theme};
+pub use input::{Action, Button, CellPosition, Input, Key, Modifiers, Mouse};
+pub use spawn::{ProgramToRun, Rgb, SpawnRequest, Theme};
 #[cfg(feature = "client")]
-pub use stream::Stream;
+pub use stream::TerminalOutputStream;
 pub use terminal::{Activity, Block, Session, Size, Status};

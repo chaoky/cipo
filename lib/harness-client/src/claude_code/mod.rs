@@ -7,7 +7,8 @@ pub(crate) use message::message_line;
 pub(crate) use screen::has_unsent_text;
 
 use crate::{
-    Agent, Conversation, Hook, MESSAGE_COMMAND, Opened, SESSION_COMMAND, SetupFile, TURN_COMMAND,
+    AgentLaunch, Conversation, Hook, MESSAGE_COMMAND, OpenedConversation, SESSION_COMMAND,
+    SetupFile, TURN_COMMAND,
 };
 use serde_json::{Value, json};
 use std::{
@@ -21,7 +22,7 @@ pub(crate) const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 /// Where its plugin is written.
 pub(crate) const SETUP_FOLDER: &str = "claude-plugin";
 
-pub(crate) fn command(agent: &Agent) -> Vec<String> {
+pub(crate) fn command(agent: &AgentLaunch) -> Vec<String> {
     let tools = tools(agent);
     let setup = agent.setup.to_string_lossy();
     let rest = [
@@ -50,7 +51,7 @@ fn options(conversation: &Conversation) -> Vec<&str> {
 
 /// Tells Claude Code to start `cipo mcp` for this node, and to have its tools at hand without searching for
 /// them.
-fn tools(agent: &Agent) -> String {
+fn tools(agent: &AgentLaunch) -> String {
     let env: BTreeMap<_, _> = agent.env().into_iter().collect();
     json!({ "mcpServers": { "cipo": {
         "command": agent.cipo,
@@ -91,9 +92,9 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-pub(crate) fn opened(hook_input: &str) -> Option<Opened> {
+pub(crate) fn opened(hook_input: &str) -> Option<OpenedConversation> {
     let input: Value = serde_json::from_str(hook_input).ok()?;
-    Some(Opened {
+    Some(OpenedConversation {
         session: session_of(hook_input)?,
         is_new: input["source"] == "startup" || input["source"] == "clear",
     })
@@ -141,14 +142,14 @@ pub(crate) fn refusal(reason: &str) -> String {
     .to_string()
 }
 
-pub(crate) fn folder() -> PathBuf {
+pub(crate) fn data_folder() -> PathBuf {
     let own = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     own.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".claude"))
 }
 
 /// Transcripts are in one folder per working directory, whose name Claude Code makes up, so this looks in all
 /// of them.
-pub(crate) fn transcripts(config: &Path) -> BTreeSet<String> {
+pub(crate) fn transcript_ids(config: &Path) -> BTreeSet<String> {
     let folders = fs::read_dir(config.join("projects"));
     let folders = folders.into_iter().flatten().flatten();
     let files = folders.filter_map(|folder| fs::read_dir(folder.path()).ok());
@@ -161,10 +162,10 @@ pub(crate) fn transcripts(config: &Path) -> BTreeSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Harness, NODE, PROJECT, SOCKET};
+    use crate::{Harness, NODE_ENV_VAR, PROJECT_ENV_VAR, REX_SOCKET_ENV_VAR};
 
     fn command(conversation: &Conversation) -> Vec<String> {
-        let agent = Agent {
+        let agent = AgentLaunch {
             node: "7f3a",
             title: "Email \"receipts\"",
             project: Path::new("/home/me/my shop"),
@@ -216,9 +217,9 @@ mod tests {
         assert_eq!(command[7..], ["--plugin-dir", "/plugin"]);
         assert_eq!(server["command"], "/bin/cipo");
         assert_eq!(server["args"], json!(["mcp"]));
-        assert_eq!(server["env"][NODE], "7f3a");
-        assert_eq!(server["env"][SOCKET], "/run/rex.sock");
-        assert_eq!(server["env"][PROJECT], "/home/me/my shop");
+        assert_eq!(server["env"][NODE_ENV_VAR], "7f3a");
+        assert_eq!(server["env"][REX_SOCKET_ENV_VAR], "/run/rex.sock");
+        assert_eq!(server["env"][PROJECT_ENV_VAR], "/home/me/my shop");
     }
 
     #[test]
@@ -237,7 +238,7 @@ mod tests {
         let hook = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0];
         assert_eq!(hook["command"], r"'/it'\''s here/cipo' turn");
         let input = r#"{"session_id":"0-1","source":"clear"}"#;
-        let cleared = Opened {
+        let cleared = OpenedConversation {
             session: "0-1".into(),
             is_new: true,
         };
@@ -261,13 +262,13 @@ mod tests {
     #[test]
     fn finds_a_transcript_in_any_folder() {
         let config = tempfile::tempdir().unwrap();
-        assert!(transcripts(config.path()).is_empty());
+        assert!(transcript_ids(config.path()).is_empty());
         let folder = config.path().join("projects/-home-me");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("abc.jsonl"), "").unwrap();
         fs::write(folder.join("abc.json"), "").unwrap();
         fs::create_dir_all(config.path().join("projects/-home/memory")).unwrap();
-        assert_eq!(transcripts(config.path()), ["abc".to_owned()].into());
+        assert_eq!(transcript_ids(config.path()), ["abc".to_owned()].into());
     }
 
     #[test]

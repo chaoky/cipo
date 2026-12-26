@@ -6,21 +6,21 @@ mod keys;
 mod links;
 
 use crate::{
-    programs::{Ask, View},
+    programs::{ConnectionRequest, ShownTerminal},
     ui::AppWindow,
     view::Focus,
 };
 use cipo_core::Node;
-use input::{Act, Mode, Pointer, Wheel};
+use input::{Mode, Pointer, TerminalAction, Wheel};
 use links::{Opening, opening};
-use rex_client::{Input, Place, Size};
+use rex_client::{CellPosition, Input, Size};
 use slint::ComponentHandle;
 use slint::{
     Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use term::{Event, Frame, Link, Screen};
+use terminal_renderer::{Event, Frame, Link, TerminalThread};
 use tokio::sync::mpsc::UnboundedSender;
 
 const FONT: &str = "monospace";
@@ -37,8 +37,8 @@ pub(crate) struct Unreadable {
 
 pub(crate) struct Pane {
     window: Weak<AppWindow>,
-    screen: Arc<Screen>,
-    ask: UnboundedSender<Ask>,
+    screen: Arc<TerminalThread>,
+    ask: UnboundedSender<ConnectionRequest>,
     /// One picture per row.
     pub rows: Rc<VecModel<Image>>,
     state: RefCell<State>,
@@ -83,9 +83,9 @@ impl State {
         grid::fit(self.area, self.cell?)
     }
 
-    fn place(&self, at: (f32, f32)) -> Place {
+    fn place(&self, at: (f32, f32)) -> CellPosition {
         self.size()
-            .map_or_else(Place::default, |size| grid::place(size, at))
+            .map_or_else(CellPosition::default, |size| grid::place(size, at))
     }
 
     /// Forgets the terminal that was on the screen.
@@ -101,12 +101,12 @@ impl State {
 impl Pane {
     pub(crate) fn new(
         window: Weak<AppWindow>,
-        ask: UnboundedSender<Ask>,
+        ask: UnboundedSender<ConnectionRequest>,
         events: impl Fn(Event) + Send + 'static,
     ) -> Self {
         Self {
             window,
-            screen: Arc::new(Screen::new(FONT.into(), FONT_SIZE, events)),
+            screen: Arc::new(TerminalThread::new(FONT.into(), FONT_SIZE, events)),
             ask,
             rows: Rc::default(),
             state: RefCell::new(State {
@@ -137,7 +137,7 @@ impl Pane {
             }
             _ if current.is_some() => {
                 self.begin(None);
-                self.ask(Ask::Leave);
+                self.ask(ConnectionRequest::Leave);
             }
             _ => {}
         }
@@ -156,7 +156,7 @@ impl Pane {
             return;
         };
         match state.sent.replace(size) {
-            None => self.ask(Ask::View(Box::new(View {
+            None => self.ask(ConnectionRequest::View(Box::new(ShownTerminal {
                 number: state.number,
                 node: showing.node,
                 dir: showing.dir,
@@ -164,7 +164,7 @@ impl Pane {
                 size,
                 screen: self.screen.clone(),
             }))),
-            Some(old) if old != size => self.ask(Ask::Resize(size)),
+            Some(old) if old != size => self.ask(ConnectionRequest::Resize(size)),
             Some(_) => {}
         }
     }
@@ -309,23 +309,25 @@ impl Pane {
         self.run(act, at);
     }
 
-    fn run(&self, act: Option<Act>, at: (f32, f32)) {
+    fn run(&self, act: Option<TerminalAction>, at: (f32, f32)) {
         let (x, y) = (at.0 as f64, at.1 as f64);
         match act {
             None => {}
-            Some(Act::Type(input)) => {
+            Some(TerminalAction::Type(input)) => {
                 self.screen.scroll_to_bottom();
                 self.send(input);
             }
-            Some(Act::Send(inputs)) => inputs.into_iter().for_each(|input| self.send(input)),
-            Some(Act::Copy) => self.screen.copy(),
-            Some(Act::Paste) => self.paste(),
-            Some(Act::Scroll(rows)) => self.screen.scroll(rows),
-            Some(Act::Press) => self.screen.press(x, y),
-            Some(Act::Drag) => self.screen.drag(x, y),
-            Some(Act::Restart) => self.show_again(true),
-            Some(Act::Links) => self.screen.links(),
-            Some(Act::Find) => {
+            Some(TerminalAction::Send(inputs)) => {
+                inputs.into_iter().for_each(|input| self.send(input))
+            }
+            Some(TerminalAction::Copy) => self.screen.copy(),
+            Some(TerminalAction::Paste) => self.paste(),
+            Some(TerminalAction::Scroll(rows)) => self.screen.scroll(rows),
+            Some(TerminalAction::Press) => self.screen.press(x, y),
+            Some(TerminalAction::Drag) => self.screen.drag(x, y),
+            Some(TerminalAction::Restart) => self.show_again(true),
+            Some(TerminalAction::Links) => self.screen.links(),
+            Some(TerminalAction::Find) => {
                 self.state.borrow_mut().finding = Some(String::new());
                 self.show_found("");
             }
@@ -504,7 +506,10 @@ impl Pane {
     fn paste(&self) {
         let text = self.window.upgrade().map(|window| window.invoke_pasted());
         if let Some(text) = text.filter(|text| !text.is_empty()) {
-            self.run(Some(Act::Type(Input::Paste(text.into()))), (0., 0.));
+            self.run(
+                Some(TerminalAction::Type(Input::Paste(text.into()))),
+                (0., 0.),
+            );
         }
     }
 
@@ -515,11 +520,11 @@ impl Pane {
 
     fn send(&self, input: Input) {
         if self.state.borrow().showing.is_some() {
-            self.ask(Ask::Input(input));
+            self.ask(ConnectionRequest::Input(input));
         }
     }
 
-    fn ask(&self, ask: Ask) {
+    fn ask(&self, ask: ConnectionRequest) {
         // Fails only once the thread has stopped, which happens when the app does.
         let _ = self.ask.send(ask);
     }

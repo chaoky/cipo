@@ -2,7 +2,8 @@
 
 use anyhow::Result;
 use rex_client::{
-    Action, Activity, Block, Client, Event, Input, Key, Mods, Program, Size, Status, Stream,
+    Action, Activity, Block, Client, Event, Input, Key, Modifiers, ProgramToRun, Size, Status,
+    TerminalOutputStream,
     testing::{Server, plain_shell, text_when},
 };
 use std::time::Duration;
@@ -12,7 +13,7 @@ async fn press(
     block: &Block,
     name: Option<&'static str>,
     text: &str,
-    mods: Mods,
+    mods: Modifiers,
 ) -> Result<()> {
     let key = Key {
         name,
@@ -25,9 +26,9 @@ async fn press(
 
 async fn type_line(client: &Client, block: &Block, line: &str) -> Result<()> {
     for c in line.chars() {
-        press(client, block, None, &c.to_string(), Mods::default()).await?;
+        press(client, block, None, &c.to_string(), Modifiers::default()).await?;
     }
-    press(client, block, Some("enter"), "", Mods::default()).await
+    press(client, block, Some("enter"), "", Modifiers::default()).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -48,7 +49,7 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     type_line(&client, &block, "sleep 60").await?;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(client.activity(&block).await?, Activity::Busy);
-    let ctrl = Mods {
+    let ctrl = Modifiers {
         ctrl: true,
         ..Default::default()
     };
@@ -102,7 +103,7 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     let (client, mut events) = Client::connect(&relay.path).await?;
     let session = client.open_session("cipo").await?;
     let block = client.spawn(&session, &plain_shell()).await?;
-    let mut stream = Stream::open(&client, &block).await?;
+    let mut stream = TerminalOutputStream::open(&client, &block).await?;
     assert!(stream.next().await.unwrap().starts_with(b"GHOSTSNP"));
     type_line(&client, &block, "echo still-$((1+1))").await?;
     text_when(&client, &block, |t| t.contains("still-2")).await?;
@@ -118,7 +119,13 @@ async fn a_terminal_outlives_its_connection() -> Result<()> {
     assert_eq!(same, session);
     assert_eq!(client.blocks(&session).await?, std::slice::from_ref(&block));
     text_when(&client, &block, |t| t.contains("still-2")).await?;
-    assert!(Stream::open(&client, &block).await?.next().await.is_some());
+    assert!(
+        TerminalOutputStream::open(&client, &block)
+            .await?
+            .next()
+            .await
+            .is_some()
+    );
     Ok(())
 }
 
@@ -162,7 +169,7 @@ async fn the_screen_is_read_below_a_long_scrollback() -> Result<()> {
     let print = format!("BEGIN {{ for (i = 0; i < 40000; i++) printf \"{line}\", i % 8, i }}");
     let script = format!("awk '{print}'; printf 'the end'; exec cat");
     let mut spawn = plain_shell();
-    spawn.program = Program::Direct(["/bin/sh", "-c", &script].map(Into::into).into());
+    spawn.program = ProgramToRun::Direct(["/bin/sh", "-c", &script].map(Into::into).into());
     let block = client.spawn(&session, &spawn).await?;
     for _ in 0..100 {
         let screen = client.screen(&block).await?;

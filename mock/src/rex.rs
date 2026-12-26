@@ -3,8 +3,11 @@
 //! `running.toml` and the files change through `store`, as with the real Rex, so the rules see the same.
 
 use crate::script::{self, Line};
-use app::{App, Ask, Doing, News, Seen, tell};
-use cipo_core::{Actor, Command, Edit, Effect, Kind, Local, Program, Programs, Terminal, store};
+use app::{App, ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity, tell};
+use cipo_core::{
+    Actor, Command, Edit, Effect, Kind, LocalRunningState, ProgramStatus, ProgramStatuses,
+    RexTerminalAddress, store,
+};
 use slint::Timer;
 use std::{
     cell::RefCell,
@@ -32,8 +35,8 @@ struct State {
 }
 
 struct Running {
-    terminal: Terminal,
-    doing: Doing,
+    terminal: RexTerminalAddress,
+    doing: ProgramActivity,
     lines: Vec<Line>,
     typed: String,
 }
@@ -52,7 +55,7 @@ impl Rex {
     /// Connects, and starts what's running when the mock opens.
     pub fn begin(&self, app: &Rc<App>) {
         self.0.borrow_mut().app = Rc::downgrade(app);
-        tell(News::Online);
+        tell(ConnectionNews::Online);
         for (id, doing) in script::running() {
             self.start(id, Some(doing));
         }
@@ -63,11 +66,11 @@ impl Rex {
         state
             .programs
             .get(id)
-            .is_some_and(|p| p.doing != Doing::Ended)
+            .is_some_and(|p| p.doing != ProgramActivity::Ended)
     }
 
     /// What its terminal shows, and what's typed there.
-    pub fn screen(&self, id: &str) -> Option<(Vec<Line>, String, Doing)> {
+    pub fn screen(&self, id: &str) -> Option<(Vec<Line>, String, ProgramActivity)> {
         let state = self.0.borrow();
         let running = state.programs.get(id)?;
         Some((
@@ -105,11 +108,11 @@ impl Rex {
             return;
         }
         running.lines.push(script::said(&typed));
-        running.doing = Doing::Working("Thinking".into());
+        running.doing = ProgramActivity::Working("Thinking".into());
         let project = state.project.clone();
         drop(state);
         // Claude Code saves the conversation from its first prompt on.
-        let _ = Local::update(&project, |local| {
+        let _ = LocalRunningState::update(&project, |local| {
             if let Some(running) = local.nodes.get_mut(id) {
                 running.unused = false;
             }
@@ -120,16 +123,16 @@ impl Rex {
         Timer::single_shot(THINKING, move || {
             rex.change(&id, |running| {
                 running.lines.extend(script::answer(&typed));
-                running.doing = Doing::Idle;
+                running.doing = ProgramActivity::Idle;
             });
         });
     }
 
     /// Starts a program. Without `doing`, it starts as a fresh one would, and an agent then waits.
-    fn start(&self, id: &str, doing: Option<Doing>) {
+    fn start(&self, id: &str, doing: Option<ProgramActivity>) {
         let Some(kind) = self.kind(id) else { return };
         let mut state = self.0.borrow_mut();
-        let terminal = Terminal {
+        let terminal = RexTerminalAddress {
             session: "mock".into(),
             block: format!("block-{}", state.next),
         };
@@ -142,7 +145,7 @@ impl Rex {
             is_new: true,
         };
         let noted = store::note_started(&state.project, id, started, |local| {
-            local.rex = "mock".into();
+            local.rex_server_id = "mock".into();
         });
         if noted.is_err() {
             return;
@@ -151,17 +154,17 @@ impl Rex {
             // Its Claude Code takes messages, and one running when the mock opens has said something.
             let socket = PathBuf::from(format!("/mock/{id}.sock"));
             let has_talked = doing.is_some();
-            let _ = Local::update(&state.project, |local| {
+            let _ = LocalRunningState::update(&state.project, |local| {
                 if let Some(running) = local.nodes.get_mut(id) {
                     running.socket = Some(socket);
                     running.unused &= !has_talked;
                 }
             });
         }
-        let ended = doing == Some(Doing::Ended);
+        let ended = doing == Some(ProgramActivity::Ended);
         let running = Running {
             terminal,
-            doing: doing.clone().unwrap_or(Doing::Starting),
+            doing: doing.clone().unwrap_or(ProgramActivity::Starting),
             lines: script::screen(id, kind, ended),
             typed: String::new(),
         };
@@ -174,8 +177,8 @@ impl Rex {
             Timer::single_shot(STARTING, move || {
                 rex.change(&id, |running| {
                     running.doing = match kind {
-                        Kind::Agent => Doing::Idle,
-                        _ => Doing::Working(String::new()),
+                        Kind::Agent => ProgramActivity::Idle,
+                        _ => ProgramActivity::Working(String::new()),
                     };
                 });
             });
@@ -202,32 +205,37 @@ impl Rex {
     fn publish(&self) {
         let state = self.0.borrow();
         let seen = state.programs.iter().map(|(id, running)| {
-            let seen = Seen {
+            let seen = ObservedActivity {
                 doing: running.doing.clone(),
                 terminal: running.terminal.clone(),
             };
             (id.clone(), seen)
         });
-        tell(News::Doing(seen.collect()));
+        tell(ConnectionNews::Doing(seen.collect()));
     }
 
-    fn programs(&self, ids: &[String]) -> Programs {
+    fn programs(&self, ids: &[String]) -> ProgramStatuses {
         let state = self.0.borrow();
         let running = ids.iter().filter_map(|id| state.programs.get(id));
         running
-            .map(|running| (running.terminal.clone(), Program::from(&running.doing)))
+            .map(|running| {
+                (
+                    running.terminal.clone(),
+                    ProgramStatus::from(&running.doing),
+                )
+            })
             .collect()
     }
 
     /// Ends a program, and forgets its terminal.
-    fn close(&self, terminal: &Terminal) {
+    fn close(&self, terminal: &RexTerminalAddress) {
         let mut state = self.0.borrow_mut();
         state
             .programs
             .retain(|_, running| running.terminal != *terminal);
         let project = state.project.clone();
         drop(state);
-        let _ = Local::update(&project, |local| {
+        let _ = LocalRunningState::update(&project, |local| {
             local.closing.retain(|closing| closing != terminal);
             let nodes = local.nodes.values_mut();
             let had = nodes.filter(|running| running.terminal.as_ref() == Some(terminal));
@@ -249,7 +257,7 @@ impl Rex {
             running
                 .lines
                 .push(script::said("Write a recap of where you are."));
-            running.doing = Doing::Working("Writing a recap".into());
+            running.doing = ProgramActivity::Working("Writing a recap".into());
         });
         let rex = self.clone();
         let id = id.to_owned();
@@ -274,13 +282,19 @@ impl Rex {
             );
             rex.change(&id, |running| {
                 running.lines.push(script::recapped());
-                running.doing = Doing::Idle;
+                running.doing = ProgramActivity::Idle;
             });
         });
     }
 
     /// Changes the files, closes what the change says, and has the window read them again.
-    fn carry_out(&self, command: Command, actor: &Actor, programs: &Programs, refusals: bool) {
+    fn carry_out(
+        &self,
+        command: Command,
+        actor: &Actor,
+        programs: &ProgramStatuses,
+        refusals: bool,
+    ) {
         let project = self.0.borrow().project.clone();
         match store::change(&project, command, actor, programs) {
             Ok(Ok(done)) => {
@@ -288,9 +302,9 @@ impl Rex {
                     self.close(terminal);
                 }
             }
-            Ok(Err(refusal)) if refusals => tell(News::Refused(refusal.to_string())),
+            Ok(Err(refusal)) if refusals => tell(ConnectionNews::Refused(refusal.to_string())),
             Ok(Err(_)) => {}
-            Err(error) => tell(News::Refused(format!("{error:#}"))),
+            Err(error) => tell(ConnectionNews::Refused(format!("{error:#}"))),
         }
         let app = self.0.borrow().app.upgrade();
         if let Some(app) = app {
@@ -300,22 +314,25 @@ impl Rex {
 }
 
 impl app::Rex for Rex {
-    fn ask(&self, ask: Ask) {
+    fn ask(&self, ask: ConnectionRequest) {
         match ask {
-            Ask::Start(id) => self.start(&id, None),
-            Ask::Sleep(id) => self.sleep(&id, true),
-            Ask::Doze(id) => self.sleep(&id, false),
-            Ask::Close(terminal) => self.close(&terminal),
-            Ask::LookFirst { command, nodes } => {
+            ConnectionRequest::Start(id) => self.start(&id, None),
+            ConnectionRequest::Sleep(id) => self.sleep(&id, true),
+            ConnectionRequest::Doze(id) => self.sleep(&id, false),
+            ConnectionRequest::Close(terminal) => self.close(&terminal),
+            ConnectionRequest::LookFirst { command, nodes } => {
                 let programs = self.programs(&nodes);
-                tell(News::Looked { command, programs });
+                tell(ConnectionNews::Looked { command, programs });
             }
-            Ask::Recap(id) => self.recap(&id),
-            Ask::Leave | Ask::Resize(_) | Ask::Input(_) | Ask::LookAtNew => {}
+            ConnectionRequest::Recap(id) => self.recap(&id),
+            ConnectionRequest::Leave
+            | ConnectionRequest::Resize(_)
+            | ConnectionRequest::Input(_)
+            | ConnectionRequest::LookAtNew => {}
         }
     }
 
-    fn transcripts(&self) -> BTreeSet<String> {
+    fn transcript_ids(&self) -> BTreeSet<String> {
         self.0.borrow().sessions.clone()
     }
 

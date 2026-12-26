@@ -5,7 +5,8 @@
 
 use crate::{model::Model, ui, update::Effect};
 use cipo_core::{
-    Command, Edge, Link, NewEdge, Other, Project, Refusal, Way, is_same_kind, label, layout,
+    Command, Edge, EdgeDirection, Link, NewEdge, OtherEnd, Project, Refusal, is_same_kind, label,
+    layout,
 };
 use slint::SharedString;
 use std::collections::HashMap;
@@ -18,8 +19,8 @@ pub(crate) fn add_edge_after_card_dot_drop(
 ) -> Vec<Effect> {
     let new_edge = NewEdge {
         node: from_node,
-        way: Way::Out,
-        other: Other::Node(to_node),
+        way: EdgeDirection::Out,
+        other: OtherEnd::Node(to_node),
         kind,
         line: None,
     };
@@ -203,8 +204,8 @@ mod tests {
             panic!("one edge to add");
         };
         assert_eq!(new_edge.node, "mail");
-        assert_eq!(new_edge.way, Way::Out);
-        assert_eq!(new_edge.other, Other::Node("pay".into()));
+        assert_eq!(new_edge.way, EdgeDirection::Out);
+        assert_eq!(new_edge.other, OtherEnd::Node("pay".into()));
         assert_eq!(new_edge.kind, "blocks");
         assert!(new_edge.line.is_none(), "a kind in use keeps its line");
     }

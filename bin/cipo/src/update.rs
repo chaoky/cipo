@@ -1,6 +1,6 @@
 //! What each message changes. Nothing here touches the window, the files or Rex.
 
-use crate::dozing;
+use crate::auto_sleep;
 use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
 use crate::{
     edges,
@@ -14,15 +14,16 @@ use crate::{
     model::Closing,
     model::LostName,
     model::Model,
-    model::NotOpen,
-    model::Unopened,
+    model::OpenFailure,
+    model::OpenFailureReason,
     model::mistakes,
-    programs::News,
-    search, undo,
+    programs::ConnectionNews,
+    search, undo_toast,
 };
 use cipo_core::{
-    Collapsed, Command, Done, Effect as Outside, Flaw, Graph, Kind, Loaded, Local, NewNode, Node,
-    Programs, Project, Refusal, Source, Terminal, Undoable, Verb, clock, fork, layout, renamed,
+    AppliedChange, Collapsed, Command, Effect as Outside, FileProblem, Graph, Kind, LoadedProject,
+    LocalRunningState, NewNode, Node, ProgramStatuses, Project, Refusal, RexTerminalAddress,
+    Source, UndoableChange, Verb, clock, fork, layout, renamed,
 };
 use std::{collections::BTreeSet, fmt, mem};
 
@@ -67,7 +68,7 @@ pub enum Message {
         dy: f32,
     },
     /// What the settings screen chose.
-    SaveSettings(cipo_core::Chosen),
+    SaveSettings(cipo_core::SettingsScreenValues),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -118,7 +119,7 @@ pub enum Message {
     /// The keyboard went from the name to the text.
     NameLeft,
     /// Edits the text of the selected note, from a place in it or its end.
-    EditText(Option<Place>),
+    EditText(Option<TextClick>),
     TextTyped(String),
     TextDone,
     /// The user turns to something else, so what they typed is saved.
@@ -134,18 +135,18 @@ pub enum Message {
     /// The user closes the window.
     Closing,
     /// The project's files were read again.
-    Loaded(Result<Loaded, String>),
+    Loaded(Result<LoadedProject, String>),
     /// What only this computer knows was read again.
-    Local(Local),
+    Local(LocalRunningState),
     /// The conversations that Claude Code still has.
     Transcripts(BTreeSet<String>),
     /// What became of a command.
-    Applied(Result<Done, Failed>),
+    Applied(Result<AppliedChange, Failed>),
     /// What became of taking back this change.
-    Undone(Undoable, Result<Done, Failed>),
+    Undone(UndoableChange, Result<AppliedChange, Failed>),
     /// What became of something that was typed.
-    Saved(Save, Result<Done, Failed>),
-    News(News),
+    Saved(Save, Result<AppliedChange, Failed>),
+    News(ConnectionNews),
     /// What Rex sends for a node's terminal can't be shown.
     Unreadable {
         node: String,
@@ -154,7 +155,7 @@ pub enum Message {
 }
 
 /// Where the user clicked in a text.
-pub struct Place {
+pub struct TextClick {
     /// The lines of the block they clicked.
     pub line: usize,
     pub lines: usize,
@@ -174,14 +175,14 @@ pub enum Failed {
 pub(crate) enum Effect {
     Apply(Command),
     /// The same, for what depends on these programs.
-    ApplyKnowing(Command, Programs),
+    ApplyKnowing(Command, ProgramStatuses),
     /// Ask what the programs of these nodes are doing, and then do this.
     LookFirst {
         command: Command,
         nodes: Vec<String>,
     },
     /// Take back this change.
-    Undo(Undoable),
+    Undo(UndoableChange),
     /// Hide the toast in a moment, counted from now.
     HideNoticeSoon,
     /// Save what was typed. The answer is `Message::Saved`.
@@ -191,13 +192,13 @@ pub(crate) enum Effect {
     /// Try again later, unless something is saved sooner.
     SaveLater,
     /// End the program of a node that was deleted or archived.
-    Close(Terminal),
+    Close(RexTerminalAddress),
     /// Change the pins, as the model has them now.
     SavePins,
     /// The same for the places of cards.
     SavePlaces,
     /// Write these into `cipo.toml`.
-    SaveSettings(cipo_core::Chosen),
+    SaveSettings(cipo_core::SettingsScreenValues),
     /// Make a git worktree for the node, and move its folder there.
     Worktree(String),
     /// Make the node for a fork. Its program copies this conversation when it first starts.
@@ -305,7 +306,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return effects;
         }
         Message::Do { verb, node } => return act(model, verb, node),
-        Message::Undo => return undo::undo(model),
+        Message::Undo => return undo_toast::undo(model),
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return edges::update(model, message),
         Message::Settled => model.born = None,
@@ -348,7 +349,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return new.map_or_else(|| save(model, None), |new| vec![Effect::Save(new)]);
         }
         Message::UseTheirs(node) => {
-            let told = undo::dropped(model, &node);
+            let told = undo_toast::dropped(model, &node);
             model.typing.use_theirs(&model.project, &node);
             close_missing(model);
             return told.into_iter().collect();
@@ -376,7 +377,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             to_node,
             kind,
         } => return add_edge_after_card_dot_drop(from_node, to_node, kind),
-        Message::Minute(now) => return dozing::tick(model, now),
+        Message::Minute(now) => return auto_sleep::tick(model, now),
         Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
         Message::EditBlock { line, lines } => {
             return crate::editing::update::edit_block(model, line, lines);
@@ -392,11 +393,13 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             Failed::Broken(reason) => model.problems.broken = Some(reason),
         },
         Message::Saved(save, result) => return saved(model, save, result),
-        Message::News(News::Looked { command, programs }) => {
+        Message::News(ConnectionNews::Looked { command, programs }) => {
             return vec![Effect::ApplyKnowing(command, programs)];
         }
         Message::News(news) => take_in(model, news),
-        Message::Unreadable { node, reason } => unopened(model, node, NotOpen::Unreadable, &reason),
+        Message::Unreadable { node, reason } => {
+            unopened(model, node, OpenFailureReason::Unreadable, &reason)
+        }
     }
     vec![]
 }
@@ -609,10 +612,10 @@ fn if_possible(
     vec![]
 }
 
-fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
+fn applied(model: &mut Model, mut done: AppliedChange) -> Vec<Effect> {
     // Otherwise a node with a broken file would look new.
     done.before = done.before.keep_last_good(&model.project);
-    let Done { verb, node, .. } = &done;
+    let AppliedChange { verb, node, .. } = &done;
     let (verb, node) = (*verb, node.clone());
     let source = source_of(model, &done.before, &node);
     let outside = done.effects.iter().cloned();
@@ -661,7 +664,7 @@ fn applied(model: &mut Model, mut done: Done) -> Vec<Effect> {
     effects
 }
 
-fn undone(model: &mut Model, change: Undoable, done: Done) -> Vec<Effect> {
+fn undone(model: &mut Model, change: UndoableChange, done: AppliedChange) -> Vec<Effect> {
     let node = done.node.clone();
     let mut effects = use_done(model, done);
     if matches!(change.did, Verb::Delete | Verb::Archive) {
@@ -861,10 +864,10 @@ fn new_node(kind: Kind, from: Option<Source>) -> NewNode {
     }
 }
 
-pub(crate) fn use_loaded(model: &mut Model, loaded: Loaded) -> Vec<Effect> {
+pub(crate) fn use_loaded(model: &mut Model, loaded: LoadedProject) -> Vec<Effect> {
     let again = use_project(model, loaded.project);
     use_local(model, loaded.local);
-    let told = undo::follow(model, loaded.undo, loaded.at);
+    let told = undo_toast::follow(model, loaded.undo, loaded.at);
     again.into_iter().chain(told).collect()
 }
 
@@ -902,7 +905,7 @@ fn use_project(model: &mut Model, project: Project) -> Option<Effect> {
 /// but what was told already follows them.
 fn follow_mistakes(model: &mut Model, project: &Project) -> Option<Effect> {
     let told = mem::take(&mut model.problems.mistakes);
-    let is_told = |flaw: &Flaw| told.iter().any(|told| told.place == flaw.place);
+    let is_told = |flaw: &FileProblem| told.iter().any(|told| told.place == flaw.place);
     let (told, new): (Vec<_>, Vec<_>) = mistakes(project).into_iter().partition(is_told);
     model.problems.mistakes = told;
     (!new.is_empty()).then_some(Effect::FilesSettleSoon)
@@ -933,22 +936,24 @@ pub(crate) fn close_missing(model: &mut Model) {
     }
 }
 
-fn take_in(model: &mut Model, news: News) {
+fn take_in(model: &mut Model, news: ConnectionNews) {
     match news {
-        News::Online => model.problems.offline = None,
-        News::Offline(reason) => model.problems.offline = Some(reason),
-        News::Doing(programs) => model.programs = programs,
+        ConnectionNews::Online => model.problems.offline = None,
+        ConnectionNews::Offline(reason) => model.problems.offline = Some(reason),
+        ConnectionNews::Doing(programs) => model.programs = programs,
         // It has an effect, so `take` does it.
-        News::Looked { .. } => {}
-        News::Refused(reason) => model.problems.refused = Some(reason),
-        News::Unreached(node) => {
+        ConnectionNews::Looked { .. } => {}
+        ConnectionNews::Refused(reason) => model.problems.refused = Some(reason),
+        ConnectionNews::Unreached(node) => {
             let title = title_of(model, &node);
             let why = format!("\"{title}\" can't take messages. Sleep and resume it.");
             model.problems.refused = Some(why);
         }
-        News::Opened(node) => opened(model, &node),
-        News::Failed { node, reason } => unopened(model, node, NotOpen::DidNotStart, &reason),
-        News::StillOpen { terminal, reason } => {
+        ConnectionNews::Opened(node) => opened(model, &node),
+        ConnectionNews::Failed { node, reason } => {
+            unopened(model, node, OpenFailureReason::DidNotStart, &reason)
+        }
+        ConnectionNews::StillOpen { terminal, reason } => {
             if model.problems.still_open.insert(terminal) {
                 model.problems.refused = Some(format!("A terminal is still open: {reason}"));
             }
@@ -957,22 +962,22 @@ fn take_in(model: &mut Model, news: News) {
 }
 
 /// A terminal that's closed since can be told about again, if it's ever back.
-fn use_local(model: &mut Model, local: Local) {
-    let closing = |terminal: &Terminal| local.closing.contains(terminal);
+fn use_local(model: &mut Model, local: LocalRunningState) {
+    let closing = |terminal: &RexTerminalAddress| local.closing.contains(terminal);
     model.problems.still_open.retain(closing);
     model.local = local;
 }
 
 /// Stays until the node opens after all, or is gone.
-fn unopened(model: &mut Model, node: String, why: NotOpen, reason: &str) {
+fn unopened(model: &mut Model, node: String, why: OpenFailureReason, reason: &str) {
     opened(model, &node);
     let title = title_of(model, &node);
     let what = match why {
-        NotOpen::DidNotStart => "didn't start",
-        NotOpen::Unreadable => "can't be shown",
+        OpenFailureReason::DidNotStart => "didn't start",
+        OpenFailureReason::Unreadable => "can't be shown",
     };
     let problem = format!("{title} {what}: {reason}");
-    let unopened = Unopened { node, why, problem };
+    let unopened = OpenFailure { node, why, problem };
     model.problems.unopened.insert(0, unopened);
 }
 

@@ -3,7 +3,7 @@
 mod fake_claude;
 
 use cipo::{Config, close_terminal, start_agent, start_terminal, stop};
-use cipo_core::{Actor, Command, Kind, Local, Program, Refusal, store};
+use cipo_core::{Actor, Command, Kind, LocalRunningState, ProgramStatus, Refusal, store};
 use fake_claude::{FakeClaude, running, terminal, write_agent, write_node};
 use rex_client::{Client, testing::Server};
 use std::{fs, path::Path, time::Duration};
@@ -46,7 +46,7 @@ impl Shop {
 
     /// Every program belongs to a node, and there's one at most.
     async fn check_programs(&self) {
-        let local = Local::load(self.path()).unwrap();
+        let local = LocalRunningState::load(self.path()).unwrap();
         let known: Vec<_> = local.terminals().map(|t| t.block.clone()).collect();
         assert_eq!(self.blocks().await, known);
         assert!(known.len() < 2);
@@ -119,7 +119,7 @@ async fn what_is_working_or_unsent_stays_on() {
         assert!(own.unwrap_err().to_string().contains("put it to sleep"));
 
         let on = terminal(shop.path(), "b").unwrap();
-        let programs = [(on.clone(), Program::Resting)].into();
+        let programs = [(on.clone(), ProgramStatus::Resting)].into();
         let (node, seen) = ("b".into(), None);
         let delete = Command::Delete { node, seen };
         let deleted = store::change(shop.path(), delete, &Actor::User, &programs);
@@ -209,7 +209,7 @@ async fn a_node_deleted_while_it_starts_leaves_no_program_behind() {
     for wait in [0, 5, 20, 60] {
         let delete = async {
             tokio::time::sleep(Duration::from_millis(wait)).await;
-            let programs = terminal(shop.path(), "a").map(|on| (on, Program::Resting));
+            let programs = terminal(shop.path(), "a").map(|on| (on, ProgramStatus::Resting));
             let programs = programs.into_iter().collect();
             let (node, seen) = ("a".into(), None);
             let delete = Command::Delete { node, seen };
@@ -223,7 +223,7 @@ async fn a_node_deleted_while_it_starts_leaves_no_program_behind() {
             shop.stop("a").await.unwrap();
             continue;
         };
-        for closing in Local::load(shop.path()).unwrap().closing {
+        for closing in LocalRunningState::load(shop.path()).unwrap().closing {
             close_terminal(&shop.config, &closing).await.unwrap();
         }
         assert!(shop.blocks().await.is_empty());

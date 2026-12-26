@@ -2,18 +2,18 @@
 //! are the real ones. A stand-in can take their place, as the browser mock does, and then the window
 //! runs without Rex, Claude Code or a shell.
 
-use crate::{programs::Ask, view::Focus};
+use crate::{programs::ConnectionRequest, view::Focus};
 use slint::{
     Image, ModelRc,
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{collections::BTreeSet, path::Path};
 
-/// Rex, and what it runs. What comes of an ask arrives later as `News`, through [`crate::tell`].
+/// Rex, and what it runs. What comes of an ask arrives later as `ConnectionNews`, through [`crate::tell`].
 pub trait Rex {
-    fn ask(&self, ask: Ask);
+    fn ask(&self, ask: ConnectionRequest);
     /// The IDs of Claude Code's conversations, so that an agent only resumes one that's there.
-    fn transcripts(&self) -> BTreeSet<String>;
+    fn transcript_ids(&self) -> BTreeSet<String>;
     /// Makes a git worktree for the node `id` from the repo that `dir` is in, and returns its folder as
     /// it's written in the node: from the project's folder.
     fn worktree(&self, project: &Path, dir: &Path, id: &str) -> anyhow::Result<String>;

@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
-    programs::News, update::Effect, update::Message, update::tests::ask, update::tests::sample,
-    update::tests::says, update::tests::terminal_of, update::update,
+    programs::ConnectionNews, update::Effect, update::Message, update::tests::ask,
+    update::tests::sample, update::tests::says, update::tests::terminal_of, update::update,
 };
-use cipo_core::{Edge, Local, Running};
+use cipo_core::{Edge, LocalRunningState, NodeRunState};
 
-fn row<'a>(shown: &'a Shown, id: &str) -> &'a NodeInfo {
+fn row<'a>(shown: &'a WindowContents, id: &str) -> &'a NodeInfo {
     let row = shown.rows.iter().find(|row| row.node.id == id);
     &row.unwrap().node
 }
@@ -80,11 +80,11 @@ fn only_agents_at_work_count_and_there_can_be_more_than_the_limit() {
     let mut model = sample();
     model.project.settings.max_working_agents = 1;
     let doing = [
-        ("card", Doing::Working(String::new())),
-        ("cart", Doing::Working(String::new())),
-        ("mail", Doing::Idle),
-        ("pay", Doing::NeedsYou("Which?".into())),
-        ("dev", Doing::Working(String::new())),
+        ("card", ProgramActivity::Working(String::new())),
+        ("cart", ProgramActivity::Working(String::new())),
+        ("mail", ProgramActivity::Idle),
+        ("pay", ProgramActivity::NeedsYou("Which?".into())),
+        ("dev", ProgramActivity::Working(String::new())),
     ];
     update(&mut model, says(doing));
     let shown = view(&model);
@@ -94,7 +94,7 @@ fn only_agents_at_work_count_and_there_can_be_more_than_the_limit() {
 #[test]
 fn each_kind_of_edge_makes_its_own_tree() {
     let mut model = sample();
-    let labels = |shown: &Shown| -> Vec<String> {
+    let labels = |shown: &WindowContents| -> Vec<String> {
         shown.kinds.iter().map(|k| k.label.to_string()).collect()
     };
     let branches = view(&model);
@@ -125,21 +125,27 @@ fn an_action_that_is_impossible_says_why() {
     update(&mut model, Message::Select("card".into()));
     assert_eq!(refused(&model), "");
 
-    let running = Running {
+    let running = NodeRunState {
         terminal: Some(terminal_of("card")),
         ..Default::default()
     };
-    let local = Local {
+    let local = LocalRunningState {
         nodes: [("card".into(), running)].into(),
         ..Default::default()
     };
     update(&mut model, Message::Local(local));
     assert!(refused(&model).starts_with("Rex isn't answering"));
-    update(&mut model, says([("card", Doing::Working(String::new()))]));
+    update(
+        &mut model,
+        says([("card", ProgramActivity::Working(String::new()))]),
+    );
     assert!(refused(&model).starts_with("\"Card provider setup\" is working"));
-    update(&mut model, says([("card", Doing::Idle)]));
+    update(&mut model, says([("card", ProgramActivity::Idle)]));
     assert_eq!(refused(&model), "");
-    update(&mut model, Message::News(News::Offline("gone".into())));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Offline("gone".into())),
+    );
     assert!(refused(&model).starts_with("Rex isn't answering"));
 }
 
@@ -150,7 +156,7 @@ fn menu(model: &Model) -> Vec<(String, String)> {
         .collect()
 }
 
-fn change_running(model: &mut Model, id: &str, change: impl FnOnce(&mut Running)) {
+fn change_running(model: &mut Model, id: &str, change: impl FnOnce(&mut NodeRunState)) {
     let mut local = model.local.clone();
     change(local.nodes.entry(id.into()).or_default());
     update(model, Message::Local(local));
@@ -184,16 +190,19 @@ fn a_menu_has_fork_sleep_and_recap_or_resume_or_the_reason_against_it() {
         menu(&model),
         [resume, fork(), worktree(), archive(), delete()]
     );
-    update(&mut model, Message::News(News::Offline("gone".into())));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Offline("gone".into())),
+    );
     assert_eq!(menu(&model)[0], pair("Resume", "Rex isn't running"));
     assert_eq!(menu(&model)[1], pair("Fork", "Rex isn't running"));
-    update(&mut model, Message::News(News::Online));
+    update(&mut model, Message::News(ConnectionNews::Online));
 
     change_running(&mut model, "mail", |mail| {
         mail.terminal = Some(terminal_of("mail"));
         mail.socket = Some("/tmp/1.sock".into());
     });
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     let recap = || pair("Recap", "");
     let first = "Put it to sleep first, so it starts in its new folder.";
     let on_worktree = || pair("Own worktree", first);
@@ -201,15 +210,15 @@ fn a_menu_has_fork_sleep_and_recap_or_resume_or_the_reason_against_it() {
     let on = [fork(), on_worktree(), sleep(), recap(), archive(), delete()];
     assert_eq!(menu(&model), on);
     let on = "1 shell still running".to_owned();
-    update(&mut model, says([("mail", Doing::Working(on))]));
+    update(&mut model, says([("mail", ProgramActivity::Working(on))]));
     let why = "\"Email receipts\" is working: 1 shell still running.";
     assert_eq!(menu(&model)[2..4], [pair("Sleep", why), recap()]);
     update(
         &mut model,
-        says([("mail", Doing::NeedsYou("Which?".into()))]),
+        says([("mail", ProgramActivity::NeedsYou("Which?".into()))]),
     );
     assert_eq!(menu(&model)[3], recap());
-    update(&mut model, says([("mail", Doing::Ended)]));
+    update(&mut model, says([("mail", ProgramActivity::Ended)]));
     let ended = [fork(), on_worktree(), sleep(), archive(), delete()];
     assert_eq!(menu(&model), ended);
     update(&mut model, Message::Select("dev".into()));
@@ -226,12 +235,15 @@ fn a_tip_has_the_status_and_the_gist_or_what_the_agent_is_at() {
     let (asleep, before) = told(&model, "mail");
     assert_eq!(asleep, Status::Resting);
     let gist = before.strip_prefix("Asleep\n").unwrap().to_owned();
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     assert_eq!(told(&model, "mail").1, format!("Idle\n{gist}"));
-    update(&mut model, says([("mail", Doing::Starting)]));
+    update(&mut model, says([("mail", ProgramActivity::Starting)]));
     assert_eq!(told(&model, "mail").0, Status::Working);
     assert_eq!(view(&model).working, 0, "it isn't at work yet");
-    update(&mut model, says([("mail", Doing::Working("Tests".into()))]));
+    update(
+        &mut model,
+        says([("mail", ProgramActivity::Working("Tests".into()))]),
+    );
     assert_eq!(told(&model, "mail").1, "Working\nTests");
     assert_eq!(view(&model).working, 1);
 }
@@ -246,9 +258,12 @@ fn enter_tries_again_after_a_failed_start() {
     };
     assert!(!ended(&model));
     let (node, reason) = ("dev".to_owned(), "no folder".to_owned());
-    update(&mut model, Message::News(News::Failed { node, reason }));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Failed { node, reason }),
+    );
     assert!(ended(&model));
-    update(&mut model, says([("dev", Doing::Idle)]));
+    update(&mut model, says([("dev", ProgramActivity::Idle)]));
     assert!(!ended(&model), "somebody else has started it");
 
     // One that only can't be shown is tried again by itself.
@@ -273,7 +288,7 @@ fn without_a_recap_an_agent_says_that_it_sleeps() {
     };
     update(&mut model, Message::Open("mail".into()));
     assert_eq!(about(&model), "a new start");
-    update(&mut model, says([("mail", Doing::Idle)]));
+    update(&mut model, says([("mail", ProgramActivity::Idle)]));
     assert_eq!(about(&model), "something else");
 
     // It goes to sleep, or Rex restarts. Either way it isn't started again.
@@ -360,12 +375,12 @@ fn of_a_nodes_rows_only_the_clicked_one_is_selected() {
 
 #[test]
 fn programs_have_a_status_of_their_kind() {
-    let doing = Some(&Doing::Working(String::new()));
+    let doing = Some(&ProgramActivity::Working(String::new()));
     let name = |kind, doing| status_name(kind, status(kind, doing));
     assert_eq!(name(Kind::Agent, doing), "Working");
     assert_eq!(name(Kind::Terminal, doing), "Running");
     assert_eq!(name(Kind::Agent, None), "Asleep");
-    assert_eq!(name(Kind::Terminal, Some(&Doing::Ended)), "Off");
+    assert_eq!(name(Kind::Terminal, Some(&ProgramActivity::Ended)), "Off");
     assert_eq!(name(Kind::Note, None), "");
 }
 

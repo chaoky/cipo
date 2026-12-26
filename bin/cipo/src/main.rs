@@ -22,15 +22,15 @@ fn main() -> Result<()> {
         bail!(USAGE);
     }
     let read = |name| env::var(name).with_context(|| format!("{name} isn't set"));
-    let project = || read(harness_client::PROJECT).map(PathBuf::from);
+    let project = || read(harness_client::PROJECT_ENV_VAR).map(PathBuf::from);
     // The hooks are told only of the one harness there is.
     let harness = Harness::default();
     match first {
         Some(arg) if arg == "mcp" => {
             let config = Arc::new(Config::new(project()?)?);
-            mcp_client::serve(mcp_client::Tools {
+            mcp_tools_server::serve(mcp_tools_server::McpToolServer {
                 project: config.project.clone(),
-                node: read(harness_client::NODE)?,
+                node: read(harness_client::NODE_ENV_VAR)?,
                 start_agent: {
                     let config = config.clone();
                     Box::new(move |id| {
@@ -47,7 +47,7 @@ fn main() -> Result<()> {
                 },
                 stop: {
                     let config = config.clone();
-                    let by = Actor::Agent(read(harness_client::NODE)?);
+                    let by = Actor::Agent(read(harness_client::NODE_ENV_VAR)?);
                     Box::new(move |id| {
                         let (config, by) = (config.clone(), by.clone());
                         Box::pin(async move { cipo::stop(&config, &id, &by).await })
@@ -71,7 +71,7 @@ fn main() -> Result<()> {
             let input = io::read_to_string(io::stdin())?;
             let opened = harness.opened(&input).context(NOT_FROM_HARNESS)?;
             let socket = env::var_os(harness.inbox_variable()).map(PathBuf::from);
-            let (project, node) = (project()?, read(harness_client::NODE)?);
+            let (project, node) = (project()?, read(harness_client::NODE_ENV_VAR)?);
             cipo::follow_session(&project, &node, opened, socket)?;
             // The name can wait for the next prompt.
             let _ = tell_name(harness, &project, &node, &input, Hook::Session);
@@ -119,7 +119,7 @@ fn turn(
 ) -> Result<()> {
     let input = io::read_to_string(io::stdin())?;
     let session = harness.session_of(&input).context(NOT_FROM_HARNESS)?;
-    let (project, node) = (project()?, read(harness_client::NODE)?);
+    let (project, node) = (project()?, read(harness_client::NODE_ENV_VAR)?);
     cipo::note_turn(&project, &node, session)?;
     tell_name(harness, &project, &node, &input, Hook::Turn)
 }

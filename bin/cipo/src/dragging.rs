@@ -5,7 +5,7 @@
 pub(crate) mod from_card_dot;
 
 use crate::{model::Model, update::Effect};
-use cipo_core::{Command, EdgeMove, Link, Moved, NewEdge, Other, Way, layout};
+use cipo_core::{Command, EdgeDirection, EdgeMove, Link, Moved, NewEdge, OtherEnd, layout};
 
 /// Alt with an arrow key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,8 +96,8 @@ pub(crate) fn dropped(model: &mut Model, key: &str, drop: Drop) -> Vec<Effect> {
             };
             Command::AddEdge(NewEdge {
                 node: onto.into(),
-                way: Way::Out,
-                other: Other::Node(node.into()),
+                way: EdgeDirection::Out,
+                other: OtherEnd::Node(node.into()),
                 kind: model.followed.clone(),
                 line: None,
             })

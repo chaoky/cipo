@@ -1,7 +1,7 @@
 //! What Rex can do with terminals.
 
 #[cfg(feature = "client")]
-use crate::{Client, Input, Spawn, Theme};
+use crate::{Client, Input, SpawnRequest, Theme};
 #[cfg(feature = "client")]
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -102,7 +102,7 @@ impl Client {
     }
 
     /// Starts a terminal in a window of its own.
-    pub async fn spawn(&self, session: &Session, spawn: &Spawn) -> Result<Block> {
+    pub async fn spawn(&self, session: &Session, spawn: &SpawnRequest) -> Result<Block> {
         let request = json!({
             "session_id": session.id,
             "window_label": spawn.label,

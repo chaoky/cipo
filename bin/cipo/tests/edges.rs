@@ -6,7 +6,9 @@ use cipo::{
     Message, TableMessage,
     ui::{Keyboard, LinkList, Pattern},
 };
-use cipo_core::{Actor, Command, Kind, Link, NewEdge, Other, Programs, Way, store};
+use cipo_core::{
+    Actor, Command, EdgeDirection, Kind, Link, NewEdge, OtherEnd, ProgramStatuses, store,
+};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{ComponentHandle, LogicalSize, Model, platform::Key, platform::WindowEvent};
@@ -73,7 +75,7 @@ impl Shop {
 
     /// As `cipo mcp` does it, and the window hears of it.
     fn claude(&self, command: Command) {
-        let (claude, nothing) = (Actor::Agent("x".into()), Programs::new());
+        let (claude, nothing) = (Actor::Agent("x".into()), ProgramStatuses::new());
         let done = store::change(self.folder.path(), command, &claude, &nothing);
         done.unwrap().unwrap();
         self.reload();
@@ -260,8 +262,8 @@ fn an_edge_is_removed_with_the_keyboard_and_the_next_row_follows() {
     for to in ["e", "t"] {
         shop.claude(Command::AddEdge(cipo_core::NewEdge {
             node: "a".into(),
-            way: cipo_core::Way::Out,
-            other: cipo_core::Other::Node(to.into()),
+            way: cipo_core::EdgeDirection::Out,
+            other: cipo_core::OtherEnd::Node(to.into()),
             kind: "groups".into(),
             line: None,
         }));
@@ -303,8 +305,8 @@ fn a_click_right_after_the_rows_have_moved_does_nothing() {
     shop.claude(Command::RemoveEdge(link("a", "b", "branches")));
     shop.claude(Command::AddEdge(cipo_core::NewEdge {
         node: "a".into(),
-        way: cipo_core::Way::Out,
-        other: cipo_core::Other::Node("t".into()),
+        way: cipo_core::EdgeDirection::Out,
+        other: cipo_core::OtherEnd::Node("t".into()),
         kind: "groups".into(),
         line: None,
     }));
@@ -759,8 +761,8 @@ fn an_arrow_leads_to_where_a_nodes_inside_is_listed() {
     let branch = |from: &str, to: &str| {
         Command::AddEdge(NewEdge {
             node: from.into(),
-            way: Way::Out,
-            other: Other::Node(to.into()),
+            way: EdgeDirection::Out,
+            other: OtherEnd::Node(to.into()),
             kind: "branches".into(),
             line: None,
         })

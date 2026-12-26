@@ -76,7 +76,7 @@ in
   process.managers.process-compose.tui.enable = false;
 
   # `devenv up`: the app with Slint live preview. Saved `.slint` files reload inside the running
-  # app, so `lib/ui/slint` must stay out of the watch list: watching it would restart the app
+  # app, so `lib/cipo-ui/slint` must stay out of the watch list: watching it would restart the app
   # through a Cargo build on every save.
   # Left out of `devenv test`, which would otherwise start it and open a window.
   processes.cipo = lib.mkIf (!config.devenv.isTesting) {
@@ -90,14 +90,14 @@ in
     watch = {
       paths = [
         ./Cargo.toml
-        ./lib/core
+        ./lib/cipo-core
         ./lib/rex-client
         ./lib/harness-client
-        ./lib/mcp-client
-        ./lib/term
-        ./lib/ui/build.rs
-        ./lib/ui/Cargo.toml
-        ./lib/ui/src
+        ./lib/mcp-tools-server
+        ./lib/terminal-renderer
+        ./lib/cipo-ui/build.rs
+        ./lib/cipo-ui/Cargo.toml
+        ./lib/cipo-ui/src
         ./bin/cipo/Cargo.toml
         ./bin/cipo/src
       ];
@@ -111,7 +111,7 @@ in
       pkg-config
       slint-lsp
       slint-viewer
-      # Builds libghostty-vt from source, for `lib/term`. It needs exactly this Zig version.
+      # Builds libghostty-vt from source, for `lib/terminal-renderer`. It needs exactly this Zig version.
       zig_0_17
       # `mock/build.sh`. wasm-bindgen has to be the version that `mock/Cargo.toml` pins, and
       # binaryen's wasm-opt makes the .wasm about half as big.

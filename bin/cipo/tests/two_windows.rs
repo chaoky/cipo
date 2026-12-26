@@ -1,7 +1,7 @@
 //! Terminals that somebody else closes or replaces while a window is open, on a real Rex server.
 
 use cipo::{App, Config, Message, start_agent, ui::Cipo};
-use cipo_core::{Actor, Command, Local, Program, Terminal, store};
+use cipo_core::{Actor, Command, LocalRunningState, ProgramStatus, RexTerminalAddress, store};
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use rex_client::{Block, Client, testing::Server};
 use slint::ComponentHandle;
@@ -25,8 +25,10 @@ async fn until(what: &str, is_true: impl Fn() -> bool) {
     panic!("waited too long until {what}");
 }
 
-fn terminal(folder: &Path, id: &str) -> Option<Terminal> {
-    Local::load(folder).unwrap().nodes[id].terminal.clone()
+fn terminal(folder: &Path, id: &str) -> Option<RexTerminalAddress> {
+    LocalRunningState::load(folder).unwrap().nodes[id]
+        .terminal
+        .clone()
 }
 
 fn tip(app: &App) -> String {
@@ -35,10 +37,10 @@ fn tip(app: &App) -> String {
 
 /// Another window deletes a node and closes its terminal, and the node comes back. Rex's news of the
 /// closing takes longer than the files, so the terminal itself is left to the caller.
-fn delete_and_undo(folder: &Path, id: &str) -> Terminal {
+fn delete_and_undo(folder: &Path, id: &str) -> RexTerminalAddress {
     let own = terminal(folder, id).unwrap();
     let (node, seen) = (id.into(), None);
-    let programs = [(own.clone(), Program::Resting)].into();
+    let programs = [(own.clone(), ProgramStatus::Resting)].into();
     let command = Command::Delete { node, seen };
     let deleted = store::change(folder, command, &Actor::User, &programs);
     let offer = deleted.unwrap().unwrap().loaded.undo[0].clone();
@@ -72,7 +74,7 @@ fn a_terminal_that_closes_is_forgotten_and_a_newer_one_is_not() {
     let app = App::new(config.clone()).unwrap();
     let (path, handle) = (folder.path().to_owned(), runtime.handle().clone());
     let socket = server.socket();
-    let close = move |terminal: Terminal| {
+    let close = move |terminal: RexTerminalAddress| {
         let socket = socket.clone();
         handle.spawn(async move {
             let (client, _events) = Client::connect(&socket).await.unwrap();
@@ -90,8 +92,8 @@ fn a_terminal_that_closes_is_forgotten_and_a_newer_one_is_not() {
 
             // The window doesn't hear that the node has got another terminal.
             let old = terminal(&path, "renewed").unwrap();
-            let new = Terminal::from((old.session.clone(), "newer".to_owned()));
-            Local::update(&path, |local| {
+            let new = RexTerminalAddress::from((old.session.clone(), "newer".to_owned()));
+            LocalRunningState::update(&path, |local| {
                 local.nodes.get_mut("renewed").unwrap().terminal = Some(new.clone());
             })
             .unwrap();

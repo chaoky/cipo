@@ -32,13 +32,13 @@ impl Config {
             project: folder
                 .canonicalize()
                 .with_context(|| format!("{} can't be opened", folder.display()))?,
-            socket: env::var_os(harness_client::SOCKET)
+            socket: env::var_os(harness_client::REX_SOCKET_ENV_VAR)
                 .map_or_else(rex_client::socket_path, Into::into),
             cipo: this_program()?,
             shell: user_shell(),
             stand_in: None,
             harness,
-            harness_folder: harness.folder(),
+            harness_folder: harness.data_folder(),
         })
     }
 }

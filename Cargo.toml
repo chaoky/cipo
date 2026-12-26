@@ -22,12 +22,12 @@ i-slint-core = "=1.19.1"
 # `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
 harness-client = { path = "lib/harness-client" }
-mcp-client = { path = "lib/mcp-client" }
+mcp-tools-server = { path = "lib/mcp-tools-server" }
 # Members that talk to Rex turn on its `client` feature.
 rex-client = { path = "lib/rex-client", default-features = false }
-cipo-core = { path = "lib/core" }
-cipo-ui = { path = "lib/ui" }
-term = { path = "lib/term" }
+cipo-core = { path = "lib/cipo-core" }
+cipo-ui = { path = "lib/cipo-ui" }
+terminal-renderer = { path = "lib/terminal-renderer" }
 
 anyhow = "1"
 base64 = "0.22"

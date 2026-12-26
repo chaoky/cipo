@@ -5,7 +5,7 @@ use crate::{
     rex::Rex,
     script::{Line, TEXT, YELLOW},
 };
-use app::{Doing, Focus, News, tell, ui::AppWindow};
+use app::{ConnectionNews, Focus, ProgramActivity, tell, ui::AppWindow};
 use fontdue::{Font, FontSettings, Metrics};
 use slint::{
     Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel, Weak,
@@ -58,15 +58,15 @@ impl Screen {
         let (mut lines, typed, doing) = self.rex.screen(id)?;
         let prompt = |text: String| Line { text, color: TEXT };
         match doing {
-            Doing::NeedsYou(question) => {
+            ProgramActivity::NeedsYou(question) => {
                 lines.push(Line {
                     text: format!("? {question}"),
                     color: YELLOW,
                 });
                 lines.push(prompt(format!("> {typed}")));
             }
-            Doing::Idle => lines.push(prompt(format!("> {typed}"))),
-            Doing::Working(what) if !what.is_empty() => lines.push(Line {
+            ProgramActivity::Idle => lines.push(prompt(format!("> {typed}"))),
+            ProgramActivity::Working(what) if !what.is_empty() => lines.push(Line {
                 text: format!("✻ {what}… (esc to interrupt)"),
                 color: YELLOW,
             }),
@@ -158,7 +158,7 @@ impl app::Screen for Screen {
         let wanted = match focus {
             Some(Focus::Terminal { node, start, .. }) => {
                 if *start && !self.rex.is_on(&node.id) {
-                    app::Rex::ask(&self.rex, app::Ask::Start(node.id.clone()));
+                    app::Rex::ask(&self.rex, app::ConnectionRequest::Start(node.id.clone()));
                 }
                 Some(node.id.clone())
             }
@@ -167,7 +167,7 @@ impl app::Screen for Screen {
         let changed = self.state.borrow().showing != wanted;
         self.state.borrow_mut().showing = wanted.clone();
         if changed && let Some(id) = wanted {
-            tell(News::Opened(id));
+            tell(ConnectionNews::Opened(id));
         }
         self.draw();
     }

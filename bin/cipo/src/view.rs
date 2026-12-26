@@ -7,9 +7,9 @@ use crate::{
     edges::view::{hue, kinds, pattern, table},
     editing::view::{conflict, editor, name},
     model::Model,
-    model::NotOpen,
+    model::OpenFailureReason,
     model::RenamedKind,
-    programs::Doing,
+    programs::ProgramActivity,
     search,
     search::Search,
     ui,
@@ -25,7 +25,7 @@ use crate::{
     ui::TextBlock,
     ui::Toast,
     ui::TreeRow,
-    undo::toast,
+    undo_toast::toast,
 };
 use cipo_core::{
     Graph, Kind, Link, Node, Refusal, Verb,
@@ -36,7 +36,7 @@ use std::{
     path::PathBuf,
 };
 
-pub(crate) struct Shown {
+pub(crate) struct WindowContents {
     /// The kinds of edge to choose from, and the one that's followed.
     pub kinds: Vec<EdgeKind>,
     pub followed: EdgeKind,
@@ -153,14 +153,14 @@ pub enum Focus {
     },
 }
 
-pub(crate) fn view(model: &Model) -> Shown {
+pub(crate) fn view(model: &Model) -> WindowContents {
     let nodes = &model.project.nodes;
     let (graph, tree) = (model.graph(), model.tree());
     let search = model.search.as_ref();
     let unsaved = model.typing.problems(&model.project);
     let problems = model.problems.all(&unsaved);
-    let inside = Inside::new(model, &tree);
-    let on_map = model.archive.then(|| Inside::new(model, &graph));
+    let inside = Descendants::new(model, &tree);
+    let on_map = model.archive.then(|| Descendants::new(model, &graph));
     let on_map = on_map.as_ref().unwrap_or(&inside);
     let rows = layout::rows(&tree, &model.collapsed);
     let loose = layout::loose_rows(&tree);
@@ -171,7 +171,7 @@ pub(crate) fn view(model: &Model) -> Shown {
         .iter()
         .find(|kind| kind.name == model.followed)
         .cloned();
-    Shown {
+    WindowContents {
         kinds,
         followed: followed.unwrap_or_default(),
         search: search.map(|search| search.text.clone()).unwrap_or_default(),
@@ -298,9 +298,9 @@ fn source<'a>(model: &'a Model, node: &'a Node) -> Option<&'a str> {
 }
 
 /// What each node leads to, at any distance.
-pub(crate) struct Inside<'a>(HashMap<&'a str, HashSet<&'a str>>);
+pub(crate) struct Descendants<'a>(HashMap<&'a str, HashSet<&'a str>>);
 
-impl<'a> Inside<'a> {
+impl<'a> Descendants<'a> {
     fn new(model: &'a Model, graph: &Graph<'a>) -> Self {
         let nodes = model.project.all();
         Self(
@@ -329,7 +329,7 @@ fn selected_row<'a, 'b: 'a>(
 
 fn tree_row(
     model: &Model,
-    inside: &Inside,
+    inside: &Descendants,
     rows: &[Row],
     row: &Row,
     selected: Option<&str>,
@@ -415,7 +415,7 @@ fn lines(model: &Model, map: &layout::Map) -> Vec<MapLine> {
     lines.into_iter().map(line).collect()
 }
 
-fn map(model: &Model, inside: &Inside, map: layout::Map) -> Map {
+fn map(model: &Model, inside: &Descendants, map: layout::Map) -> Map {
     Map {
         width: map.width,
         height: map.height,
@@ -429,7 +429,7 @@ fn map(model: &Model, inside: &Inside, map: layout::Map) -> Map {
     }
 }
 
-fn card(model: &Model, inside: &Inside, node: &Node, place: &layout::Card) -> Card {
+fn card(model: &Model, inside: &Descendants, node: &Node, place: &layout::Card) -> Card {
     Card {
         node: info(model, inside, node),
         x: place.x,
@@ -502,14 +502,14 @@ fn about_agent(model: &Model, node: &Node) -> String {
 /// As last told, because without Rex a terminal that ended is still gone.
 fn ended(model: &Model, node: &Node) -> bool {
     let has_ended = model.programs.get(&node.id);
-    let has_ended = has_ended.is_some_and(|seen| seen.doing == Doing::Ended);
+    let has_ended = has_ended.is_some_and(|seen| seen.doing == ProgramActivity::Ended);
     let mut unopened = model.problems.unopened.iter();
-    let has_failed =
-        unopened.any(|unopened| unopened.node == node.id && unopened.why == NotOpen::DidNotStart);
+    let has_failed = unopened
+        .any(|unopened| unopened.node == node.id && unopened.why == OpenFailureReason::DidNotStart);
     has_ended || has_failed && !model.is_on(&node.id)
 }
 
-pub(crate) fn info(model: &Model, inside: &Inside, node: &Node) -> NodeInfo {
+pub(crate) fn info(model: &Model, inside: &Descendants, node: &Node) -> NodeInfo {
     let doing = model.doing(node);
     NodeInfo {
         id: node.id.as_str().into(),
@@ -529,13 +529,13 @@ pub(crate) fn kind(kind: Kind) -> ui::Kind {
     }
 }
 
-fn status(kind: Kind, doing: Option<&Doing>) -> Status {
+fn status(kind: Kind, doing: Option<&ProgramActivity>) -> Status {
     match (kind, doing) {
         (Kind::Note, _) => Status::None,
-        (_, None | Some(Doing::Ended)) => Status::Resting,
-        (_, Some(Doing::Idle)) => Status::Idle,
-        (_, Some(Doing::Working(_) | Doing::Starting)) => Status::Working,
-        (_, Some(Doing::NeedsYou(_))) => Status::NeedsYou,
+        (_, None | Some(ProgramActivity::Ended)) => Status::Resting,
+        (_, Some(ProgramActivity::Idle)) => Status::Idle,
+        (_, Some(ProgramActivity::Working(_) | ProgramActivity::Starting)) => Status::Working,
+        (_, Some(ProgramActivity::NeedsYou(_))) => Status::NeedsYou,
     }
 }
 
@@ -552,13 +552,15 @@ fn status_name(kind: Kind, status: Status) -> &'static str {
 }
 
 /// The status, and below it the question, what it's at, or what the node says.
-fn tip(node: &Node, doing: Option<&Doing>, is_archived: bool) -> String {
+fn tip(node: &Node, doing: Option<&ProgramActivity>, is_archived: bool) -> String {
     let status = match is_archived {
         true => "Archived",
         false => status_name(node.kind, status(node.kind, doing)),
     };
     let more = match doing {
-        Some(Doing::NeedsYou(on) | Doing::Working(on)) if !on.is_empty() => on.clone(),
+        Some(ProgramActivity::NeedsYou(on) | ProgramActivity::Working(on)) if !on.is_empty() => {
+            on.clone()
+        }
         _ => node.gist(),
     };
     let lines = [status, &more].into_iter();
@@ -575,7 +577,7 @@ fn own_attention(model: &Model, node: &Node) -> &'static str {
 }
 
 /// Hidden nodes are counted on the one that hides them.
-fn attention(model: &Model, inside: &Inside, node: &Node) -> String {
+fn attention(model: &Model, inside: &Descendants, node: &Node) -> String {
     let hidden = if model.collapsed.contains(&node.id) {
         inside
             .of(node)

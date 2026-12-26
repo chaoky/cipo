@@ -3,7 +3,7 @@
 The real window in a browser. It's the `cipo` crate (`bin/cipo`) built without its `native` feature: the same
 model, view, rules, undo and files, with a stand-in for Rex and the programs it runs.
 
-- **Real:** everything in `bin/cipo` and `lib/core`, and `lib/ui` as it is. Files live in memory where there
+- **Real:** everything in `bin/cipo` and `lib/cipo-core`, and `lib/cipo-ui` as it is. Files live in memory where there
   is no disk (`cipo_core::memory`), so creating, editing, deleting, archiving and undo all go through
   `store` as they do on a computer.
 - **Made up:** Rex and its programs (`src/rex.rs`, `src/screen.rs`, `src/script.rs`). It starts

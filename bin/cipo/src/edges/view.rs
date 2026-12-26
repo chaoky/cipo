@@ -9,9 +9,9 @@ use crate::{
     ui::EdgeRow,
     ui::NodeInfo,
     ui::Offer,
-    view::{Inside, List, NewLink, Table, Titles, info, kind},
+    view::{Descendants, List, NewLink, Table, Titles, info, kind},
 };
-use cipo_core::{Hue, Link, Look, Node, Pattern, Way, label, layout};
+use cipo_core::{EdgeColor, EdgeDirection, EdgeLinePattern, EdgeStyle, Link, Node, label, layout};
 
 pub(crate) fn kinds(model: &Model) -> Vec<EdgeKind> {
     let kinds = model.kinds();
@@ -22,7 +22,7 @@ pub(crate) fn kinds(model: &Model) -> Vec<EdgeKind> {
         .collect()
 }
 
-pub(crate) fn edge_kind(name: &str, look: Look) -> EdgeKind {
+pub(crate) fn edge_kind(name: &str, look: EdgeStyle) -> EdgeKind {
     EdgeKind {
         name: name.into(),
         label: label(name).into(),
@@ -31,32 +31,32 @@ pub(crate) fn edge_kind(name: &str, look: Look) -> EdgeKind {
     }
 }
 
-pub(crate) fn pattern(pattern: Pattern) -> ui::Pattern {
+pub(crate) fn pattern(pattern: EdgeLinePattern) -> ui::Pattern {
     match pattern {
-        Pattern::Solid => ui::Pattern::Solid,
-        Pattern::Dashes => ui::Pattern::Dashes,
-        Pattern::DashDot => ui::Pattern::DashDot,
-        Pattern::ShortDashes => ui::Pattern::ShortDashes,
-        Pattern::LongDashes => ui::Pattern::LongDashes,
-        Pattern::DenseDots => ui::Pattern::DenseDots,
-        Pattern::DashTwoDots => ui::Pattern::DashTwoDots,
-        Pattern::Dots => ui::Pattern::Dots,
+        EdgeLinePattern::Solid => ui::Pattern::Solid,
+        EdgeLinePattern::Dashes => ui::Pattern::Dashes,
+        EdgeLinePattern::DashDot => ui::Pattern::DashDot,
+        EdgeLinePattern::ShortDashes => ui::Pattern::ShortDashes,
+        EdgeLinePattern::LongDashes => ui::Pattern::LongDashes,
+        EdgeLinePattern::DenseDots => ui::Pattern::DenseDots,
+        EdgeLinePattern::DashTwoDots => ui::Pattern::DashTwoDots,
+        EdgeLinePattern::Dots => ui::Pattern::Dots,
     }
 }
 
-pub(crate) fn hue(hue: Hue) -> ui::Hue {
+pub(crate) fn hue(hue: EdgeColor) -> ui::Hue {
     match hue {
-        Hue::Rose => ui::Hue::Rose,
-        Hue::Lavender => ui::Hue::Lavender,
-        Hue::Orange => ui::Hue::Orange,
-        Hue::Green => ui::Hue::Green,
-        Hue::Yellow => ui::Hue::Yellow,
-        Hue::Pink => ui::Hue::Pink,
-        Hue::Blue => ui::Hue::Blue,
+        EdgeColor::Rose => ui::Hue::Rose,
+        EdgeColor::Lavender => ui::Hue::Lavender,
+        EdgeColor::Orange => ui::Hue::Orange,
+        EdgeColor::Green => ui::Hue::Green,
+        EdgeColor::Yellow => ui::Hue::Yellow,
+        EdgeColor::Pink => ui::Hue::Pink,
+        EdgeColor::Blue => ui::Hue::Blue,
     }
 }
 
-pub(crate) fn table(model: &Model, inside: &Inside, map: &layout::Map) -> Option<Table> {
+pub(crate) fn table(model: &Model, inside: &Descendants, map: &layout::Map) -> Option<Table> {
     let node = model.selected().filter(|_| model.table.open)?;
     let looks = model.project.looks([]);
     let rows = edges::rows(model);
@@ -72,7 +72,7 @@ pub(crate) fn table(model: &Model, inside: &Inside, map: &layout::Map) -> Option
 
 pub(crate) fn edge_row(
     model: &Model,
-    inside: &Inside,
+    inside: &Descendants,
     map: &layout::Map,
     node: &Node,
     link: &Link,
@@ -108,7 +108,7 @@ pub(crate) fn new_link(model: &Model) -> NewLink {
     let (is_new, look) = edges::look(model);
     let kind = link.picked.as_deref().unwrap_or(&link.kind);
     NewLink {
-        out: link.way == Way::Out,
+        out: link.way == EdgeDirection::Out,
         kind: link.kind.clone(),
         node: link.node.clone(),
         look: edge_kind(kind, look),

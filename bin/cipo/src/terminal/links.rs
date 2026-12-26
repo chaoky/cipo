@@ -1,7 +1,7 @@
 //! Opening a link from the terminal. Only web links open, and a link whose text names another site than
 //! the one it goes to is asked about first, because that's how a page or a program can mislead.
 
-use term::Link;
+use terminal_renderer::Link;
 
 /// What to do with a link that was chosen.
 #[derive(Debug, PartialEq, Eq)]

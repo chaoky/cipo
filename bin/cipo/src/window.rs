@@ -6,12 +6,12 @@ use crate::dragging::{
 };
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
-    ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::Place, view::Focus, view::Map,
-    view::Name, view::NewLink, view::Shown, view::Table,
+    ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::TextClick, view::Focus, view::Map,
+    view::Name, view::NewLink, view::Table, view::WindowContents,
 };
 use anyhow::Result;
-use cipo_core::Chosen;
-use cipo_core::{Kind, Pattern, Verb, layout};
+use cipo_core::SettingsScreenValues;
+use cipo_core::{EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
 use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -52,7 +52,7 @@ impl Window {
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
-        Theme::get(&window.ui).set_mono(term::installed_font("monospace").into());
+        Theme::get(&window.ui).set_mono(terminal_renderer::installed_font("monospace").into());
         let cipo = window.cipo();
         cipo.set_card_width(layout::CARD.width);
         cipo.set_card_height(layout::CARD.height);
@@ -116,7 +116,7 @@ impl Window {
         Cipo::get(&self.ui)
     }
 
-    pub(crate) fn show(&self, shown: Shown) {
+    pub(crate) fn show(&self, shown: WindowContents) {
         let cipo = self.cipo();
         replace(&self.kinds, shown.kinds, |a, b| a.name == b.name);
         cipo.set_followed(shown.followed);
@@ -411,7 +411,7 @@ impl Window {
         cipo.on_save_settings({
             let send = send.clone();
             move |max, sleep| {
-                send(Message::SaveSettings(Chosen {
+                send(Message::SaveSettings(SettingsScreenValues {
                     max_working_agents: max.max(1) as usize,
                     sleep_after_minutes: u32::try_from(sleep).ok().filter(|minutes| *minutes > 0),
                 }))
@@ -496,7 +496,7 @@ impl Window {
             let send = send.clone();
             move |line, lines, share| {
                 let (line, lines) = (line as usize, lines as usize);
-                send(Message::EditText(Some(Place { line, lines, share })));
+                send(Message::EditText(Some(TextClick { line, lines, share })));
             }
         });
         cipo.on_tick({
@@ -594,16 +594,16 @@ fn on_table(cipo: &Cipo, send: impl Fn(Message) + Clone + 'static) {
     });
 }
 
-fn pattern(pattern: ui::Pattern) -> Pattern {
+fn pattern(pattern: ui::Pattern) -> EdgeLinePattern {
     match pattern {
-        ui::Pattern::Solid => Pattern::Solid,
-        ui::Pattern::Dashes => Pattern::Dashes,
-        ui::Pattern::DashDot => Pattern::DashDot,
-        ui::Pattern::ShortDashes => Pattern::ShortDashes,
-        ui::Pattern::LongDashes => Pattern::LongDashes,
-        ui::Pattern::DenseDots => Pattern::DenseDots,
-        ui::Pattern::DashTwoDots => Pattern::DashTwoDots,
-        ui::Pattern::Dots => Pattern::Dots,
+        ui::Pattern::Solid => EdgeLinePattern::Solid,
+        ui::Pattern::Dashes => EdgeLinePattern::Dashes,
+        ui::Pattern::DashDot => EdgeLinePattern::DashDot,
+        ui::Pattern::ShortDashes => EdgeLinePattern::ShortDashes,
+        ui::Pattern::LongDashes => EdgeLinePattern::LongDashes,
+        ui::Pattern::DenseDots => EdgeLinePattern::DenseDots,
+        ui::Pattern::DashTwoDots => EdgeLinePattern::DashTwoDots,
+        ui::Pattern::Dots => EdgeLinePattern::Dots,
     }
 }
 
