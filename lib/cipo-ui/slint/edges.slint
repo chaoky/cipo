@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { EdgeKind, EdgeRow, Keyboard, LinkList, Cipo } from "types.slint";
+import { EdgeKind, EdgeRow, Hue, Keyboard, LinkList, Cipo } from "types.slint";
 import { Icon, KindIcon, NameField, Press, Tip } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -38,6 +38,15 @@ component Arrow inherits Text {
     color: Theme.accent;
 }
 
+// A round spot in an edge colour.
+export component ColorSwatch inherits Rectangle {
+    in property <Hue> hue;
+    width: 14px;
+    height: 14px;
+    border-radius: self.width / 2;
+    background: Cipo.hue(root.hue);
+}
+
 component EdgeRowView inherits Rectangle {
     in property <EdgeRow> item;
     in property <bool> unread;
@@ -45,8 +54,9 @@ component EdgeRowView inherits Rectangle {
     callback move(by: int, control: string);
     callback got-keyboard();
     callback restyle(x: length, y: length);
+    callback recolor(x: length, y: length);
     private property <bool> naming: Cipo.naming && Cipo.naming-kind && Cipo.naming-row == root.item.key;
-    private property <bool> hovered: over.has-hover || line.hovered || kind.hovered || node.hovered || remove.hovered;
+    private property <bool> hovered: over.has-hover || line.hovered || color.hovered || kind.hovered || node.hovered || remove.hovered;
 
     height: 36px;
     border-radius: 6px;
@@ -119,6 +129,29 @@ component EdgeRowView inherits Rectangle {
             Sample {
                 pattern: root.item.kind.pattern;
                 ink: Cipo.hue(root.item.kind.hue);
+            }
+        }
+
+        color := Cell {
+            width: 30px;
+            label: "Change colour of " + root.item.kind.label;
+            tip: "Change colour";
+            enabled: !Cipo.read-only;
+            part: Keyboard.edge;
+            part-key: root.item.key + "\ncolor";
+            unread: root.unread;
+            got-keyboard => {
+                root.got-keyboard();
+            }
+            key-pressed(event) => {
+                return root.key(event, "color");
+            }
+            chosen => {
+                root.recolor(self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+
+            ColorSwatch {
+                hue: root.item.kind.hue;
             }
         }
 
@@ -373,8 +406,8 @@ component NewEdge inherits Rectangle {
     out property <length> list-width: root.lists-kinds ? kind.width : node.width;
     out property <length> list-top: root.lists-kinds ? kind.absolute-position.y : node.absolute-position.y;
     private property <bool> lists-kinds: Cipo.link-list == LinkList.kinds;
-    // Where the fields start, and how the rest of the line is shared.
-    private property <length> start: 28px + 4px + 46px + 4px;
+    // Where the fields start, under the kinds' names, and how the rest of the line is shared.
+    private property <length> start: 28px + 4px + 46px + 4px + 30px + 4px;
     private property <length> rest: root.width - root.start;
 
     height: !self.visible ? 0px : root.narrow ? 80px : 40px;
@@ -438,6 +471,13 @@ component NewEdge inherits Rectangle {
         ink: Cipo.hue(Cipo.link-look.hue);
     }
 
+    // A new kind is given the colour that's used least, which can be changed once it has an edge.
+    ColorSwatch {
+        x: 32px + 46px + 4px + (30px - self.width) / 2;
+        y: 2px + (36px - self.height) / 2;
+        hue: Cipo.link-look.hue;
+    }
+
     kind := SearchField {
         x: root.start;
         y: 2px;
@@ -494,6 +534,8 @@ export component EdgeTable inherits Rectangle {
     in property <length> room;
     // Asks for the patterns of a kind, or of the new one, near a place in the window.
     callback restyle(kind: EdgeKind, is-new: bool, x: length, y: length);
+    // Asks for the colours of a kind in use, near a place in the window.
+    callback recolor(kind: EdgeKind, x: length, y: length);
     out property <length> list-x: new.list-x;
     out property <length> list-width: new.list-width;
     out property <length> list-top: new.list-top;
@@ -543,16 +585,19 @@ export component EdgeTable inherits Rectangle {
         }
     }
 
+    // The arrow, the pattern and the colour come first, then the cells share what's left two to three.
+    private property <length> before-cells: 28px + 4px + 46px + 4px + 30px + 4px;
+    private property <length> beside-cells: 4px + 36px;
+
     if !root.narrow: Heading {
-        x: 14px + 82px + 6px;
+        x: 14px + root.before-cells + 6px;
         y: 6px;
         height: 20px;
         text: "Edge";
     }
 
     if !root.narrow: Heading {
-        // The cells share what's left two to three.
-        x: 14px + 82px + (root.width - 28px - 82px - 44px) * 0.4 + 10px;
+        x: 14px + root.before-cells + (root.width - 28px - root.before-cells - root.beside-cells - 4px) * 0.4 + 10px;
         y: 6px;
         height: 20px;
         text: "Node";
@@ -579,6 +624,9 @@ export component EdgeTable inherits Rectangle {
                 }
                 restyle(x, y) => {
                     root.restyle(item.kind, false, x, y);
+                }
+                recolor(x, y) => {
+                    root.recolor(item.kind, x, y);
                 }
             }
         }

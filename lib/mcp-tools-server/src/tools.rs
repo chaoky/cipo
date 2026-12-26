@@ -242,7 +242,8 @@ impl McpToolServer {
         Ok(with_warning(answer, done.warning))
     }
 
-    /// Rename a kind of edge, or change how its lines are drawn. This changes every edge of that kind.
+    /// Rename a kind of edge, or change the pattern or colour of its lines. This changes every edge of that
+    /// kind.
     #[tool(annotations(destructive_hint = false))]
     fn edit_edge_kind(&self, Parameters(change): Parameters<ChangeKind>) -> Result<String, String> {
         let (old, new) = (change.kind.clone(), change.name.clone());
@@ -250,6 +251,7 @@ impl McpToolServer {
             kind: change.kind,
             name: change.name,
             line: change.line.map(Into::into),
+            color: change.color.map(Into::into),
         };
         let done = self.change(command, &ProgramStatuses::new())?;
         let after = &done.loaded.project;
@@ -260,9 +262,11 @@ impl McpToolServer {
         let changed = after
             .all()
             .filter(|node| edges_before(node).as_ref() != Some(&node.edges));
+        let look_after = after.looks([]).of(kind);
         let answer = json!({
             "kind": kind,
-            "line": after.looks([]).of(kind).line,
+            "line": look_after.line,
+            "color": look_after.color,
             "nodes_changed": changed.count(),
         });
         Ok(with_warning(answer, done.warning))

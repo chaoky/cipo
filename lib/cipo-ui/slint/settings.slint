@@ -1,10 +1,43 @@
 import { SpinBox, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Cipo } from "types.slint";
+import { Cipo, EdgeKind, Hue } from "types.slint";
 import { Press } from "parts.slint";
+import { Sample } from "lines.slint";
 
-// The settings of the project, from Ctrl+comma: what `cipo.toml` says, but for the looks of edges.
-// Escape or a click beside it closes it without saving.
+// One spot to press for each colour that a kind of edge can have. The kind's own colour is ringed.
+component EdgeColorSwatchesForKind inherits HorizontalLayout {
+    in property <EdgeKind> kind;
+    spacing: 5px;
+
+    for choice in Cipo.edge-color-choices: swatch := Press {
+        property <bool> is-kind-color: choice.hue == root.kind.hue;
+        width: 22px;
+        height: 22px;
+        border-radius: self.width / 2;
+        border-width: self.is-kind-color ? 2px : 0px;
+        border-color: Theme.text;
+        enabled: !Cipo.read-only;
+        label: choice.label + " for " + root.kind.label;
+        tip: choice.label;
+        tip-more: "";
+        clicked => {
+            if (!self.is-kind-color) {
+                Cipo.recolor(root.kind.name, choice.hue);
+            }
+        }
+
+        Rectangle {
+            width: swatch.is-kind-color ? 14px : 16px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Cipo.hue(choice.hue);
+        }
+    }
+}
+
+// The settings of the project, from the gear at the foot of the sidebar or Ctrl+comma: what `cipo.toml` says.
+// Escape or a click beside it closes it without saving the numbers. A colour for a kind of edge is saved as soon
+// as it's chosen, as in the edges table, and can be undone from the toast.
 export component Settings inherits TouchArea {
     callback dismissed();
     private property <int> max: Cipo.max-working;
@@ -83,6 +116,55 @@ export component Settings inherits TouchArea {
                     vertical-alignment: center;
                     color: Theme.resting;
                 }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+
+            Text {
+                text: "Edge colours";
+                font-weight: 700;
+                color: Theme.text;
+            }
+
+            if Cipo.kinds.length == 0: Text {
+                text: "No edges yet.";
+                color: Theme.resting;
+            }
+
+            for kind in Cipo.kinds: HorizontalLayout {
+                spacing: 10px;
+                height: 26px;
+
+                Text {
+                    text: kind.label;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Sample {
+                        pattern: kind.pattern;
+                        ink: Cipo.hue(kind.hue);
+                    }
+                }
+
+                EdgeColorSwatchesForKind {
+                    kind: kind;
+                }
+            }
+
+            Text {
+                text: "A colour is saved as soon as it's picked. Patterns are changed in the edges table.";
+                wrap: word-wrap;
+                font-size: 13px;
+                color: Theme.resting;
             }
 
             HorizontalLayout {

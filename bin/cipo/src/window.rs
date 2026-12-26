@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::Result;
 use cipo_core::SettingsScreenValues;
-use cipo_core::{EdgeLinePattern, Kind, Verb, layout};
+use cipo_core::{EdgeColor, EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
 use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
@@ -588,10 +588,29 @@ fn on_table(cipo: &Cipo, send: impl Fn(Message) + Clone + 'static) {
         let send = send.clone();
         move |line| send(TableMessage::ChooseLine(pattern(line)))
     });
-    cipo.on_restyle(move |kind, line| {
-        let (kind, line) = (kind.into(), pattern(line));
-        send(TableMessage::Restyle { kind, line });
+    cipo.on_restyle({
+        let send = send.clone();
+        move |kind, line| {
+            let (kind, line) = (kind.into(), pattern(line));
+            send(TableMessage::Restyle { kind, line });
+        }
     });
+    cipo.on_recolor(move |kind, color| {
+        let (kind, color) = (kind.into(), edge_color_from_hue(color));
+        send(TableMessage::Recolor { kind, color });
+    });
+}
+
+fn edge_color_from_hue(hue: ui::Hue) -> EdgeColor {
+    match hue {
+        ui::Hue::Rose => EdgeColor::Rose,
+        ui::Hue::Lavender => EdgeColor::Lavender,
+        ui::Hue::Orange => EdgeColor::Orange,
+        ui::Hue::Green => EdgeColor::Green,
+        ui::Hue::Yellow => EdgeColor::Yellow,
+        ui::Hue::Pink => EdgeColor::Pink,
+        ui::Hue::Blue => EdgeColor::Blue,
+    }
 }
 
 fn pattern(pattern: ui::Pattern) -> EdgeLinePattern {

@@ -59,7 +59,17 @@ export {
     Verb,
 }
 // `kinds-for-dot-edge`: the kinds of edge to choose from after a card's dot was let go on another card.
-enum Open { nothing, new-node, edge-kinds, kinds-for-dot-edge, actions, problems, patterns, settings }
+enum Open {
+    nothing,
+    new-node,
+    edge-kinds,
+    kinds-for-dot-edge,
+    actions,
+    problems,
+    patterns,
+    edge-colors,
+    settings,
+}
 
 export component AppWindow inherits Window {
     in property <string> name: "cipo";
@@ -283,6 +293,9 @@ export component AppWindow inherits Window {
                 choose-kind(x, y) => {
                     root.open(Open.edge-kinds, x, y);
                 }
+                open-settings => {
+                    root.open(Open.settings, 0, 0);
+                }
             }
 
             VerticalLayout {
@@ -378,6 +391,14 @@ export component AppWindow inherits Window {
                         root.menu-edge-is-new = is-new;
                         root.open(Open.patterns, x, y);
                     }
+                    recolor(kind, x, y) => {
+                        root.menu-edge = kind;
+                        if (kind.name == Cipo.renamed-from) {
+                            root.menu-edge.name = Cipo.renamed-to;
+                        }
+                        root.menu-edge-is-new = false;
+                        root.open(Open.edge-colors, x, y);
+                    }
                 }
             }
         }
@@ -425,6 +446,35 @@ export component AppWindow inherits Window {
                 } else if (Cipo.link-is-new && Cipo.link-look.name == root.menu-edge.name) {
                     Cipo.choose-line(line);
                 }
+            }
+        }
+
+        // The kind's own pattern in each colour, so that the choice is seen as it will look.
+        if root.menu == Open.edge-colors: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.edge-color-choices.length;
+            patterns: true;
+            pattern-inks: true;
+            label(index) => {
+                return Cipo.edge-color-choices[index].label;
+            }
+            pattern(index) => {
+                return root.menu-edge.pattern;
+            }
+            pattern-ink(index) => {
+                return Cipo.hue(Cipo.edge-color-choices[index].hue);
+            }
+            icon(index) => {
+                return Cipo.edge-color-choices[index].hue == root.menu-edge.hue ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let color = Cipo.edge-color-choices[index].hue;
+                root.close-menu();
+                Cipo.recolor(root.menu-edge.name, color);
             }
         }
 

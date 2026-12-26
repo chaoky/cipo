@@ -321,6 +321,7 @@ impl App {
                         kind: name.link.kind.clone(),
                         name: Some(name.name.clone()),
                         line: None,
+                        color: None,
                     },
                 });
                 self.send(Message::Saved(save, saved));
