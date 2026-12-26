@@ -264,7 +264,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
 
-An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
+While a node's dot is dragged, holding it near an edge of the map scrolls the map, faster the closer it is, as far as the map goes. So a card out of view can still get an edge. An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 
 ### Names and notes
 
