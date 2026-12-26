@@ -10,11 +10,11 @@ use crate::{
     view::Name, view::NewLink, view::Table, view::WindowContents,
 };
 use anyhow::Result;
-use cipo_core::SettingsScreenValues;
+use cipo_core::{ColorThemeChoice, SettingsScreenValues};
 use cipo_core::{EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
-use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
@@ -67,7 +67,22 @@ impl Window {
         cipo.set_offers(ModelRc::from(window.offers.clone()));
         window.tell_what_is_there();
         window.answer_card_dot_drops();
+        window.color_the_draft_again_when_the_theme_changes();
         Ok(window)
+    }
+
+    /// The colours of a note's source come from the theme, so they're worked out again when it changes.
+    fn color_the_draft_again_when_the_theme_changes(&self) {
+        let ui = self.ui.as_weak();
+        self.cipo().on_theme_colors_changed(move || {
+            let Some(ui) = ui.upgrade() else {
+                return;
+            };
+            let cipo = Cipo::get(&ui);
+            if cipo.get_draft_colored() {
+                cipo.set_draft_colors(source::styled(&cipo.get_draft(), &Theme::get(&ui)));
+            }
+        });
     }
 
     /// Where a card's dot was let go, and which kinds of edge the menu that opens there greys out.
@@ -143,6 +158,7 @@ impl Window {
         cipo.set_working(shown.working as i32);
         cipo.set_max_working(shown.max_working as i32);
         cipo.set_sleep_after(shown.sleep_after.map_or(0, |minutes| minutes as i32));
+        cipo.set_color_theme(color_theme_for_window(shown.color_theme));
         cipo.set_problem(shown.problem.into());
         cipo.set_problems(shown.problems.into());
         cipo.set_has_selection(shown.selected.is_some());
@@ -410,10 +426,11 @@ impl Window {
         });
         cipo.on_save_settings({
             let send = send.clone();
-            move |max, sleep| {
+            move |max, sleep, color_theme| {
                 send(Message::SaveSettings(SettingsScreenValues {
                     max_working_agents: max.max(1) as usize,
                     sleep_after_minutes: u32::try_from(sleep).ok().filter(|minutes| *minutes > 0),
+                    color_theme: color_theme_from_window(color_theme),
                 }))
             }
         });
@@ -604,6 +621,22 @@ fn pattern(pattern: ui::Pattern) -> EdgeLinePattern {
         ui::Pattern::DenseDots => EdgeLinePattern::DenseDots,
         ui::Pattern::DashTwoDots => EdgeLinePattern::DashTwoDots,
         ui::Pattern::Dots => EdgeLinePattern::Dots,
+    }
+}
+
+fn color_theme_for_window(choice: ColorThemeChoice) -> ui::ColorThemeChoice {
+    match choice {
+        ColorThemeChoice::FollowSystem => ui::ColorThemeChoice::FollowSystem,
+        ColorThemeChoice::Light => ui::ColorThemeChoice::Light,
+        ColorThemeChoice::Dark => ui::ColorThemeChoice::Dark,
+    }
+}
+
+fn color_theme_from_window(choice: ui::ColorThemeChoice) -> ColorThemeChoice {
+    match choice {
+        ui::ColorThemeChoice::FollowSystem => ColorThemeChoice::FollowSystem,
+        ui::ColorThemeChoice::Light => ColorThemeChoice::Light,
+        ui::ColorThemeChoice::Dark => ColorThemeChoice::Dark,
     }
 }
 

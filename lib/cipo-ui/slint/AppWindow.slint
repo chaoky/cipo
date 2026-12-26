@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
 import {
     BlockKind,
     Card,
@@ -37,6 +37,7 @@ import { ToastButton, ToastView } from "toast.slint";
 export {
     BlockKind,
     Card,
+    ColorThemeChoice,
     Conflict,
     EdgeKind,
     EdgeRow,
@@ -203,8 +204,15 @@ export component AppWindow inherits Window {
         }
     }
 
-    init => {
-        Palette.color-scheme = ColorScheme.dark;
+    // The widgets take the scheme the user picked. Following the system, they're left to it: Slint gives them
+    // the system's scheme until one is set, and `unknown` hands it back after one was. `Theme` follows them.
+    private property <ColorScheme> color-scheme-for-widgets: Cipo.color-theme == ColorThemeChoice.light ? ColorScheme.light : Cipo.color-theme == ColorThemeChoice.dark ? ColorScheme.dark : ColorScheme.unknown;
+    changed color-scheme-for-widgets => {
+        Palette.color-scheme = root.color-scheme-for-widgets;
+    }
+    private property <bool> theme-is-light: Theme.is-light;
+    changed theme-is-light => {
+        Cipo.theme-colors-changed();
     }
 
     clipboard := TextInput {

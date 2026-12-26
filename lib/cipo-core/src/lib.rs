@@ -34,7 +34,7 @@ pub use programs::names::{NameSync, session_name, sync_names, title_in};
 pub use project::node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, FileProblem, Project};
 pub use search::{Query, SearchText};
-pub use settings::{Settings, SettingsScreenValues};
+pub use settings::{ColorThemeChoice, Settings, SettingsScreenValues};
 pub use store::{AppliedChange, LoadedProject};
 pub use undo::UndoableChange;
 pub use undo::entry::ChangeableFile;

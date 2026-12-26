@@ -5,7 +5,7 @@ import { Icon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
     in property <string> code;
-    background: Theme.terminal;
+    background: Theme.code-block;
     border-radius: 5px;
 
     VerticalLayout {
@@ -16,7 +16,7 @@ component Code inherits Rectangle {
             text: root.code;
             font-family: Theme.mono;
             font-size: 15px;
-            color: Theme.terminal-text;
+            color: Theme.note-text;
             wrap: word-wrap;
         }
     }
@@ -153,7 +153,7 @@ component InPlace inherits Rectangle {
         wrap: word-wrap;
         font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
         font-weight: root.block.kind == BlockKind.heading ? 700 : 400;
-        color: Theme.terminal-text;
+        color: Theme.note-text;
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.ink;
         accessible-role: text-input;
@@ -234,7 +234,7 @@ component Block inherits VerticalLayout {
             StyledText {
                 text: root.block.text;
                 default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-                default-color: Theme.terminal-text;
+                default-color: Theme.note-text;
                 link-color: Theme.accent;
                 link-clicked(link) => {
                     Cipo.go-to(link);
@@ -337,7 +337,7 @@ component Editor inherits ScrollView {
             text: Cipo.draft-colors;
             default-font-family: Theme.mono;
             default-font-size: 15px;
-            default-color: Theme.terminal-text;
+            default-color: Theme.note-text;
         }
 
         input := TextInput {
@@ -355,7 +355,7 @@ component Editor inherits ScrollView {
             font-family: Theme.mono;
             font-size: 15px;
             // Slint doesn't draw the selection either when the text is fully transparent.
-            color: self.visible-ink ? Theme.terminal-text : Theme.terminal-text.with-alpha(1 / 255);
+            color: self.visible-ink ? Theme.note-text : Theme.note-text.with-alpha(1 / 255);
             selection-background-color: Theme.yellow.with-alpha(0.27);
             selection-foreground-color: Theme.bright;
             accessible-role: text-input;

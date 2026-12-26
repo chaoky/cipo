@@ -36,7 +36,7 @@ component Lines inherits Rectangle {
         }
         return pattern == Pattern.solid ? 100000px : 10px;
     }
-    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
+    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : Theme.faint-edge-opacity);
 
     PatternLine {
         pattern: root.crowded ? Pattern.solid : root.line.pattern;

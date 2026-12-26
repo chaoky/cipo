@@ -1,7 +1,31 @@
 import { SpinBox, CheckBox } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
 import { Cipo } from "types.slint";
 import { Press } from "parts.slint";
+
+// One of the colour themes to pick from, marked while it's the one picked.
+component ColorThemeOption inherits Press {
+    in property <ColorThemeChoice> choice;
+    in-out property <ColorThemeChoice> picked;
+    private property <bool> is-picked: root.picked == root.choice;
+    height: 30px;
+    horizontal-stretch: 1;
+    border-radius: 7px;
+    border-width: 1.5px;
+    border-color: root.is-picked ? Theme.accent : Theme.outline;
+    background: root.is-picked ? Theme.active : root.hovered ? Theme.hover : transparent;
+    accessible-checkable: true;
+    accessible-checked: root.is-picked;
+    clicked => {
+        root.picked = root.choice;
+    }
+
+    Text {
+        text: root.label;
+        font-weight: root.is-picked ? 700 : 400;
+        color: Theme.text;
+    }
+}
 
 // The settings of the project, from Ctrl+comma: what `cipo.toml` says, but for the looks of edges.
 // Escape or a click beside it closes it without saving.
@@ -10,6 +34,7 @@ export component Settings inherits TouchArea {
     private property <int> max: Cipo.max-working;
     private property <bool> sleeps: Cipo.sleep-after > 0;
     private property <int> minutes: Cipo.sleep-after > 0 ? Cipo.sleep-after : 30;
+    private property <ColorThemeChoice> color-theme: Cipo.color-theme;
 
     clicked => {
         root.dismissed();
@@ -86,6 +111,36 @@ export component Settings inherits TouchArea {
             }
 
             HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: "Colours";
+                    width: 120px;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                }
+
+                ColorThemeOption {
+                    label: "System";
+                    more: "Light or dark, as the system is set";
+                    choice: ColorThemeChoice.follow-system;
+                    picked <=> root.color-theme;
+                }
+
+                ColorThemeOption {
+                    label: "Light";
+                    choice: ColorThemeChoice.light;
+                    picked <=> root.color-theme;
+                }
+
+                ColorThemeOption {
+                    label: "Dark";
+                    choice: ColorThemeChoice.dark;
+                    picked <=> root.color-theme;
+                }
+            }
+
+            HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
 
@@ -95,7 +150,7 @@ export component Settings inherits TouchArea {
                     label: "Save";
                     border-radius: 8px;
                     clicked => {
-                        Cipo.save-settings(root.max, root.sleeps ? root.minutes : 0);
+                        Cipo.save-settings(root.max, root.sleeps ? root.minutes : 0, root.color-theme);
                         root.dismissed();
                     }
 

@@ -36,7 +36,7 @@ component OfferItem inherits Rectangle {
         if root.offer.has-node: KindIcon {
             kind: root.offer.node;
             width: 16px;
-            color: Theme.card-asleep;
+            color: Theme.icon-ink;
         }
 
         if root.offer.has-look: VerticalLayout {
@@ -44,7 +44,7 @@ component OfferItem inherits Rectangle {
 
             Sample {
                 pattern: root.offer.look.pattern;
-                ink: Theme.card-asleep;
+                ink: Theme.icon-ink;
             }
         }
 

@@ -137,6 +137,7 @@ fn kind_of_value(key: &str) -> &'static str {
         "line" => "a line pattern",
         "color" => "the name of a colour",
         "kind" => "a kind of node",
+        "color_theme" => "a colour theme",
         _ => "possible here",
     }
 }
@@ -263,7 +264,7 @@ mod tests {
                 error,
                 format!(
                     "cipo.toml, line 1: there is no field \"{shown}\"\n\
-                     Possible: max_working_agents, sleep_after_minutes, edges"
+                     Possible: max_working_agents, sleep_after_minutes, edges, color_theme"
                 )
             );
         }
