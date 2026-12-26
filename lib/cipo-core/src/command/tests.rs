@@ -639,6 +639,20 @@ fn an_edge_moves_to_another_source_or_place_but_never_into_its_own_inside() {
     );
     assert!(Verb::MoveEdge.is_destructive(&Actor::User));
 
+    let between_a_and_its_first = Moved::UnderAtPlace {
+        new_source: "a".into(),
+        place: 0,
+    };
+    let change = moving("b", "e", between_a_and_its_first).unwrap();
+    let [old, new] = saved(&change)[..] else {
+        panic!()
+    };
+    assert_eq!(
+        (targets(old), targets(new)),
+        (vec![], vec!["e".into(), "b".into(), "c".into(), "d".into()]),
+        "at the place it was dropped, not last"
+    );
+
     assert_eq!(
         moving("a", "b", Moved::Under("e".into())).err(),
         Some(Refusal::IntoItself { title: "b".into() })

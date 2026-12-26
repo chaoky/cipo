@@ -1,6 +1,7 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
+    dragging::TreeRowDropRules,
     dragging::from_card_dot::NewEdgeRulesForCardDotDrop,
     edges,
     edges::Field,
@@ -52,6 +53,8 @@ pub(crate) struct WindowContents {
     pub rows: Vec<TreeRow>,
     /// Nodes without an edge of that kind.
     pub loose: Vec<TreeRow>,
+    /// Where a dragged row would land, for the line the tree shows while it moves.
+    pub tree_row_drop_rules: TreeRowDropRules,
     pub map: Map,
     /// How many nodes need the user.
     pub needing: usize,
@@ -188,6 +191,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
             .iter()
             .map(|row| tree_row(model, &inside, &[], row, selected))
             .collect(),
+        tree_row_drop_rules: TreeRowDropRules::from_model(model),
         table: table(model, on_map, &map),
         renamed: model.renamed.clone(),
         map: self::map(model, on_map, map),

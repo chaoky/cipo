@@ -95,6 +95,18 @@ export struct TreeRow {
     dim: bool,
 }
 
+// Where a dragged tree row would land if it were let go now: nowhere, on the line above a row, on the line below
+// the tree's last row, or into a row, whose node it would go under.
+export enum TreeRowDropLandingShape { nowhere, line-above-row, line-below-last-row, into-row }
+
+export struct TreeRowDropLanding {
+    shape: TreeRowDropLandingShape,
+    // The row that the line is drawn against, or that the dragged row goes into.
+    row-key: string,
+    // How far the line is indented, in levels of the tree.
+    line-depth: int,
+}
+
 // An edge of the selected node.
 export struct EdgeRow {
     // Says which edge it is, wherever its row is.
@@ -252,6 +264,11 @@ export global Cipo {
     callback move-row(key: string, way: string);
     // A dragged row was let go this many rows from the top of the tree.
     callback drop-row(key: string, at: float, ctrl: bool);
+    // Where the row would land if it were let go there, worked out the same way as the drop.
+    pure callback where-dragged-tree-row-lands(dragged-row-key: string, at: float, ctrl: bool) -> TreeRowDropLanding;
+    // While a row is dragged: its key, and where it would land.
+    in-out property <string> dragged-tree-row-key;
+    in-out property <TreeRowDropLanding> tree-row-drop-landing;
     // The dot under a card was dragged and let go. At a place on the map, in its own pixels, the node of the card
     // that's there, or nothing.
     pure callback node-of-card-under-map-point(x: float, y: float) -> string;

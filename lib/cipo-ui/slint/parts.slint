@@ -62,9 +62,14 @@ export component Press inherits Rectangle {
     in property <color> ring: Theme.yellow;
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
-    // It can be dragged, and tells how far it went when it's let go.
+    // It can be dragged, and tells how far it has gone while it moves, and when it's let go. `drag-ended` comes after
+    // either a drop or a drag that was cancelled or came back within a slip of the hand.
     in property <bool> draggable;
+    callback dragging(dx: length, dy: length, ctrl: bool);
     callback dropped(dx: length, dy: length, ctrl: bool);
+    callback drag-ended();
+    // Where in it the pointer went down, for one that's dragged.
+    out property <length> pressed-y: touch.pressed-y;
     // Also called for each click of a double click.
     callback clicked();
     callback double-clicked();
@@ -76,6 +81,12 @@ export component Press inherits Rectangle {
     activated => {
         root.clicked();
     }
+
+    // Further than a slip of the hand.
+    function has-gone-past-a-slip() -> bool {
+        max(abs(touch.mouse-x - touch.pressed-x), abs(touch.mouse-y - touch.pressed-y)) > 12px
+    }
+    private property <bool> is-being-dragged;
 
     public function take-keyboard() {
         scope.focus();
@@ -150,9 +161,19 @@ export component Press inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: root.enabled ? pointer : not-allowed;
         pointer-event(event) => {
-            // Further than a slip of the hand.
-            if (root.draggable && event.kind == PointerEventKind.up && event.button == PointerEventButton.left && max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 12px) {
+            if (!root.draggable) {
+                return;
+            }
+            if (event.kind == PointerEventKind.move && self.pressed && root.has-gone-past-a-slip()) {
+                root.is-being-dragged = true;
+                root.dragging(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
+            }
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.has-gone-past-a-slip()) {
                 root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
+            }
+            if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.is-being-dragged) {
+                root.is-being-dragged = false;
+                root.drag-ended();
             }
         }
         clicked => {
@@ -167,7 +188,8 @@ export component Press inherits Rectangle {
             }
         }
 
-        if root.tip != "" || root.tip-more != "": Tooltip {
+        // Not while it's dragged, when the tip would cover where it's going.
+        if !root.is-being-dragged && (root.tip != "" || root.tip-more != ""): Tooltip {
             Tip {
                 name: root.tip;
                 more: root.tip-more;

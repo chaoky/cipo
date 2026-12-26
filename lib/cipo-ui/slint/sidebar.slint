@@ -1,18 +1,29 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Keyboard, SearchStep, Status, Cipo, TreeRow } from "types.slint";
+import {
+    Keyboard,
+    SearchStep,
+    Status,
+    Cipo,
+    TreeRow,
+    TreeRowDropLandingShape,
+} from "types.slint";
 import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
-    // Its place in the tree, counted from the top.
-    in property <int> index;
+    // How far below the top of the tree it is. The rows under No edges are below the tree's own and the heading.
+    in property <length> top-in-tree;
     callback add(x: length, y: length);
     private property <bool> naming: Cipo.naming && Cipo.naming-row == root.item.key;
     private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered || pin.hovered;
+    private property <bool> is-dragged: Cipo.dragged-tree-row-key == root.item.key;
+    private property <bool> drop-goes-into-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.into-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
+    private property <bool> drop-line-is-above-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.line-above-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
+    private property <bool> drop-line-is-below-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.line-below-last-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
 
     height: 40px;
-    opacity: root.item.dim && !root.naming ? Theme.dim : 1;
+    opacity: root.is-dragged ? 0.5 : root.item.dim && !root.naming ? Theme.dim : 1;
     border-radius: 8px;
     background: root.item.selected ? Theme.pink : root.item.born ? Theme.ink-soft : root.item.also || root.hovered ? Theme.hover : transparent;
 
@@ -22,6 +33,38 @@ component Row inherits Rectangle {
         width: 3px;
         height: parent.height;
         background: root.item.born ? Theme.yellow : Theme.pink;
+    }
+
+    // Where a dragged row would land: a line between rows, indented to the level it would take, or a ring round
+    // the row it would go into.
+    if root.drop-goes-into-this-row: Rectangle {
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: Theme.yellow;
+    }
+
+    if root.drop-line-is-above-this-row || root.drop-line-is-below-this-row: Rectangle {
+        property <length> indent: Cipo.tree-row-drop-landing.line-depth * 16px + 26px;
+        x: self.indent;
+        y: root.drop-line-is-above-this-row ? -self.height / 2 : root.height - self.height / 2;
+        width: root.width - self.indent - 8px;
+        height: 8px;
+
+        Rectangle {
+            x: 0;
+            width: parent.height;
+            height: parent.height;
+            border-radius: self.height / 2;
+            border-width: 2px;
+            border-color: Theme.yellow;
+        }
+
+        Rectangle {
+            x: parent.height;
+            width: parent.width - parent.height;
+            height: 2px;
+            background: Theme.yellow;
+        }
     }
 
     press := Press {
@@ -39,8 +82,16 @@ component Row inherits Rectangle {
             root.rename();
         }
         draggable: !Cipo.archive;
+        dragging(dx, dy, ctrl) => {
+            Cipo.dragged-tree-row-key = root.item.key;
+            Cipo.tree-row-drop-landing = Cipo.where-dragged-tree-row-lands(root.item.key, root.rows-from-tree-top(dy), ctrl);
+        }
         dropped(dx, dy, ctrl) => {
-            Cipo.drop-row(root.item.key, root.index + 0.5 + dy / root.height, ctrl);
+            Cipo.drop-row(root.item.key, root.rows-from-tree-top(dy), ctrl);
+        }
+        drag-ended => {
+            Cipo.dragged-tree-row-key = "";
+            Cipo.tree-row-drop-landing = { shape: TreeRowDropLandingShape.nowhere, row-key: "", line-depth: 0 };
         }
         activated => {
             if (root.item.selected) {
@@ -66,6 +117,11 @@ component Row inherits Rectangle {
 
     function rename() {
         Cipo.rename(root.item.node.id, root.item.key);
+    }
+
+    // Where the pointer is now, counted in rows from the top of the tree, as `Cipo.drop-row` wants it.
+    function rows-from-tree-top(dy: length) -> float {
+        (root.top-in-tree + press.pressed-y + dy) / root.height
     }
 
     // One of its buttons has the keyboard, and goes with it.
@@ -536,7 +592,7 @@ export component Sidebar inherits Rectangle {
 
                 for item[at] in Cipo.rows: Row {
                     item: item;
-                    index: at;
+                    top-in-tree: at * 40px;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }
@@ -556,8 +612,9 @@ export component Sidebar inherits Rectangle {
                     }
                 }
 
-                for item in Cipo.loose: Row {
+                for item[at] in Cipo.loose: Row {
                     item: item;
+                    top-in-tree: (Cipo.rows.length + at) * 40px + 36px;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }

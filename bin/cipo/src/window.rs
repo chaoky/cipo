@@ -1,7 +1,7 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
 use crate::dragging::{
-    Drop, Step,
+    Drop, Step, TreeRowDropLandingShown, TreeRowDropRules,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
 use crate::{
@@ -33,6 +33,7 @@ pub(crate) struct Window {
     edges: Rc<VecModel<ui::EdgeRow>>,
     offers: Rc<VecModel<ui::Offer>>,
     new_edge_rules_for_card_dot_drop: Rc<RefCell<NewEdgeRulesForCardDotDrop>>,
+    tree_row_drop_rules: Rc<RefCell<TreeRowDropRules>>,
 }
 
 impl Window {
@@ -49,6 +50,7 @@ impl Window {
             edges: Rc::default(),
             offers: Rc::default(),
             new_edge_rules_for_card_dot_drop: Rc::default(),
+            tree_row_drop_rules: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
@@ -67,6 +69,7 @@ impl Window {
         cipo.set_offers(ModelRc::from(window.offers.clone()));
         window.tell_what_is_there();
         window.answer_card_dot_drops();
+        window.answer_tree_row_drags();
         Ok(window)
     }
 
@@ -85,6 +88,19 @@ impl Window {
                 .why_edge_cannot_be_added(&from_node, &to_node, &kind);
             why.unwrap_or_default().into()
         });
+    }
+
+    fn answer_tree_row_drags(&self) {
+        let rules = self.tree_row_drop_rules.clone();
+        self.cipo()
+            .on_where_dragged_tree_row_lands(move |dragged_row_key, at, ctrl| {
+                let landing = rules
+                    .borrow()
+                    .landing_of_dragged_row(&dragged_row_key, Drop { at, ctrl });
+                landing.map_or_else(Default::default, |landing| {
+                    tree_row_drop_landing_for_ui(landing.shown)
+                })
+            });
     }
 
     /// Whether an element that had the keyboard is still there. Slint asks again when the models change.
@@ -122,6 +138,7 @@ impl Window {
         cipo.set_followed(shown.followed);
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
+        *self.tree_row_drop_rules.borrow_mut() = shown.tree_row_drop_rules;
         let mut rows = self.rows.iter().chain(self.loose.iter()).enumerate();
         let selected = rows.find(|(_, row)| row.selected);
         cipo.set_selected_at(selected.as_ref().map_or(-1, |(at, _)| *at as i32));
@@ -652,6 +669,24 @@ fn verb(verb: ui::Verb) -> Verb {
 fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
     model.model_tracker().track_row_count_changes();
     model.iter()
+}
+
+fn tree_row_drop_landing_for_ui(shown: TreeRowDropLandingShown) -> ui::TreeRowDropLanding {
+    use ui::TreeRowDropLandingShape as Shape;
+    let (shape, row_key, depth) = match shown {
+        TreeRowDropLandingShown::LineAbove { row_key, depth } => {
+            (Shape::LineAboveRow, row_key, depth)
+        }
+        TreeRowDropLandingShown::LineBelowLast { row_key, depth } => {
+            (Shape::LineBelowLastRow, row_key, depth)
+        }
+        TreeRowDropLandingShown::GoesUnder { row_key } => (Shape::IntoRow, row_key, 0),
+    };
+    ui::TreeRowDropLanding {
+        shape,
+        row_key: row_key.into(),
+        line_depth: depth as i32,
+    }
 }
 
 #[cfg(feature = "native")]

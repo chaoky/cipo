@@ -259,10 +259,12 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 | Drag | Onto | Result |
 |---|---|---|
-| A row | A row | Moves that row's edge to the new source. Without one, or with Ctrl held, adds an edge |
-| | Between rows | Sets its place among the edges of its source |
+| A row | A row | Moves that row's edge to the new source, last among its edges. Without one, or with Ctrl held, adds an edge |
+| | Between rows | Moves its edge to that place among the edges of the row below the line, whether that's its own source or another |
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
+
+While a row is dragged, the tree shows where it would land: a line between rows, indented to the level it would take, or a ring round the row it would go into. A drop that would change nothing shows neither. Rows under `No edges` drag like the others, and get an edge from where they're dropped; a new edge goes last, so between rows it shows as a ring round the source.
 
 An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 

@@ -11,6 +11,9 @@ use crate::{
 pub enum Moved {
     /// From another node, the new source. It goes last among that one's edges of its kind.
     Under(String),
+    /// From another node, the new source, at this place among that one's edges of its kind, counted from 0.
+    /// Where a row dropped on the line between two rows of another source goes.
+    UnderAtPlace { new_source: String, place: usize },
     /// To this place among its source's edges of the same kind, counted from 0.
     At(usize),
 }
@@ -46,25 +49,16 @@ pub(crate) fn move_edge(
             vec![Write::Save(placed(source, &edge, *place))],
             detail(&source.title),
         ),
-        Moved::Under(new) => {
-            let new = allowed(now, Verb::MoveEdge, new, actor)?;
-            if new.id == target.id {
-                return Err(Refusal::OwnEdge);
-            }
-            if new.edges.contains(&edge) {
-                return Err(Refusal::SameEdge(named(kind, &new.title, &target.title)));
-            }
-            // A node would end up inside itself, and its rows would go round.
-            let graph = Graph::new(now.project, kind);
-            if graph.inside(target).contains(&new.id[..]) {
-                let title = target.title.clone();
-                return Err(Refusal::IntoItself { title });
-            }
-            let mut old = source.clone();
-            old.edges.retain(|other| *other != edge);
-            old.version += 1;
-            let writes = vec![Write::Save(old), Write::Save(with_edge(new, edge))];
-            (writes, detail(&new.title))
+        Moved::Under(new_source) => {
+            let new_source = allowed(now, Verb::MoveEdge, new_source, actor)?;
+            let place_last = new_source.edges.len();
+            let writes = moved_to_new_source(now, source, new_source, target, &edge, place_last)?;
+            (writes, detail(&new_source.title))
+        }
+        Moved::UnderAtPlace { new_source, place } => {
+            let new_source = allowed(now, Verb::MoveEdge, new_source, actor)?;
+            let writes = moved_to_new_source(now, source, new_source, target, &edge, *place)?;
+            (writes, detail(&new_source.title))
         }
     };
     Ok(Change {
@@ -75,9 +69,50 @@ pub(crate) fn move_edge(
     })
 }
 
+/// The edge taken from its old source and given to the new one, at `place` among the new one's edges of its kind.
+fn moved_to_new_source(
+    now: &RuleContext,
+    old_source: &crate::Node,
+    new_source: &crate::Node,
+    target: &crate::Node,
+    edge: &Edge,
+    place: usize,
+) -> Result<Vec<Write>, Refusal> {
+    if new_source.id == target.id {
+        return Err(Refusal::OwnEdge);
+    }
+    if new_source.edges.contains(edge) {
+        let kind = &edge.kind;
+        return Err(Refusal::SameEdge(named(
+            kind,
+            &new_source.title,
+            &target.title,
+        )));
+    }
+    // A node would end up inside itself, and its rows would go round.
+    let graph = Graph::new(now.project, &edge.kind);
+    if graph.inside(target).contains(&new_source.id[..]) {
+        let title = target.title.clone();
+        return Err(Refusal::IntoItself { title });
+    }
+    let mut old_source = old_source.clone();
+    old_source.edges.retain(|other| other != edge);
+    old_source.version += 1;
+    let mut new_source = with_edge(new_source, edge.clone());
+    put_edge_at_place_among_its_kind(&mut new_source, edge, place);
+    Ok(vec![Write::Save(old_source), Write::Save(new_source)])
+}
+
 /// The edge at `place` among its own kind. The other kinds keep their places in the file.
 fn placed(source: &crate::Node, edge: &Edge, place: usize) -> crate::Node {
     let mut node = source.clone();
+    put_edge_at_place_among_its_kind(&mut node, edge, place);
+    node.version += 1;
+    node
+}
+
+/// Moves the node's `edge` to `place` among the edges of its kind, counted from 0. Past the end is last.
+fn put_edge_at_place_among_its_kind(node: &mut crate::Node, edge: &Edge, place: usize) {
     let slots: Vec<usize> = (0..node.edges.len())
         .filter(|at| node.edges[*at].kind == edge.kind)
         .collect();
@@ -87,6 +122,4 @@ fn placed(source: &crate::Node, edge: &Edge, place: usize) -> crate::Node {
     for (slot, edge) in slots.into_iter().zip(same) {
         node.edges[slot] = edge;
     }
-    node.version += 1;
-    node
 }
