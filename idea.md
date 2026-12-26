@@ -272,6 +272,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 - **Notes and recaps** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
 - **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode. If the note changes on disk while something is unsaved, the user chooses which text to keep. A save that fails is tried again every 10 seconds. Closing the window with unsaved text warns once.
 - **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, and styling only changes colours, so it never moves the text.
+- **Searching a terminal:** Ctrl+Shift+F opens a box over the terminal, as Find does in a note in Obsidian. Every match on the screen is marked, and the selected one stands out. Enter, or the up arrow beside the box, goes to the next older match, and Shift+Enter, or the down arrow, to the newer one, and Escape stops. The search stays when another node's terminal is shown, which is searched for the same text; nothing there is selected until Enter.
 
 ### Rules everywhere
 

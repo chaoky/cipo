@@ -539,6 +539,10 @@ impl Window {
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.wheel(&event, (x, y)))
         });
+        cipo.on_go_to_terminal_search_match({
+            let with = with.clone();
+            move |older| with(&|pane| pane.go_to_terminal_search_match(older))
+        });
         cipo.on_open_link(move |number| with(&|pane| pane.open_link(number as usize)));
     }
 }

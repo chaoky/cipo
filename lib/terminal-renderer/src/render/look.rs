@@ -1,6 +1,8 @@
-//! What each cell looks like: its style, the selection and the cursor, worked out into colours.
+//! What each cell looks like: its style, the selection, the search's matches and the cursor, worked out
+//! into colours.
 
 use super::{Rgb, canvas::mix, font::Letter};
+use crate::search::SearchMatchOnScreenRow;
 use anyhow::Result;
 use ghostty_vt::{
     render::{CellIteration, CellIterator, CursorVisualStyle, RowIteration, Snapshot},
@@ -8,8 +10,10 @@ use ghostty_vt::{
     style::{RgbColor, Style, Underline},
 };
 
-/// Behind selected text.
+/// Behind selected text, and so behind the selected match of a search.
 const SELECTION: Rgb = [0x6b, 0x33, 0x49];
+/// Behind every other match of a search: the theme's yellow, faded into the terminal's background.
+const SEARCH_MATCH: Rgb = [0x63, 0x45, 0x23];
 /// How much of its colour faint text keeps.
 const FAINT: u8 = 140;
 
@@ -93,15 +97,25 @@ impl Row {
         cells: &mut CellIterator,
         scene: &Scene,
         row: u16,
+        search_matches_on_row: &[SearchMatchOnScreenRow],
     ) -> Result<()> {
         self.0.clear();
         let has_selection = line.selection()?.is_some();
+        let has_search_match = !search_matches_on_row.is_empty();
         let mut cells = cells.update(line)?;
         let mut cols = 0..;
         while let (Some(cell), Some(col)) = (cells.next(), cols.next()) {
             let cursor = scene.cursor_at(row, col);
-            if cursor.is_some() || has_selection || shows_something(cell)? {
-                self.0.push(CellAppearance::read(cell, col, cursor, scene)?);
+            if cursor.is_some() || has_selection || has_search_match || shows_something(cell)? {
+                let inside_search_match = search_matches_on_row
+                    .iter()
+                    .any(|found| found.covers_column(col as u16));
+                let marks = Marks {
+                    selected: cell.is_selected()?,
+                    inside_search_match,
+                    cursor,
+                };
+                self.0.push(CellAppearance::read(cell, col, marks, scene)?);
             }
         }
         Ok(())
@@ -113,29 +127,30 @@ fn shows_something(cell: &CellIteration) -> Result<bool> {
     Ok(cell.graphemes_len()? > 0 || cell.has_styling()? || cell.bg_color()?.is_some())
 }
 
+/// What lies on top of a cell's own colours, the topmost first: the cursor, the selection, a match.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    cursor: Option<CursorShape>,
+    selected: bool,
+    inside_search_match: bool,
+}
+
 impl CellAppearance {
-    fn read(
-        cell: &CellIteration,
-        col: usize,
-        cursor: Option<CursorShape>,
-        scene: &Scene,
-    ) -> Result<Self> {
+    fn read(cell: &CellIteration, col: usize, marks: Marks, scene: &Scene) -> Result<Self> {
         let style = cell.style()?;
         let wide = cell.raw_cell()?.wide()?;
         let own = Colors {
             foreground: cell.fg_color()?.map_or(scene.foreground, rgb),
             background: cell.bg_color()?.map(rgb),
         };
-        let colors = own
-            .styled(&style, scene)
-            .marked(cell.is_selected()?, cursor, scene);
+        let colors = own.styled(&style, scene).marked(marks, scene);
         Ok(Self {
             col,
             foreground: colors.foreground,
             background: colors.background,
             underline: style.underline,
             strikethrough: style.strikethrough,
-            cursor: cursor.filter(|shape| *shape != CursorShape::Block),
+            cursor: marks.cursor.filter(|shape| *shape != CursorShape::Block),
             letter: Letter {
                 text: text(cell, &style, wide)?,
                 bold: style.bold,
@@ -181,15 +196,19 @@ impl Colors {
         }
     }
 
-    /// The cursor is on top of the selection.
-    fn marked(self, selected: bool, cursor: Option<CursorShape>, scene: &Scene) -> Self {
-        match cursor {
+    /// The cursor is on top of the selection, and the selection on top of a match.
+    fn marked(self, marks: Marks, scene: &Scene) -> Self {
+        match marks.cursor {
             Some(CursorShape::Block) => Self {
                 foreground: scene.background,
                 background: Some(scene.cursor_color),
             },
-            _ if selected => Self {
+            _ if marks.selected => Self {
                 background: Some(SELECTION),
+                ..self
+            },
+            _ if marks.inside_search_match => Self {
+                background: Some(SEARCH_MATCH),
                 ..self
             },
             _ => self,
@@ -229,12 +248,39 @@ mod tests {
 
     #[test]
     fn the_cursor_covers_the_selection() {
-        let selected = PLAIN.marked(true, None, &SCENE);
-        assert_eq!(selected.background, Some(SELECTION));
-        let cursor = PLAIN.marked(true, Some(CursorShape::Block), &SCENE);
+        let selected = Marks {
+            selected: true,
+            ..Marks::default()
+        };
+        assert_eq!(PLAIN.marked(selected, &SCENE).background, Some(SELECTION));
+        let block = Marks {
+            cursor: Some(CursorShape::Block),
+            ..selected
+        };
+        let cursor = PLAIN.marked(block, &SCENE);
         assert_eq!(cursor.background, Some(SCENE.cursor_color));
         assert_eq!(cursor.foreground, SCENE.background);
-        let outline = PLAIN.marked(false, Some(CursorShape::Outline), &SCENE);
-        assert_eq!(outline, PLAIN);
+        let outline = Marks {
+            cursor: Some(CursorShape::Outline),
+            ..Marks::default()
+        };
+        assert_eq!(PLAIN.marked(outline, &SCENE), PLAIN);
+    }
+
+    #[test]
+    fn the_selected_match_stands_out_from_the_other_matches() {
+        let other_match = Marks {
+            inside_search_match: true,
+            ..Marks::default()
+        };
+        let other = PLAIN.marked(other_match, &SCENE);
+        assert_eq!(other.background, Some(SEARCH_MATCH));
+        assert_eq!(other.foreground, PLAIN.foreground);
+        let selected_match = Marks {
+            selected: true,
+            ..other_match
+        };
+        let selected = PLAIN.marked(selected_match, &SCENE);
+        assert_eq!(selected.background, Some(SELECTION));
     }
 }

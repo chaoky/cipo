@@ -204,6 +204,9 @@ impl app::Screen for Screen {
 
     /// The stand-in's terminals list no links.
     fn open_link(&self, _number: usize) {}
+
+    /// The stand-in's terminals can't be searched.
+    fn go_to_terminal_search_match(&self, _older: bool) {}
 }
 
 fn paint(
