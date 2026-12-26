@@ -1,9 +1,10 @@
 use anyhow::{Context, Result, bail};
-use cipo::Config;
+use cipo::{Config, ParentMapOffer, ParentMapOfferAnswer};
 use cipo_core::Actor;
 use harness_client::{Harness, Hook};
 use std::{
-    env, io,
+    env,
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -98,18 +99,37 @@ fn main() -> Result<()> {
         folder => {
             let folder = folder.map_or_else(|| PathBuf::from("."), PathBuf::from);
             let folder = folder.canonicalize().unwrap_or(folder);
-            if let Some(above) = cipo_core::map_above(&folder) {
-                bail!(
-                    "{} has no map, but {} has one. To open that: cipo {}\n\
-                     To start a map here anyway, make an empty .cipo folder in it.",
-                    folder.display(),
-                    above.display(),
-                    above.display()
-                );
+            match ParentMapOffer::for_folder(&folder) {
+                Some(offer) => open_after_offering_map_above(offer),
+                None => cipo::run(folder),
             }
-            cipo::run(folder)
         }
     }
+}
+
+/// Asks in the terminal Cipó was started from. Without one, it says what to type instead.
+fn open_after_offering_map_above(offer: ParentMapOffer) -> Result<()> {
+    if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
+        bail!(offer.explanation_without_terminal());
+    }
+    match ask_in_terminal(&offer.question_for_terminal())? {
+        ParentMapOfferAnswer::OpenMapAbove => cipo::run(offer.folder_with_map_above),
+        ParentMapOfferAnswer::StartNewMapInFolderWithoutMap => {
+            cipo_core::start_empty_map_in(&offer.folder_without_map)?;
+            cipo::run(offer.folder_without_map)
+        }
+        ParentMapOfferAnswer::OpenNothing => Ok(()),
+    }
+}
+
+fn ask_in_terminal(question: &str) -> Result<ParentMapOfferAnswer> {
+    let mut stderr = io::stderr();
+    stderr.write_all(question.as_bytes())?;
+    stderr.flush()?;
+    let mut line = String::new();
+    let bytes_read = io::stdin().read_line(&mut line)?;
+    let line = (bytes_read > 0).then_some(line.as_str());
+    Ok(ParentMapOfferAnswer::from_terminal_line(line))
 }
 
 fn turn(

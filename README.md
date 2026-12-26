@@ -37,7 +37,7 @@ Cipó writes only what Rex doesn't do:
 - [ ] Unique session names for agents with the same title
 - [ ] Links in terminals, with Ctrl+Shift+O to list them
 - [ ] Search in a terminal, with Ctrl+Shift+F
-- [ ] Offering the map above, for a folder inside a project
+- [x] Offering the map above, for a folder inside a project
 - [ ] Automatic sleep
 - [ ] Git worktrees for parallel edits
 - [ ] A settings screen
@@ -60,8 +60,10 @@ Rex server. CI runs it that way on every pull request.
 `devenv up` keeps its copy in `.devenv/state/bike-shop`; delete it to start over. Saved `.slint`
 files reload without a rebuild.
 
-To open a project of your own, run `cipo [project folder]` (the current folder by default). The
-other subcommands, `cipo mcp`, `session`, `turn` and `message`, are started by Claude Code.
+To open a project of your own, run `cipo [project folder]` (the current folder by default). In a
+folder without a map inside a project that has one, it asks in the terminal whether to open that map
+instead or start a new one there. The other subcommands, `cipo mcp`, `session`, `turn` and
+`message`, are started by Claude Code.
 
 ### Rex
 

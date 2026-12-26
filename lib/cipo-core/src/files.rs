@@ -24,6 +24,13 @@ pub fn map_above(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Makes an empty map in a folder on purpose, even inside a project with one, so that map isn't
+/// offered there again.
+pub fn start_empty_map_in(folder: &Path) -> Result<()> {
+    fs::create_dir_all(cipo_folder(folder))?;
+    Ok(())
+}
+
 /// A path inside Cipó's folder. A link on the way could lead out of the project, and a project from
 /// somebody else can bring one, so it's refused.
 pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
@@ -182,7 +189,7 @@ mod map_tests {
         fs::create_dir(top.path().join(".cipo")).unwrap();
         assert_eq!(map_above(&inner).as_deref(), Some(top.path()));
         assert_eq!(map_above(top.path()), None, "it has its own");
-        fs::create_dir(inner.join(".cipo")).unwrap();
+        start_empty_map_in(&inner).unwrap();
         assert_eq!(map_above(&inner), None, "started here on purpose");
     }
 }

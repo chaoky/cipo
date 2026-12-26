@@ -23,7 +23,7 @@ pub use command::{
 pub use edges::kinds::{EdgeColor, EdgeLinePattern, EdgeStyle, is_same_kind, label, renamed};
 pub use edges::moves::{EdgeMove, Moved};
 pub use edges::offers::offers;
-pub use files::map_above;
+pub use files::{map_above, start_empty_map_in};
 pub use map::graph::{Collapsed, Graph};
 pub use map::layout;
 pub use pins::Pin;
