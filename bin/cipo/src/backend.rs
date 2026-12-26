@@ -29,6 +29,8 @@ pub trait Screen {
     fn resized(&self, area: (f32, f32), scale: f32);
     fn focus(&self, focused: bool);
     fn key(&self, event: &KeyEvent, down: bool);
+    /// Text that an input method or a dead key put together, such as 日本 or ç, which no single key typed.
+    fn text_from_input_method(&self, text: &str);
     fn mouse(&self, event: &PointerEvent, at: (f32, f32));
     fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32));
     /// Opens a link of the list that Ctrl+Shift+O shows, by its number there, counted from 1.

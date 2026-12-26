@@ -279,6 +279,20 @@ impl Pane {
         self.run(input::key(event, down, mode), (0., 0.));
     }
 
+    /// Text that an input method or a dead key put together, which no single key typed. It goes where a
+    /// typed letter would.
+    pub(crate) fn text_from_input_method(&self, text: &str) {
+        if self.state.borrow().links.is_some() {
+            return;
+        }
+        if self.state.borrow().finding.is_some() {
+            self.add_to_search(text);
+            return;
+        }
+        let mode = self.state.borrow().mode;
+        self.run(input::text_from_input_method(text, mode), (0., 0.));
+    }
+
     pub(crate) fn mouse(&self, event: &PointerEvent, at: (f32, f32)) {
         let mut state = self.state.borrow_mut();
         let (place, mode) = (state.place(at), state.mode);
@@ -343,19 +357,29 @@ impl Pane {
         }
         if keys::is(text, Named::Backspace) {
             needle.pop();
-        } else if !event.modifiers.control
-            && !text.is_empty()
-            && !text.chars().any(keys::is_unnamed)
-        {
-            needle.push_str(text);
-        } else {
+            drop(state);
+            self.search_again();
+        } else if !event.modifiers.control {
+            drop(state);
+            self.add_to_search(text);
+        }
+    }
+
+    /// Letters typed into the search, by a key or by an input method.
+    fn add_to_search(&self, text: &str) {
+        if text.is_empty() || text.chars().any(keys::is_unnamed) {
             return;
         }
-        let needle = needle.clone();
-        drop(state);
+        if let Some(needle) = &mut self.state.borrow_mut().finding {
+            needle.push_str(text);
+        }
+        self.search_again();
+    }
+
+    fn search_again(&self) {
+        let needle = self.state.borrow().finding.clone();
         self.show_found("");
-        self.screen
-            .find(Some(needle).filter(|needle| !needle.is_empty()));
+        self.screen.find(needle.filter(|needle| !needle.is_empty()));
     }
 
     fn show_found(&self, count: &str) {
@@ -531,6 +555,10 @@ impl crate::backend::Screen for Pane {
 
     fn key(&self, event: &KeyEvent, down: bool) {
         self.key(event, down);
+    }
+
+    fn text_from_input_method(&self, text: &str) {
+        self.text_from_input_method(text);
     }
 
     fn mouse(&self, event: &PointerEvent, at: (f32, f32)) {

@@ -336,7 +336,7 @@ Crates are split so that an edit rebuilds as little as possible. The libraries a
 - **Drawing is fast enough on the CPU.** In a release build, a full redraw of a dense 200x60 screen took 8.6 ms, and a three-row change under 0.5 ms. Slint showed the images pixel for pixel without a display.
 - **Fonts:** `cosmic-text` doesn't read the system's choice for `monospace`, so `terminal-renderer` asks `fc-match`. Slint doesn't either, so note editing uses the same answer.
 - **Block characters** need drawing as rectangles, and wide fallback glyphs need scaling, or gaps and overlaps show.
-- **Keyboard:** Slint's key events have no physical key, numpad or input method (IME) support. Start with them. If that isn't enough, Slint's winit hook gives the raw events.
+- **Keyboard:** Slint's key events have no physical key or numpad. A dead key sends nothing by itself, and its accent comes with the next key as one letter. An input method (IME) is on only while a text field has the keyboard, and only a field gets what it composes, so the terminal takes the keyboard with a field that stays empty and passes on what the input method types. If that isn't enough, Slint's winit hook gives the raw events.
 
 Markdown is parsed with `pulldown-cmark` into blocks. Slint's `StyledText` draws paragraphs, lists, links and inline code. As of 1.19 its changelog doesn't mention headings, code blocks or checkboxes, so those are drawn as separate elements. Slint's text input can't mix styles, so edit mode places a transparent input over a styled copy of the same text. The two line up exactly at scales 1, 1.25 and 1.5, as long as the copy changes nothing but colours. The field draws its cursor in its own see-through colour, so the editor draws one itself. A note over 8 kB is edited in one colour: a key took 57 ms at 20 kB with the copy, and 27 ms without.
 
@@ -358,7 +358,7 @@ Automatic sleep could lose unsent text or background tasks. Both can be detected
 
 ### Still to test
 
-- Slint: a real keyboard, with dead keys and an input method, also in the note editor.
+- Slint: a real keyboard, with dead keys and an input method (ibus or fcitx), in a terminal and in both note editors. `tests/composed_text.rs` plays both on the testing backend.
 - Claude Code: that `sessionTitle` replaces a name set with `/rename`, and that forks get their own name.
 - Rex: the `error` text. `blocked` already arrives with a kind and a message, such as "trust this folder".
 

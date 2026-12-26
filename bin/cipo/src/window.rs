@@ -527,6 +527,10 @@ impl Window {
             let with = with.clone();
             move |event, down| with(&|pane| pane.key(&event, down))
         });
+        cipo.on_screen_text_from_input_method({
+            let with = with.clone();
+            move |text| with(&|pane| pane.text_from_input_method(&text))
+        });
         cipo.on_screen_mouse({
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.mouse(&event, (x, y)))

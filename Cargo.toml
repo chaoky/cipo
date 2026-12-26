@@ -15,6 +15,9 @@ slint-build = "1.19.1"
 # Drives the UI in tests without a display. Pinned with `=`: this crate does not follow semver and
 # must match `slint` exactly. Bump them together.
 i-slint-backend-testing = "=1.19.1"
+# Only for tests that play an input method, whose events Slint has no public type for. Pinned like
+# the one above, and bumped with it.
+i-slint-core = "=1.19.1"
 
 # `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.

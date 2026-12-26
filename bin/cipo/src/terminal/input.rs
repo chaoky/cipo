@@ -61,6 +61,16 @@ pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<TerminalAc
     })
 }
 
+/// Text that an input method or a dead key put together, such as 日本 or ç. It's typed like a letter, with
+/// no modifiers, and has no key to release.
+pub(super) fn text_from_input_method(text: &str, mode: Mode) -> Option<TerminalAction> {
+    if mode.ended {
+        return None;
+    }
+    let key = keys::key(text, Modifiers::default(), Action::Press)?;
+    Some(TerminalAction::Type(Input::Key(key)))
+}
+
 /// The keys other terminals keep for themselves too.
 fn shortcut(event: &KeyEvent, mode: Mode) -> Option<TerminalAction> {
     let (shift, ctrl) = (event.modifiers.shift, event.modifiers.control);
@@ -235,6 +245,21 @@ mod tests {
             cell: (col, 0),
             pixel: (0, 0),
         }
+    }
+
+    #[test]
+    fn text_from_an_input_method_is_typed_like_a_letter() {
+        let typed = |text| match text_from_input_method(text, SHELL) {
+            Some(TerminalAction::Type(Input::Key(key))) => (key.name, key.text, key.action),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(typed("日本"), (None, "日本".into(), Action::Press));
+        assert_eq!(typed("ç"), (None, "ç".into(), Action::Press));
+        let ended = Mode {
+            ended: true,
+            ..SHELL
+        };
+        assert_eq!(text_from_input_method("日本", ended), None);
     }
 
     #[test]

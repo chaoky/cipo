@@ -769,6 +769,7 @@ dependencies = [
  "cipo-ui",
  "harness-client",
  "i-slint-backend-testing",
+ "i-slint-core",
  "mcp-tools-server",
  "notify",
  "rex-client",

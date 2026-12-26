@@ -4,6 +4,7 @@
 use cipo::{App, Config, Message, ui::Cipo};
 use cipo_core::{Actor, Command, Edit, ProgramStatuses, Project, store};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
+use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 use slint::{
     ComponentHandle, LogicalPosition, SharedString,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -142,6 +143,28 @@ impl Shop {
         for key in keys.iter().rev() {
             self.send(WindowEvent::KeyReleased { text: text(key) });
         }
+        mock_elapsed_time(FRAME);
+    }
+
+    /// An input method shows letters that it's still putting together. They aren't typed yet.
+    pub(crate) fn compose_with_input_method(&self, letters: &str) {
+        self.send(WindowEvent::internal(InternalKeyEvent {
+            event_type: KeyEventType::UpdateComposition,
+            preedit_text: letters.into(),
+            ..Default::default()
+        }));
+        mock_elapsed_time(FRAME);
+    }
+
+    /// The input method types what it put together, in place of the letters it showed.
+    pub(crate) fn commit_from_input_method(&self, text: &str) {
+        let mut key_event = KeyEvent::default();
+        key_event.text = text.into();
+        self.send(WindowEvent::internal(InternalKeyEvent {
+            event_type: KeyEventType::CommitComposition,
+            key_event,
+            ..Default::default()
+        }));
         mock_elapsed_time(FRAME);
     }
 

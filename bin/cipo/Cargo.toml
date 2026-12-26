@@ -44,6 +44,7 @@ tokio = { workspace = true, optional = true }
 rex-client = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
 i-slint-backend-testing = { workspace = true }
+i-slint-core = { workspace = true }
 
 [lints]
 workspace = true
