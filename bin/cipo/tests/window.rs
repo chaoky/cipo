@@ -2,7 +2,7 @@
 
 use cipo::{
     App, Config, Message,
-    ui::{AppWindow, Cipo, Kind},
+    ui::{AppWindow, Cipo, ColorThemeChoice, Kind},
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
@@ -373,7 +373,9 @@ fn the_settings_screen_saves_into_cipo_toml() {
     assert!(!has("Working agents, at most"));
     keys(window, &[Key::Control.into(), ',']);
     assert!(has("Working agents, at most"), "Ctrl+comma opens it");
-    window.global::<Cipo>().invoke_save_settings(4, 45);
+    window
+        .global::<Cipo>()
+        .invoke_save_settings(4, 45, ColorThemeChoice::FollowSystem);
     mock_elapsed_time(Duration::from_millis(16));
     let text = fs::read_to_string(&file).unwrap();
     assert!(
@@ -381,5 +383,28 @@ fn the_settings_screen_saves_into_cipo_toml() {
         "{text}"
     );
     assert!(text.contains("sleep_after_minutes = 45"), "{text}");
+    assert!(!text.contains("color_theme"), "{text}");
     assert_eq!(window.global::<Cipo>().get_sleep_after(), 45);
+}
+
+#[test]
+fn a_colour_theme_picked_in_settings_is_saved_and_shown() {
+    let (folder, app) = open();
+    let window = app.window();
+    let file = folder.path().join(".cipo/cipo.toml");
+    assert_eq!(
+        window.global::<Cipo>().get_color_theme(),
+        ColorThemeChoice::FollowSystem
+    );
+    keys(window, &[Key::Control.into(), ',']);
+    press(window, "Light");
+    mock_elapsed_time(Duration::from_millis(16));
+    press(window, "Save");
+    mock_elapsed_time(Duration::from_millis(16));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("color_theme = \"light\""), "{text}");
+    assert_eq!(
+        window.global::<Cipo>().get_color_theme(),
+        ColorThemeChoice::Light
+    );
 }
