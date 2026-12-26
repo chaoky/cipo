@@ -1,6 +1,7 @@
 use super::*;
 use crate::programs::{ObservedActivity, ProgramActivity};
 use crate::undo_toast::Loss;
+use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
 use cipo_core::{Actor, NodeRunState, ProgramStatus};
 use std::{iter, path::Path};
 
@@ -984,35 +985,130 @@ fn an_idle_agent_that_is_not_open_dozes_off_once_if_the_settings_say_when() {
     assert!(dozes(&mut model, 99 * 60));
 }
 
+/// Its corner and the map's width, as the map shows it now.
+fn card_on_map(model: &Model, id: &str) -> (f32, f32, f32) {
+    let map = layout::map(&model.graph(), &model.collapsed);
+    let map = layout::placed(map, &model.local.places);
+    let card = map.cards.into_iter().find(|card| card.id == id).unwrap();
+    (card.x, card.y, map.width)
+}
+
+fn no_card_on_map_covers_another(model: &Model) {
+    let map = layout::map(&model.graph(), &model.collapsed);
+    let map = layout::placed(map, &model.local.places);
+    for (index, first) in map.cards.iter().enumerate() {
+        for second in &map.cards[index + 1..] {
+            let apart = (first.x - second.x).abs() >= layout::CARD.width
+                || (first.y - second.y).abs() >= layout::CARD.height;
+            assert!(apart, "{} is over {}", first.id, second.id);
+        }
+    }
+}
+
+fn dragged(node: &str, dx: f32, dy: f32, how: HowADroppedCardIsPlaced) -> Message {
+    Message::PlaceCard {
+        node: node.into(),
+        dx,
+        dy,
+        how,
+    }
+}
+
 #[test]
-fn a_card_that_is_dragged_stays_where_it_was_let_go() {
+fn a_card_that_is_dragged_with_ctrl_stays_exactly_where_it_was_let_go() {
     let mut model = sample();
-    let card = |model: &Model, id: &str| {
-        let map = layout::map(&model.graph(), &model.collapsed);
-        let map = layout::placed(map, &model.local.places);
-        let card = map.cards.into_iter().find(|card| card.id == id).unwrap();
-        (card.x, card.y, map.width)
-    };
-    let (x, y, width) = card(&model, "mail");
-    let moved = Message::PlaceCard {
-        node: "mail".into(),
-        dx: 40.,
-        dy: -20.,
-    };
+    let (x, y, width) = card_on_map(&model, "mail");
+    let far_from_the_others = 3000.;
+    let moved = dragged(
+        "mail",
+        far_from_the_others,
+        13.,
+        HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+    );
     assert!(matches!(
         update(&mut model, moved)[..],
         [Effect::SavePlaces]
     ));
-    let (new_x, new_y, _) = card(&model, "mail");
+    let (new_x, new_y, new_width) = card_on_map(&model, "mail");
     assert_eq!(
         (new_x, new_y),
-        ((x + 40.).floor(), (y - 20.).max(0.).floor())
+        ((x + far_from_the_others).round(), (y + 13.).round())
     );
-    let far = Message::PlaceCard {
-        node: "mail".into(),
-        dx: 5000.,
-        dy: 0.,
+    assert!(new_width > width, "the map grows to hold it");
+}
+
+#[test]
+fn a_card_that_is_dragged_near_another_lines_up_with_it() {
+    let mut model = sample();
+    let map = layout::placed(
+        layout::map(&model.graph(), &model.collapsed),
+        &model.local.places,
+    );
+    let rightmost = map.cards.iter().filter(|card| card.id != "mail");
+    let rightmost = rightmost.max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    let (x, y, _) = card_on_map(&model, "mail");
+    // Right of every card, not quite a column away, with its top a little below the rightmost card's.
+    let wanted_x = rightmost.x + layout::CARD.width + 60.;
+    let wanted_y = rightmost.y + 9.;
+    let moved = dragged(
+        "mail",
+        wanted_x - x,
+        wanted_y - y,
+        HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+    );
+    update(&mut model, moved);
+    let (new_x, new_y, _) = card_on_map(&model, "mail");
+    assert_eq!(new_x, wanted_x.round(), "not close enough to a column");
+    assert_eq!(new_y, rightmost.y.round(), "the tops line up");
+}
+
+#[test]
+fn a_card_that_is_dragged_onto_another_comes_to_rest_beside_it() {
+    for how in [
+        HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+        HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+    ] {
+        let mut model = sample();
+        let (other_x, other_y, _) = card_on_map(&model, "cart");
+        let (x, y, _) = card_on_map(&model, "mail");
+        update(
+            &mut model,
+            dragged("mail", other_x - x + 5., other_y - y + 5., how),
+        );
+        assert_ne!(card_on_map(&model, "mail"), card_on_map(&model, "cart"));
+        no_card_on_map_covers_another(&model);
+    }
+}
+
+#[test]
+fn back_to_layout_is_offered_only_for_a_card_placed_by_hand_and_puts_it_back() {
+    let mut model = sample();
+    let laid_out = card_on_map(&model, "mail");
+    let offers_back_to_layout = |model: &mut Model| {
+        update(model, Message::Select("mail".into()));
+        let menu = crate::view::view(model).actions;
+        menu.iter()
+            .any(|action| action.verb == crate::ui::Verb::BackToLayout)
     };
-    update(&mut model, far);
-    assert!(card(&model, "mail").2 > width, "the map grows to hold it");
+    assert!(!offers_back_to_layout(&mut model));
+    assert!(
+        update(&mut model, Message::PutCardBackInLayout("mail".into())).is_empty(),
+        "nothing to save"
+    );
+    update(
+        &mut model,
+        dragged(
+            "mail",
+            3000.,
+            0.,
+            HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+        ),
+    );
+    assert!(offers_back_to_layout(&mut model));
+    assert!(matches!(
+        update(&mut model, Message::PutCardBackInLayout("mail".into()))[..],
+        [Effect::SavePlaces]
+    ));
+    assert_eq!(card_on_map(&model, "mail"), laid_out);
+    assert!(!offers_back_to_layout(&mut model));
 }

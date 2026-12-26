@@ -20,6 +20,9 @@ use crate::{
     programs::ConnectionNews,
     search, undo_toast,
 };
+use cipo_core::hand_placed_cards::{
+    HowADroppedCardIsPlaced, TopLeftCorner, resting_place_of_dropped_card,
+};
 use cipo_core::{
     AppliedChange, Collapsed, Command, Effect as Outside, FileProblem, Graph, Kind, LoadedProject,
     LocalRunningState, NewNode, Node, ProgramStatuses, Project, Refusal, RexTerminalAddress,
@@ -66,7 +69,10 @@ pub enum Message {
         node: String,
         dx: f32,
         dy: f32,
+        how: HowADroppedCardIsPlaced,
     },
+    /// The card that the user put somewhere themselves goes back where the layout puts it.
+    PutCardBackInLayout(String),
     /// What the settings screen chose.
     SaveSettings(cipo_core::SettingsScreenValues),
     SwitchView,
@@ -378,7 +384,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             kind,
         } => return add_edge_after_card_dot_drop(from_node, to_node, kind),
         Message::Minute(now) => return auto_sleep::tick(model, now),
-        Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
+        Message::PlaceCard { node, dx, dy, how } => {
+            return place_card(model, node, dx, dy, how);
+        }
+        Message::PutCardBackInLayout(node) => return put_card_back_in_layout(model, &node),
         Message::EditBlock { line, lines } => {
             return crate::editing::update::edit_block(model, line, lines);
         }
@@ -424,6 +433,7 @@ impl Message {
             | Self::NextMatch { .. }
             | Self::Create { .. }
             | Self::Do { .. }
+            | Self::PutCardBackInLayout(_)
             | Self::GoTo(_)
             | Self::GoToMain(_)
             | Self::Follow(_)
@@ -501,16 +511,42 @@ impl Message {
     }
 }
 
-/// It stays where it was let go, on this computer, whatever the map's layout does around it.
-fn place_card(model: &mut Model, node: String, dx: f32, dy: f32) -> Vec<Effect> {
+/// It stays where it was let go, on this computer, whatever the map's layout does around it: lined up with a
+/// card nearby, unless Ctrl was held, and never over another card.
+fn place_card(
+    model: &mut Model,
+    node: String,
+    dx: f32,
+    dy: f32,
+    how: HowADroppedCardIsPlaced,
+) -> Vec<Effect> {
     let map = layout::map(&model.graph(), &model.collapsed);
     let map = layout::placed(map, &model.local.places);
     let Some(card) = map.cards.iter().find(|card| card.id == node) else {
         return vec![];
     };
-    let place = [(card.x + dx).max(0.) as i32, (card.y + dy).max(0.) as i32];
+    let let_go_at = TopLeftCorner {
+        x: card.x + dx,
+        y: card.y + dy,
+    };
+    let other_cards: Vec<_> = map
+        .cards
+        .iter()
+        .filter(|card| card.id != node)
+        .cloned()
+        .collect();
+    let rest = resting_place_of_dropped_card(let_go_at, &other_cards, how);
+    let place = [rest.x.round() as i32, rest.y.round() as i32];
     model.local.places.insert(node, place);
     vec![Effect::SavePlaces]
+}
+
+/// Only on this computer, like placing it.
+fn put_card_back_in_layout(model: &mut Model, node: &str) -> Vec<Effect> {
+    match model.local.places.remove(node) {
+        Some(_) => vec![Effect::SavePlaces],
+        None => vec![],
+    }
 }
 
 /// Only the order of rows changes.

@@ -263,6 +263,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | | Between rows | Sets its place among the edges of its source |
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
+| A card, on the map | Anywhere | It stays there, on this computer only. Near another card, it lines up with it, or sits one row or column from it, as on Obsidian's Canvas. With Ctrl held, it doesn't line up. It never comes to rest over another card: it moves to the nearest free place, and so does a placed card that the layout grows under. **Back to layout** in its menu puts it back |
 
 An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 

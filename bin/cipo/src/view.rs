@@ -238,7 +238,21 @@ fn actions(model: &Model, node: &Node) -> Vec<NodeAction> {
             refused: refused.unwrap_or_default().into(),
         })
     });
-    named.collect()
+    back_to_layout_for_hand_placed_card(model, node)
+        .into_iter()
+        .chain(named)
+        .collect()
+}
+
+/// For a card that the user has put somewhere on the map themselves. It's first, because it's about where the
+/// card is shown, not about the node.
+fn back_to_layout_for_hand_placed_card(model: &Model, node: &Node) -> Option<NodeAction> {
+    let is_hand_placed = model.local.places.contains_key(&node.id);
+    is_hand_placed.then(|| NodeAction {
+        verb: ui::Verb::BackToLayout,
+        label: "Back to layout".into(),
+        refused: "".into(),
+    })
 }
 
 /// One line, for the bar.
