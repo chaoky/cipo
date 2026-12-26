@@ -1,6 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Keyboard, Cipo, TextBlock } from "types.slint";
+import {
+    BlockKind,
+    Keyboard,
+    Cipo,
+    MarkdownKeyEffect,
+    PlaceOfTyping,
+    TextBlock,
+} from "types.slint";
 import { Icon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
@@ -132,11 +139,16 @@ component Twice inherits TouchArea {
 }
 
 // A block of a note while it's edited where it's shown: in its own size and colour, without the marks that
-// make it a heading or a task. What's within a line, such as bold, is still written as markdown. Enter or
-// a click elsewhere keeps it, Shift+Enter starts a new line, and Escape leaves it as it was.
+// make it a heading or a task. What's within a line, such as bold, is still written as markdown, but in
+// colour, as the source is: the field is nearly see-through and lies over a copy with colours, which only a
+// heading goes without, because its field is bold. Enter or a click elsewhere keeps it, and Escape leaves it
+// as it was. In a list item, Enter starts the next item, and Enter on an empty line keeps them all.
+// Shift+Enter starts a new line anywhere.
 component InPlace inherits Rectangle {
     in property <TextBlock> block;
     private property <bool> done;
+    private property <bool> colored: root.block.kind != BlockKind.heading && !input.composing;
+    private property <bool> is-list-item: root.block.kind == BlockKind.bullet || root.block.kind == BlockKind.task || root.block.kind == BlockKind.done;
     border-radius: 4px;
     background: Theme.hover;
 
@@ -147,13 +159,28 @@ component InPlace inherits Rectangle {
         }
     }
 
+    // Below the field, because it would take the mouse.
+    if root.colored: StyledText {
+        width: 100%;
+        height: 100%;
+        text: Cipo.colors-of-typed-block(input.text);
+        default-font-size: 16px;
+        default-color: Theme.terminal-text;
+    }
+
     input := TextInput {
+        // Letters that are being composed, as with an input method, are only in the field.
+        property <bool> composing: self.preedit-text != "";
+        property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+        property <length> cursor-x;
+        property <length> cursor-y;
         text: Cipo.block-text;
         single-line: false;
         wrap: word-wrap;
         font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
         font-weight: root.block.kind == BlockKind.heading ? 700 : 400;
-        color: Theme.terminal-text;
+        // Slint doesn't draw the selection either when the text is fully transparent.
+        color: root.colored ? Theme.terminal-text.with-alpha(1 / 255) : Theme.terminal-text;
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.ink;
         accessible-role: text-input;
@@ -172,6 +199,18 @@ component InPlace inherits Rectangle {
                 Cipo.block-cancelled();
                 return accept;
             }
+            if (!self.composing && !event.modifiers.control && !event.modifiers.meta) {
+                let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text, event.modifiers.shift, root.is-list-item ? PlaceOfTyping.rendered-list-item : PlaceOfTyping.rendered-block);
+                if (after.effect == MarkdownKeyEffect.finish-block) {
+                    root.finish();
+                    return accept;
+                }
+                if (after.effect == MarkdownKeyEffect.change-text) {
+                    self.text = after.text;
+                    self.set-selection-offsets(after.anchor, after.cursor);
+                    return accept;
+                }
+            }
             if (event.text == Key.Return && !event.modifiers.shift) {
                 root.finish();
                 return accept;
@@ -183,6 +222,25 @@ component InPlace inherits Rectangle {
                 root.finish();
             }
         }
+        cursor-position-changed(place) => {
+            self.cursor-x = place.x;
+            self.cursor-y = place.y;
+        }
+    }
+
+    // The field draws its cursor in the colour of its text, so there's one here instead.
+    if input.has-focus && root.colored && !input.selecting: Rectangle {
+        x: input.cursor-x;
+        y: input.cursor-y;
+        width: 2px;
+        height: line.preferred-height;
+        background: Theme.yellow;
+    }
+
+    line := Text {
+        visible: false;
+        text: "x";
+        font-size: 16px;
     }
 }
 
@@ -345,6 +403,8 @@ component Editor inherits ScrollView {
             property <bool> composing: self.preedit-text != "";
             property <bool> visible-ink: self.composing || !Cipo.draft-colored;
             property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+            // Its marks show fully, and the other lines' are faint.
+            property <int> cursor-line: Cipo.line-number-at-byte-offset(self.text, self.cursor-position-byte-offset);
             property <length> cursor-x;
             property <length> cursor-y;
             width: 100%;
@@ -364,6 +424,9 @@ component Editor inherits ScrollView {
             init => {
                 root.place-cursor();
             }
+            changed cursor-line => {
+                Cipo.note-source-cursor-moved-to-line(self.cursor-line);
+            }
             edited => {
                 Cipo.text-typed(self.text);
             }
@@ -380,7 +443,17 @@ component Editor inherits ScrollView {
                     Cipo.text-done();
                     return accept;
                 }
-                return reject;
+                if (self.composing || event.modifiers.control || event.modifiers.meta) {
+                    return reject;
+                }
+                let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text, event.modifiers.shift, PlaceOfTyping.note-source);
+                if (after.effect != MarkdownKeyEffect.change-text) {
+                    return reject;
+                }
+                self.text = after.text;
+                self.set-selection-offsets(after.anchor, after.cursor);
+                Cipo.text-typed(self.text);
+                return accept;
             }
             cursor-position-changed(place) => {
                 self.cursor-x = place.x;

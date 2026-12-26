@@ -904,3 +904,68 @@ fn a_long_note_loses_its_colours_but_not_its_text() {
     shop.keys(&[Key::Escape]);
     assert!(shop.body("b").ends_with("word and more"));
 }
+
+#[test]
+fn in_the_source_lists_go_on_and_marks_come_in_pairs() {
+    let shop = open();
+    shop.edit("t");
+    shop.keys(&[Key::Return]);
+    shop.write("Three");
+    shop.keys(&[Key::Tab]);
+    // A new item at the same level, then out a level, then out of the list.
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.write("See [Card](node:a) and `code`");
+    assert_eq!(
+        shop.cipo().get_draft(),
+        "- [ ] One\n- [x] Two\n  - [ ] Three\n\nSee [Card](node:a) and `code`"
+    );
+    shop.keys(&[Key::Escape]);
+    assert_eq!(
+        shop.body("t"),
+        "- [ ] One\n- [x] Two\n  - [ ] Three\n\nSee [Card](node:a) and `code`"
+    );
+}
+
+#[test]
+fn in_the_source_the_marks_show_fully_only_on_the_line_with_the_cursor() {
+    let shop = open();
+    shop.claude_edits("b", None, Some("**One**\n\n**Two**"));
+    shop.reload();
+    shop.edit("b");
+    let on_last_line = shop.cipo().get_draft_colors();
+    shop.keys(&[Key::UpArrow]);
+    shop.keys(&[Key::UpArrow]);
+    let on_first_line = shop.cipo().get_draft_colors();
+    assert_ne!(on_first_line, on_last_line);
+    shop.keys(&[Key::DownArrow]);
+    shop.keys(&[Key::DownArrow]);
+    assert_eq!(shop.cipo().get_draft_colors(), on_last_line);
+}
+
+#[test]
+fn a_list_item_edited_as_it_looks_goes_on_in_new_items_until_one_is_empty() {
+    let shop = open();
+    shop.app.send(Message::Open("t".into()));
+    mock_elapsed_time(FRAME);
+    let first_item = {
+        let mut texts = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText");
+        let text = texts.next().unwrap();
+        let (at, size) = (text.absolute_position(), text.size());
+        LogicalPosition::new(at.x + 10., at.y + size.height / 2.)
+    };
+    shop.click(first_item);
+    shop.click(first_item);
+    assert!(shop.cipo().get_block_line() == 0, "edited where it's shown");
+    shop.write(" **bold**");
+    shop.keys(&[Key::Return]);
+    shop.write("Four");
+    shop.keys(&[Key::Return]);
+    assert_eq!(shop.body("t"), "- [ ] One\n- [x] Two", "not yet");
+    shop.keys(&[Key::Return]);
+    mock_elapsed_time(FRAME);
+    assert_eq!(shop.cipo().get_block_line(), -1);
+    assert_eq!(shop.body("t"), "- [ ] One **bold**\n- [ ] Four\n- [x] Two");
+}

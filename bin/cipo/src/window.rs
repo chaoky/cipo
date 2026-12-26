@@ -4,6 +4,7 @@ use crate::dragging::{
     Drop, Step,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
+use crate::editing::{smart_typing, source::LinesWithFullMarks, text::line_number_at_byte_offset};
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::TextClick, view::Focus, view::Map,
@@ -14,7 +15,7 @@ use cipo_core::SettingsScreenValues;
 use cipo_core::{EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
-use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
@@ -65,6 +66,7 @@ impl Window {
         cipo.set_lines(ModelRc::from(window.lines.clone()));
         cipo.set_edges(ModelRc::from(window.edges.clone()));
         cipo.set_offers(ModelRc::from(window.offers.clone()));
+        window.answer_markdown_typing();
         window.tell_what_is_there();
         window.answer_card_dot_drops();
         Ok(window)
@@ -327,11 +329,18 @@ impl Window {
                 cipo.set_about_text(about.into());
                 blocks
             }
-            Some(Focus::Editor { node, text, caret }) => {
+            Some(Focus::Editor {
+                node,
+                text,
+                caret,
+                cursor_line,
+            }) => {
                 let colored = text.len() <= MAX_COLORED;
                 cipo.set_draft_colored(colored);
                 if colored {
-                    cipo.set_draft_colors(source::styled(&text, &Theme::get(&self.ui)));
+                    let full_marks = LinesWithFullMarks::OnlyCursorLine(cursor_line);
+                    let theme = Theme::get(&self.ui);
+                    cipo.set_draft_colors(source::styled(&text, &theme, full_marks));
                 }
                 cipo.set_draft(text.into());
                 cipo.set_caret(caret as i32);
@@ -471,6 +480,10 @@ impl Window {
         cipo.on_name_left(alone(|| Message::NameLeft));
         cipo.on_edit_text(alone(|| Message::EditText(None)));
         cipo.on_text_typed(with_text(Message::TextTyped));
+        cipo.on_note_source_cursor_moved_to_line({
+            let send = send.clone();
+            move |line| send(Message::NoteSourceCursorMovedToLine(line.max(0) as usize))
+        });
         cipo.on_text_done(alone(|| Message::TextDone));
         cipo.on_stop_typing(alone(|| Message::StopTyping));
         cipo.on_keep_mine(with_text(Message::KeepMine));
@@ -508,6 +521,25 @@ impl Window {
                 kind: kind(new),
                 from: (!from.is_empty()).then(|| from.into()),
             });
+        });
+    }
+
+    /// What the editors ask while a key is pressed. It's worked out at once, without the model, because the
+    /// field needs the answer before the key does anything.
+    fn answer_markdown_typing(&self) {
+        let cipo = self.cipo();
+        cipo.on_line_number_at_byte_offset(|text, offset| {
+            line_number_at_byte_offset(&text, offset.max(0) as usize) as i32
+        });
+        cipo.on_text_after_markdown_key(|text, anchor, cursor, key, shift, place| {
+            text_after_markdown_key(&text, (anchor, cursor), &key, shift, place)
+        });
+        let window = self.ui.as_weak();
+        cipo.on_colors_of_typed_block(move |text| {
+            let Some(window) = window.upgrade() else {
+                return slint::StyledText::from_plain_text(&text);
+            };
+            source::styled(&text, &Theme::get(&window), LinesWithFullMarks::Every)
         });
     }
 
@@ -552,6 +584,61 @@ pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
         background: rgb(theme.get_terminal()),
         cursor: rgb(theme.get_yellow()),
     }
+}
+
+/// What a key pressed in an editor does, for the field to carry out.
+fn text_after_markdown_key(
+    text: &str,
+    (anchor, cursor): (i32, i32),
+    key: &str,
+    shift: bool,
+    place: ui::PlaceOfTyping,
+) -> ui::TextAfterMarkdownKey {
+    let unchanged = ui::TextAfterMarkdownKey {
+        effect: ui::MarkdownKeyEffect::None,
+        ..Default::default()
+    };
+    let Some(key) = markdown_typing_key(key, shift) else {
+        return unchanged;
+    };
+    let place = match place {
+        ui::PlaceOfTyping::NoteSource => smart_typing::PlaceOfTyping::NoteSource,
+        ui::PlaceOfTyping::RenderedListItem => smart_typing::PlaceOfTyping::RenderedListItem,
+        ui::PlaceOfTyping::RenderedBlock => smart_typing::PlaceOfTyping::RenderedBlock,
+    };
+    let offset = |offset: i32| offset.max(0) as usize;
+    let before = smart_typing::TextWithSelection::new(text, offset(anchor), offset(cursor));
+    match smart_typing::effect_of_markdown_key(&before, key, place) {
+        None => unchanged,
+        Some(smart_typing::EffectOfMarkdownKey::FinishBlock) => ui::TextAfterMarkdownKey {
+            effect: ui::MarkdownKeyEffect::FinishBlock,
+            ..unchanged
+        },
+        Some(smart_typing::EffectOfMarkdownKey::ChangeText(after)) => ui::TextAfterMarkdownKey {
+            effect: ui::MarkdownKeyEffect::ChangeText,
+            text: after.text.into(),
+            anchor: after.anchor as i32,
+            cursor: after.cursor as i32,
+        },
+    }
+}
+
+/// Slint's text for a key, as the field gets it. Shift+Enter is a plain new line.
+fn markdown_typing_key(key: &str, shift: bool) -> Option<smart_typing::MarkdownTypingKey> {
+    use slint::platform::Key;
+    use smart_typing::MarkdownTypingKey as Typed;
+    let mut letters = key.chars();
+    let letter = letters.next().filter(|_| letters.next().is_none())?;
+    Some(match letter {
+        _ if letter == char::from(Key::Return) && !shift => Typed::Enter,
+        _ if letter == char::from(Key::Tab) && shift => Typed::ShiftTab,
+        _ if letter == char::from(Key::Backtab) => Typed::ShiftTab,
+        _ if letter == char::from(Key::Tab) => Typed::Tab,
+        _ if letter == char::from(Key::Backspace) => Typed::Backspace,
+        // Arrows and the like, which Slint gives letters of the private use area.
+        _ if letter.is_control() || ('\u{F700}'..='\u{F8FF}').contains(&letter) => return None,
+        _ => Typed::Letter(letter),
+    })
 }
 
 /// What the user does in the table of edges.

@@ -155,6 +155,25 @@ export struct TextBlock {
     lines: int,
 }
 
+// Where a key that helps with markdown was pressed: in a note's source, or in one block shown as it looks.
+export enum PlaceOfTyping { note-source, rendered-list-item, rendered-block }
+
+export enum MarkdownKeyEffect {
+    // The key types or moves as it always does.
+    none,
+    change-text,
+    // Editing the block ends, with what's typed so far.
+    finish-block,
+}
+
+// What a key does to a text field, with the selection after it, in bytes.
+export struct TextAfterMarkdownKey {
+    effect: MarkdownKeyEffect,
+    text: string,
+    anchor: int,
+    cursor: int,
+}
+
 // Something the user typed that the file of its note doesn't go with any more. The buttons say what they
 // can do about it.
 export struct Conflict {
@@ -547,6 +566,14 @@ export global Cipo {
     in property <styled-text> draft-colors;
     callback text-typed(text: string);
     callback text-done();
+    // The cursor of the source is on another line, whose marks show fully. The others are faint.
+    callback note-source-cursor-moved-to-line(line: int);
+    pure callback line-number-at-byte-offset(text: string, offset: int) -> int;
+    // A key that can do more than type itself, as in Obsidian: Enter goes on with a list, Tab moves list
+    // items in, and brackets, backticks and bold come in pairs.
+    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string, shift: bool, place: PlaceOfTyping) -> TextAfterMarkdownKey;
+    // A block's text in colours while it's typed where it's shown.
+    pure callback colors-of-typed-block(text: string) -> styled-text;
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;

@@ -51,6 +51,12 @@ pub(crate) fn end_of_line(text: &str, line: Option<usize>) -> usize {
         .unwrap_or(text.len())
 }
 
+/// The number of the line that a byte is on, from 0.
+pub(crate) fn line_number_at_byte_offset(text: &str, offset: usize) -> usize {
+    let before = text.get(..offset.min(text.len())).unwrap_or(text);
+    before.matches('\n').count()
+}
+
 /// The text with the task on this line ticked, or unticked. `None` when there's no task.
 pub(crate) fn ticked(text: &str, line: usize) -> Option<String> {
     let content = text.lines().nth(line)?;
@@ -251,6 +257,12 @@ mod tests {
         assert_eq!(end_of_line(text, None), text.len());
         assert_eq!(end_of_line("", Some(0)), 0);
         assert_eq!(end_of_line("a", Some(9)), 1);
+        assert_eq!(line_number_at_byte_offset(text, 0), 0);
+        assert_eq!(
+            line_number_at_byte_offset(text, text.find("second").unwrap()),
+            1
+        );
+        assert_eq!(line_number_at_byte_offset(text, 999), 6);
     }
 
     #[test]

@@ -121,6 +121,8 @@ pub enum Message {
     /// Edits the text of the selected note, from a place in it or its end.
     EditText(Option<TextClick>),
     TextTyped(String),
+    /// The cursor in the source of a note is on another line now.
+    NoteSourceCursorMovedToLine(usize),
     TextDone,
     /// The user turns to something else, so what they typed is saved.
     StopTyping,
@@ -342,6 +344,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             let unsaved = model.typing.type_text(text);
             return unsaved.then_some(Effect::SaveSoon).into_iter().collect();
         }
+        Message::NoteSourceCursorMovedToLine(line) => model.typing.move_cursor_to_line(line),
         Message::TextDone | Message::StopTyping => return stop_typing(model),
         Message::Save => return save(model, None),
         Message::KeepMine(node) => {
@@ -438,6 +441,7 @@ impl Message {
             | Self::NameCancelled
             | Self::NameLeft
             | Self::TextTyped(_)
+            | Self::NoteSourceCursorMovedToLine(_)
             | Self::TextDone
             | Self::StopTyping
             // The user can go on typing after it.

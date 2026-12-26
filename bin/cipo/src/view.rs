@@ -150,6 +150,8 @@ pub enum Focus {
         text: String,
         /// Where the cursor starts, in bytes.
         caret: usize,
+        /// The line with the cursor, whose marks show fully.
+        cursor_line: usize,
     },
 }
 
