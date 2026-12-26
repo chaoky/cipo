@@ -6,29 +6,113 @@ import { Press } from "parts.slint";
 export component Terminal inherits Rectangle {
     background: Theme.terminal;
     border-radius: 10px;
-    border-width: keys.has-focus ? 1px : 0px;
+    border-width: keyboard-and-input-method.has-focus ? 1px : 0px;
     border-color: Theme.line;
     clip: true;
 
-    keys := FocusScope {
+    screen := Rectangle {
+        property <float> scale: 1px / 1phx;
+        // Whole pixels, or the letters blur on screens with fractional scaling.
+        property <length> left: round((root.absolute-position.x + 18px) / 1phx) * 1phx - root.absolute-position.x;
+        property <length> top: round((root.absolute-position.y + 16px) / 1phx) * 1phx - root.absolute-position.y;
+        x: self.left;
+        y: self.top;
+        width: parent.width - 2 * 18px;
+        height: parent.height - 2 * 16px;
+        accessible-role: text;
+        accessible-label: "Terminal of " + Cipo.selected.title;
+
+        function report() {
+            Cipo.screen-resized(self.width / 1phx, self.height / 1phx, self.scale);
+        }
+
+        init => {
+            self.report();
+        }
+        changed width => {
+            self.report();
+        }
+        changed height => {
+            self.report();
+        }
+        changed scale => {
+            self.report();
+        }
+
+        mouse := TouchArea {
+            mouse-cursor: text;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    keyboard-and-input-method.take-keyboard();
+                }
+                Cipo.screen-mouse(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
+            }
+            scroll-event(event) => {
+                Cipo.screen-wheel(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
+                return accept;
+            }
+        }
+
+        for row[i] in Cipo.screen: line := Image {
+            x: 0;
+            y: i * row.height * 1phx;
+            width: row.width * 1phx;
+            height: row.height * 1phx;
+            source: row;
+            image-rendering: pixelated;
+        }
+    }
+
+    // Behind the letters that an input method is still composing, so that they stand out from the output.
+    if keyboard-and-input-method.composing: Rectangle {
+        x: keyboard-and-input-method.x - 8px;
+        y: keyboard-and-input-method.y - 4px;
+        width: keyboard-and-input-method.width + 16px;
+        height: keyboard-and-input-method.height + 8px;
+        background: Theme.stage;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.yellow;
+    }
+
+    // Takes the keyboard for the terminal. It's a text field and not a focus scope, because Slint turns
+    // the input method on only for a text field, and gives only a text field what it puts together. Keys
+    // go to the terminal as they are, so the field stays empty but for a moment when the input method
+    // puts text into it. While letters are being composed, they show here, at the bottom left.
+    keyboard-and-input-method := TextInput {
+        property <bool> composing: self.preedit-text != "";
         property <int> turn: Cipo.keyboard-turn;
+        // Whether the terminal was last told that it has the keyboard.
+        property <bool> told-has-focus;
+        x: 18px;
+        y: parent.height - 20px - self.height;
+        width: self.composing ? min(self.preferred-width, parent.width - 36px) : 1px;
+        height: self.composing ? self.preferred-height : 1px;
+        single-line: true;
+        font-family: Theme.mono;
+        font-size: 15px;
+        color: Theme.terminal-text;
+        // Only the terminal's own cursor shows.
+        text-cursor-width: 0px;
+        accessible-role: text-input;
+        accessible-label: "Keyboard of the terminal of " + Cipo.selected.title;
+        accessible-value: self.preedit-text;
         changed turn => {
             if (Cipo.keyboard == Keyboard.content) {
-                self.focus();
+                self.take-keyboard();
             }
         }
         init => {
             if (!Cipo.other-comes-first()) {
-                self.focus();
+                self.take-keyboard();
             }
         }
-        focus-gained(reason) => {
-            Cipo.took-keyboard();
-            Cipo.keyboard = Keyboard.content;
-            Cipo.screen-focus(true);
-        }
-        focus-lost(reason) => {
-            Cipo.screen-focus(false);
+        // A text field has no callback for the keyboard as it arrives, and `changed has-focus` runs too
+        // late when the field has only just been made: the user may have pressed the next key by then. So
+        // what gives the field the keyboard says so at once, and the change handler covers the rest, such
+        // as Tab.
+        changed has-focus => {
+            self.tell-who-has-focus();
         }
         key-pressed(event) => {
             Cipo.screen-key(event, true);
@@ -38,58 +122,28 @@ export component Terminal inherits Rectangle {
             Cipo.screen-key(event, false);
             return accept;
         }
+        edited => {
+            if (self.text != "") {
+                Cipo.screen-text-from-input-method(self.text);
+                self.text = "";
+            }
+        }
 
-        screen := Rectangle {
-            property <float> scale: 1px / 1phx;
-            // Whole pixels, or the letters blur on screens with fractional scaling.
-            property <length> left: round((root.absolute-position.x + 18px) / 1phx) * 1phx - root.absolute-position.x;
-            property <length> top: round((root.absolute-position.y + 16px) / 1phx) * 1phx - root.absolute-position.y;
-            x: self.left;
-            y: self.top;
-            width: parent.width - 2 * 18px;
-            height: parent.height - 2 * 16px;
-            accessible-role: text;
-            accessible-label: "Terminal of " + Cipo.selected.title;
+        function take-keyboard() {
+            self.focus();
+            self.tell-who-has-focus();
+        }
 
-            function report() {
-                Cipo.screen-resized(self.width / 1phx, self.height / 1phx, self.scale);
+        function tell-who-has-focus() {
+            if (self.has-focus == self.told-has-focus) {
+                return;
             }
-
-            init => {
-                self.report();
+            self.told-has-focus = self.has-focus;
+            if (self.has-focus) {
+                Cipo.took-keyboard();
+                Cipo.keyboard = Keyboard.content;
             }
-            changed width => {
-                self.report();
-            }
-            changed height => {
-                self.report();
-            }
-            changed scale => {
-                self.report();
-            }
-
-            mouse := TouchArea {
-                mouse-cursor: text;
-                pointer-event(event) => {
-                    if (event.kind == PointerEventKind.down) {
-                        keys.focus();
-                    }
-                    Cipo.screen-mouse(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
-                }
-                scroll-event(event) => {
-                    Cipo.screen-wheel(event, self.mouse-x / 1phx, self.mouse-y / 1phx);
-                    return accept;
-                }
-            }
-
-            for row[i] in Cipo.screen: line := Image {
-                x: 0;
-                y: i * row.height * 1phx;
-                width: row.width * 1phx;
-                height: row.height * 1phx;
-                source: row;
-                image-rendering: pixelated;
-            }
+            Cipo.screen-focus(self.has-focus);
         }
     }
 
