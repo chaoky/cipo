@@ -3,11 +3,12 @@
 //! Everything but Rex and its programs is the app's own code: model, view, rules, undo and files, with
 //! the files kept in memory where there is no disk (`cipo_core::memory`). `rex` plays Rex: it starts
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
-//! `screen` draws their terminals. `script` is what they say.
+//! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
 mod rex;
 mod screen;
 mod script;
+mod search;
 
 use anyhow::Result;
 use app::{App, Outside};
