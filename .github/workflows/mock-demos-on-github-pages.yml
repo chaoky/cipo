@@ -1,0 +1,124 @@
+# Builds the browser mock (mock/) from main and from every pull request, and puts each build on the
+# `gh-pages` branch: https://chaoky.github.io/cipo/main/ and https://chaoky.github.io/cipo/pr-<number>/.
+# A closed pull request's demo is taken down. The site's root lists what's there.
+#
+# GitHub Pages has to serve the branch: Settings > Pages > Build and deployment > Deploy from a
+# branch > gh-pages, / (root). Only the built mock goes on that branch, never the source.
+#
+# A pull request runs the copy of this file in its merge with main, so once this is on main every
+# open pull request gets a demo with its next push. "Run workflow" builds them all at once.
+name: Mock demos on GitHub Pages
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  # To push to `gh-pages`, and to list the open pull requests.
+  contents: write
+  pull-requests: read
+
+jobs:
+  # What to build: the pull request's own commit, main, or for "Run workflow" main and every open pull request.
+  list-mocks-to-build:
+    # A fork's pull request gets a read-only token, so it couldn't publish.
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      mocks: ${{ steps.list.outputs.mocks }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          main_mock=$(jq -nc --arg sha "$GITHUB_SHA" '{folder: "main", commit: $sha, label: "Merged into main"}')
+          case $EVENT in
+          pull_request)
+            mocks=$(jq -nc --arg n "$PR_NUMBER" --arg sha "$PR_SHA" --arg title "$PR_TITLE" \
+              '[{folder: "pr-\($n)", commit: $sha, label: $title}]') ;;
+          push)
+            mocks="[$main_mock]" ;;
+          workflow_dispatch)
+            mocks=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+              --jq "[.[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\")
+                    | {folder: \"pr-\(.number)\", commit: .head.sha, label: .title}]" |
+              jq -c --argjson main "$main_mock" '[$main] + .') ;;
+          esac
+          echo "mocks=$mocks" >>"$GITHUB_OUTPUT"
+
+  build-and-publish-mock:
+    needs: list-mocks-to-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mock: ${{ fromJSON(needs.list-mocks-to-build.outputs.mocks) }}
+    # A newer push to the same pull request replaces a build that's still going.
+    concurrency:
+      group: mock-demo-${{ matrix.mock.folder }}
+      cancel-in-progress: true
+    env:
+      CIPO_NO_CAP: "1"
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.mock.commit }}
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: devenv
+      # As in check.yml: devenv from the nixpkgs that devenv.lock pins. The shell has the WebAssembly
+      # target and the wasm-bindgen that mock/Cargo.toml pins.
+      - name: Install devenv
+        run: |
+          nixpkgs=$(jq -r '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)
+          nix profile add "$nixpkgs#devenv"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            mock/target
+          key: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-${{ matrix.mock.commit }}
+          restore-keys: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-
+      - name: Build the mock
+        run: devenv shell mock/build.sh
+      - name: Publish it on gh-pages
+        env:
+          FOLDER: ${{ matrix.mock.folder }}
+          LABEL: ${{ matrix.mock.label }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mock/publish-to-github-pages.sh publish "$FOLDER" mock/dist "$LABEL"
+          echo "Published at https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/$FOLDER/" >>"$GITHUB_STEP_SUMMARY"
+
+  remove-closed-pull-request-mock:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency:
+      group: mock-demo-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # Only for the script: the branch it checks out is gh-pages.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mock/publish-to-github-pages.sh
+      - name: Take the demo down
+        env:
+          FOLDER: pr-${{ github.event.pull_request.number }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mock/publish-to-github-pages.sh remove "$FOLDER"
