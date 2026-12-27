@@ -1,0 +1,2 @@
+Terminal search marks every match and stays when another node opens
+dd4d417
