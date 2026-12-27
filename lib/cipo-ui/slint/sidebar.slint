@@ -39,8 +39,8 @@ component Row inherits Rectangle {
             root.rename();
         }
         draggable: !Cipo.archive;
-        dropped(dx, dy, ctrl) => {
-            Cipo.drop-row(root.item.key, root.index + 0.5 + dy / root.height, ctrl);
+        dropped(dx, dy, keys-held) => {
+            Cipo.drop-row(root.item.key, root.index + 0.5 + dy / root.height, keys-held.control);
         }
         activated => {
             if (root.item.selected) {

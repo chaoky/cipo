@@ -2,6 +2,7 @@
 
 use crate::auto_sleep;
 use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
+use crate::undo_toast::ForgottenCardPlace;
 use crate::{
     edges,
     edges::Field,
@@ -71,6 +72,15 @@ pub enum Message {
         dy: f32,
         how: HowADroppedCardIsPlaced,
     },
+    /// The same while the card is still held, to show where it would land.
+    CardDragged {
+        node: String,
+        dx: f32,
+        dy: f32,
+        how: HowADroppedCardIsPlaced,
+    },
+    /// It was let go where it started, or the drag was cancelled.
+    CardDragCancelled,
     /// The card that the user put somewhere themselves goes back where the layout puts it.
     PutCardBackInLayout(String),
     /// What the settings screen chose.
@@ -387,6 +397,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::PlaceCard { node, dx, dy, how } => {
             return place_card(model, node, dx, dy, how);
         }
+        Message::CardDragged { node, dx, dy, how } => {
+            model.card_drag_landing = resting_place_of_dragged_card(model, &node, dx, dy, how);
+        }
+        Message::CardDragCancelled => model.card_drag_landing = None,
         Message::PutCardBackInLayout(node) => return put_card_back_in_layout(model, &node),
         Message::EditBlock { line, lines } => {
             return crate::editing::update::edit_block(model, line, lines);
@@ -454,6 +468,8 @@ impl Message {
             | Self::Undo
             | Self::Minute(_)
             | Self::PlaceCard { .. }
+            | Self::CardDragged { .. }
+            | Self::CardDragCancelled
             | Self::BlockDone(_)
             | Self::BlockCancelled
             | Self::SaveSettings(_)
@@ -512,7 +528,7 @@ impl Message {
 }
 
 /// It stays where it was let go, on this computer, whatever the map's layout does around it: lined up with a
-/// card nearby, unless Ctrl was held, and never over another card.
+/// card nearby, unless Shift was held, and never over another card.
 fn place_card(
     model: &mut Model,
     node: String,
@@ -520,11 +536,26 @@ fn place_card(
     dy: f32,
     how: HowADroppedCardIsPlaced,
 ) -> Vec<Effect> {
-    let map = layout::map(&model.graph(), &model.collapsed);
-    let map = layout::placed(map, &model.local.places);
-    let Some(card) = map.cards.iter().find(|card| card.id == node) else {
+    model.card_drag_landing = None;
+    let Some(rest) = resting_place_of_dragged_card(model, &node, dx, dy, how) else {
         return vec![];
     };
+    let place = [rest.x.round() as i32, rest.y.round() as i32];
+    model.local.places.insert(node, place);
+    vec![Effect::SavePlaces]
+}
+
+/// Where the card would come to rest if it were let go this far from where the map shows it now.
+fn resting_place_of_dragged_card(
+    model: &Model,
+    node: &str,
+    dx: f32,
+    dy: f32,
+    how: HowADroppedCardIsPlaced,
+) -> Option<TopLeftCorner> {
+    let map = layout::map(&model.graph(), &model.collapsed);
+    let map = layout::placed(map, &model.local.places);
+    let card = map.cards.iter().find(|card| card.id == node)?;
     let let_go_at = TopLeftCorner {
         x: card.x + dx,
         y: card.y + dy,
@@ -535,18 +566,24 @@ fn place_card(
         .filter(|card| card.id != node)
         .cloned()
         .collect();
-    let rest = resting_place_of_dropped_card(let_go_at, &other_cards, how);
-    let place = [rest.x.round() as i32, rest.y.round() as i32];
-    model.local.places.insert(node, place);
-    vec![Effect::SavePlaces]
+    Some(resting_place_of_dropped_card(let_go_at, &other_cards, how))
 }
 
-/// Only on this computer, like placing it.
+/// Only on this computer, like placing it. The toast offers to put it back where the user had it.
 fn put_card_back_in_layout(model: &mut Model, node: &str) -> Vec<Effect> {
-    match model.local.places.remove(node) {
-        Some(_) => vec![Effect::SavePlaces],
-        None => vec![],
-    }
+    let Some(place) = model.local.places.remove(node) else {
+        return vec![];
+    };
+    let title = model.project.get(node).map(|node| node.title.clone());
+    let forgotten = ForgottenCardPlace {
+        node: node.into(),
+        title: title.unwrap_or_default(),
+        place,
+    };
+    vec![
+        Effect::SavePlaces,
+        undo_toast::forgot_card_place(model, forgotten),
+    ]
 }
 
 /// Only the order of rows changes.

@@ -1,6 +1,7 @@
 //! Cards that the user has dragged somewhere on the map themselves. A card that's let go near another one lines
-//! up with it, as on Obsidian's Canvas, and no card ever comes to rest over another one. Holding Ctrl while
-//! letting go keeps it out of line, but still off the other cards.
+//! up with it, as on Obsidian's Canvas, and no card ever comes to rest over another one. Holding Shift while
+//! letting go keeps it out of line, but still off the other cards. Ctrl stays for adding, as on rows of the tree.
+//! While a card is dragged, the same rules show where it would land.
 
 use super::layout::{CARD, Card};
 
@@ -18,7 +19,7 @@ const ROUNDING_ALLOWED_IN_SAVED_PLACES: f32 = 1.;
 pub enum HowADroppedCardIsPlaced {
     /// It lines up with a card nearby, or sits exactly one row or one column from it.
     LinedUpWithNearbyCards,
-    /// Exactly where it was let go. Ctrl was held.
+    /// Exactly where it was let go. Shift was held.
     ExactlyWhereLetGo,
 }
 
@@ -217,7 +218,7 @@ mod tests {
             &others,
             HowADroppedCardIsPlaced::ExactlyWhereLetGo,
         );
-        assert_eq!(exactly, near_its_top, "Ctrl keeps it out of line");
+        assert_eq!(exactly, near_its_top, "Shift keeps it out of line");
     }
 
     #[test]

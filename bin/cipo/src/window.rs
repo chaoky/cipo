@@ -356,6 +356,14 @@ impl Window {
         cipo.set_has_selected_card(selected.is_some());
         cipo.set_selected_card(selected.unwrap_or_default());
         replace(&self.cards, map.cards, |a, b| a.node.id == b.node.id);
+        cipo.set_card_drag_landing(match map.card_drag_landing {
+            Some(corner) => ui::CardDragLanding {
+                shown: true,
+                x: corner.x,
+                y: corner.y,
+            },
+            None => ui::CardDragLanding::default(),
+        });
         *self.new_edge_rules_for_card_dot_drop.borrow_mut() = map.new_edge_rules_for_card_dot_drop;
     }
 
@@ -401,20 +409,27 @@ impl Window {
         cipo.on_pin(with_text(Message::Pin));
         cipo.on_place_card({
             let send = send.clone();
-            move |node, dx, dy, ctrl_held| {
-                let how = if ctrl_held {
-                    HowADroppedCardIsPlaced::ExactlyWhereLetGo
-                } else {
-                    HowADroppedCardIsPlaced::LinedUpWithNearbyCards
-                };
+            move |node, dx, dy, shift_held| {
                 send(Message::PlaceCard {
                     node: node.into(),
                     dx,
                     dy,
-                    how,
+                    how: how_a_dropped_card_is_placed(shift_held),
                 })
             }
         });
+        cipo.on_card_dragged({
+            let send = send.clone();
+            move |node, dx, dy, shift_held| {
+                send(Message::CardDragged {
+                    node: node.into(),
+                    dx,
+                    dy,
+                    how: how_a_dropped_card_is_placed(shift_held),
+                })
+            }
+        });
+        cipo.on_card_drag_cancelled(alone(|| Message::CardDragCancelled));
         cipo.on_save_settings({
             let send = send.clone();
             move |max, sleep| {
@@ -636,6 +651,15 @@ fn kind(kind: ui::Kind) -> Kind {
         ui::Kind::Agent => Kind::Agent,
         ui::Kind::Note => Kind::Note,
         ui::Kind::Terminal => Kind::Terminal,
+    }
+}
+
+/// Shift held while letting go keeps a card out of line. Ctrl is for adding, elsewhere in the window.
+fn how_a_dropped_card_is_placed(shift_held: bool) -> HowADroppedCardIsPlaced {
+    if shift_held {
+        HowADroppedCardIsPlaced::ExactlyWhereLetGo
+    } else {
+        HowADroppedCardIsPlaced::LinedUpWithNearbyCards
     }
 }
 

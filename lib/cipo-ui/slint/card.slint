@@ -186,11 +186,17 @@ export component CardView inherits Rectangle {
         clicked => {
             Cipo.clicked-card(root.card.node.id, root.card.selected);
         }
-        // Free placement: it stays where it's let go, lined up with a card nearby unless Ctrl is held, and off
-        // the other cards.
+        // Free placement: it stays where it's let go, lined up with a card nearby unless Shift is held, and off
+        // the other cards. While it's dragged, the map shows where it would land.
         draggable: true;
-        dropped(dx, dy, ctrl) => {
-            Cipo.place-card(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px, ctrl);
+        drag-moved(dx, dy, keys-held) => {
+            Cipo.card-dragged(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
+        }
+        dropped(dx, dy, keys-held) => {
+            Cipo.place-card(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
+        }
+        drag-cancelled => {
+            Cipo.card-drag-cancelled();
         }
         key-pressed(event) => {
             if (event.text == Key.F2) {

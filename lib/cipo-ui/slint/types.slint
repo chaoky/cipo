@@ -164,6 +164,13 @@ export struct Conflict {
     drop: string,
 }
 
+// Where a dragged card would come to rest, in the map's own pixels, at its top left corner.
+export struct CardDragLanding {
+    shown: bool,
+    x: length,
+    y: length,
+}
+
 // What can be done with a node, from its menu.
 // `back-to-layout` puts a card that was placed by hand back where the layout puts it.
 export enum Verb { back-to-layout, resume, fork, worktree, sleep, recap, archive, restore, delete }
@@ -247,9 +254,14 @@ export global Cipo {
     callback open(id: string);
     callback toggle(id: string);
     callback pin(id: string);
-    // A card was dragged this far, in the map's own pixels.
-    // With Ctrl held, it isn't lined up with the cards nearby. It never ends up over one.
-    callback place-card(id: string, dx: float, dy: float, ctrl-held: bool);
+    // A card was dragged this far, in the map's own pixels, and let go there.
+    // With Shift held, it isn't lined up with the cards nearby. It never ends up over one.
+    callback place-card(id: string, dx: float, dy: float, shift-held: bool);
+    // The same while it's still held, so the map can show where it would land.
+    callback card-dragged(id: string, dx: float, dy: float, shift-held: bool);
+    callback card-drag-cancelled();
+    // Where the card that's being dragged would land if it were let go now.
+    in property <CardDragLanding> card-drag-landing;
     // Alt with an arrow key on a row: "up", "down", "in" or "out".
     callback move-row(key: string, way: string);
     // A dragged row was let go this many rows from the top of the tree.

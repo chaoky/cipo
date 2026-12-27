@@ -432,6 +432,19 @@ export component Map inherits Rectangle {
                 }
             }
 
+            // Where the card that's being dragged would land, lined up and off the other cards.
+            if Cipo.card-drag-landing.shown: Rectangle {
+                x: Cipo.card-drag-landing.x * root.zoom;
+                y: Cipo.card-drag-landing.y * root.zoom;
+                width: Cipo.card-width * root.zoom;
+                height: Cipo.card-height * root.zoom;
+                border-radius: 10px * root.zoom;
+                border-width: max(2px, 3px * root.zoom);
+                border-color: Theme.yellow;
+                background: Theme.yellow.with-alpha(0.18);
+                accessible-role: none;
+            }
+
             // From the dot under the card to the pointer, bending away from the card as the mock-up does.
             if root.is-dragging-from-card-dot: Path {
                 property <float> x1: root.card-dot-drag-start-x / 1px;

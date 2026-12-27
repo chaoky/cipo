@@ -27,6 +27,7 @@ use crate::{
     ui::TreeRow,
     undo_toast::toast,
 };
+use cipo_core::hand_placed_cards::TopLeftCorner;
 use cipo_core::{
     Graph, Kind, Link, Node, Refusal, Verb,
     layout::{self, Row},
@@ -125,6 +126,8 @@ pub(crate) struct Map {
     pub lines: Vec<MapLine>,
     /// For the menu of kinds that opens when a card's dot is let go on another card.
     pub new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop,
+    /// Where the card that's being dragged would land if it were let go now.
+    pub card_drag_landing: Option<TopLeftCorner>,
 }
 
 pub enum Focus {
@@ -440,6 +443,7 @@ fn map(model: &Model, inside: &Descendants, map: layout::Map) -> Map {
             .filter_map(|place| Some(card(model, inside, model.project.get(&place.id)?, place)))
             .collect(),
         new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop::from_model(model),
+        card_drag_landing: model.card_drag_landing,
     }
 }
 

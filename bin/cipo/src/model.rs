@@ -5,6 +5,7 @@ use crate::{
     edges::Table, editing::Typing, programs::ObservedActivity, programs::ProgramActivity,
     search::Search, undo_toast::Notice,
 };
+use cipo_core::hand_placed_cards::TopLeftCorner;
 use cipo_core::{
     Action, Actor, ChangeableFile, Collapsed, ConversationState, ConversationStates, DEFAULT_EDGE,
     FileProblem, Graph, Kind, Link, LoadedProject, LocalRunningState, Node, NodeRunState,
@@ -29,6 +30,8 @@ pub(crate) struct Model {
     /// When the window last looked. Changes with a higher ID are news.
     pub at: u64,
     pub notice: Option<Notice>,
+    /// Where the card that's being dragged on the map would land if it were let go now.
+    pub card_drag_landing: Option<TopLeftCorner>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, ObservedActivity>,
@@ -154,6 +157,7 @@ impl Model {
             undo,
             at,
             notice: None,
+            card_drag_landing: None,
             programs: BTreeMap::new(),
             auto_sleep: Default::default(),
             transcripts: BTreeSet::new(),

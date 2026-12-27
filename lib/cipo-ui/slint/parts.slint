@@ -62,9 +62,13 @@ export component Press inherits Rectangle {
     in property <color> ring: Theme.yellow;
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
-    // It can be dragged, and tells how far it went when it's let go.
+    // It can be dragged: it tells how far it has gone while it's held further than a slip of the hand, and when
+    // it's let go there. With the keys held down at that moment.
     in property <bool> draggable;
-    callback dropped(dx: length, dy: length, ctrl: bool);
+    callback drag-moved(dx: length, dy: length, keys-held: KeyboardModifiers);
+    callback dropped(dx: length, dy: length, keys-held: KeyboardModifiers);
+    // It was let go back within a slip of the hand, or the drag was cancelled.
+    callback drag-cancelled();
     // Also called for each click of a double click.
     callback clicked();
     callback double-clicked();
@@ -148,11 +152,25 @@ export component Press inherits Rectangle {
     }
 
     touch := TouchArea {
+        // It has gone further than a slip of the hand since the button went down.
+        property <bool> is-dragged-past-a-slip;
+        property <bool> is-past-a-slip: max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 12px;
         mouse-cursor: root.enabled ? pointer : not-allowed;
         pointer-event(event) => {
-            // Further than a slip of the hand.
-            if (root.draggable && event.kind == PointerEventKind.up && event.button == PointerEventButton.left && max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 12px) {
-                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
+            if (!root.draggable) {
+                return;
+            }
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                self.is-dragged-past-a-slip = false;
+            } else if (event.kind == PointerEventKind.move && self.pressed && self.is-past-a-slip) {
+                self.is-dragged-past-a-slip = true;
+                root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers);
+            } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.is-past-a-slip) {
+                self.is-dragged-past-a-slip = false;
+                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers);
+            } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && self.is-dragged-past-a-slip) {
+                self.is-dragged-past-a-slip = false;
+                root.drag-cancelled();
             }
         }
         clicked => {

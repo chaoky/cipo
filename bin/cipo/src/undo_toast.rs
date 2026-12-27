@@ -12,6 +12,16 @@ pub(crate) type Notice = Vec<Loss>;
 pub(crate) enum Loss {
     Change(UndoableChange),
     Text(Dropped),
+    CardPlace(ForgottenCardPlace),
+}
+
+/// Where the user had put a card on the map themselves, before Back to layout. Places are kept on this computer
+/// only, outside the project's undo log, so only its toast has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ForgottenCardPlace {
+    pub node: String,
+    pub title: String,
+    pub place: [i32; 2],
 }
 
 /// What the user had typed in a note and then gave up. It was never in a file, so only its toast has it.
@@ -42,6 +52,11 @@ pub(crate) fn dropped(model: &mut Model, node: &str) -> Option<Effect> {
     Some(tell(model, vec![Loss::Text(text)]))
 }
 
+/// The user put a card back in the layout.
+pub(crate) fn forgot_card_place(model: &mut Model, forgotten: ForgottenCardPlace) -> Effect {
+    tell(model, vec![Loss::CardPlace(forgotten)])
+}
+
 /// Undoes what the toast is about. Without one, it only shows what would be undone, because that can be old and
 /// out of sight.
 pub(crate) fn undo(model: &mut Model) -> Vec<Effect> {
@@ -53,12 +68,26 @@ pub(crate) fn undo(model: &mut Model) -> Vec<Effect> {
     match shown.cloned() {
         Some(Loss::Change(change)) => vec![Effect::Undo(change)],
         Some(Loss::Text(text)) => bring_back(model, text),
+        Some(Loss::CardPlace(forgotten)) => put_card_back_where_the_user_had_it(model, forgotten),
         None => {
             let latest = model.undo.first().cloned().map(Loss::Change);
             let told = latest.map(|loss| tell(model, vec![loss]));
             told.into_iter().collect()
         }
     }
+}
+
+/// Unless the user has placed it again since.
+fn put_card_back_where_the_user_had_it(
+    model: &mut Model,
+    ForgottenCardPlace { node, place, .. }: ForgottenCardPlace,
+) -> Vec<Effect> {
+    model.local.places.entry(node).or_insert(place);
+    if let Some(losses) = &mut model.notice {
+        losses.remove(0);
+    }
+    tidy(model);
+    vec![Effect::SavePlaces, Effect::HideNoticeSoon]
 }
 
 /// The user has to choose again, unless the file is as it was before.
@@ -89,7 +118,7 @@ fn tidy(model: &mut Model) {
     if let Some(losses) = &mut model.notice {
         losses.retain(|loss| match loss {
             Loss::Change(change) => undo.contains(change),
-            Loss::Text(_) => true,
+            Loss::Text(_) | Loss::CardPlace(_) => true,
         });
         if losses.is_empty() {
             model.notice = None;
@@ -109,6 +138,9 @@ pub(crate) fn what_happened(model: &Model, loss: &Loss) -> String {
     let change = match loss {
         Loss::Change(change) => change,
         Loss::Text(text) => return format!("Dropped your text of \"{}\"", text.draft.title),
+        Loss::CardPlace(forgotten) => {
+            return format!("Put \"{}\" back in the layout", forgotten.title);
+        }
     };
     let what = what_changed(change);
     match &change.by {

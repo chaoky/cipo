@@ -458,6 +458,7 @@ fn told(model: &Model) -> Vec<&str> {
     let nodes = losses.iter().map(|loss| match loss {
         Loss::Change(change) => &change.node[..],
         Loss::Text(text) => &text.node[..],
+        Loss::CardPlace(forgotten) => &forgotten.node[..],
     });
     nodes.collect()
 }
@@ -1107,8 +1108,92 @@ fn back_to_layout_is_offered_only_for_a_card_placed_by_hand_and_puts_it_back() {
     assert!(offers_back_to_layout(&mut model));
     assert!(matches!(
         update(&mut model, Message::PutCardBackInLayout("mail".into()))[..],
-        [Effect::SavePlaces]
+        [Effect::SavePlaces, Effect::HideNoticeSoon]
     ));
     assert_eq!(card_on_map(&model, "mail"), laid_out);
     assert!(!offers_back_to_layout(&mut model));
+}
+
+#[test]
+fn a_card_that_is_being_dragged_shows_where_it_would_land_and_lands_there() {
+    let mut model = sample();
+    let (other_x, other_y, _) = card_on_map(&model, "cart");
+    let (x, y, _) = card_on_map(&model, "mail");
+    let onto_the_other = Message::CardDragged {
+        node: "mail".into(),
+        dx: other_x - x + 5.,
+        dy: other_y - y + 5.,
+        how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+    };
+    assert!(
+        update(&mut model, onto_the_other).is_empty(),
+        "nothing is saved yet"
+    );
+    let landing = model
+        .card_drag_landing
+        .expect("it shows where it would land");
+    assert_ne!(
+        (landing.x, landing.y),
+        (other_x, other_y),
+        "not on the other card"
+    );
+    assert_eq!(
+        card_on_map(&model, "mail").0,
+        x,
+        "the card stays put until let go"
+    );
+    update(
+        &mut model,
+        dragged(
+            "mail",
+            other_x - x + 5.,
+            other_y - y + 5.,
+            HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+        ),
+    );
+    let (new_x, new_y, _) = card_on_map(&model, "mail");
+    assert_eq!((new_x, new_y), (landing.x.round(), landing.y.round()));
+    assert_eq!(model.card_drag_landing, None, "letting go hides it");
+}
+
+#[test]
+fn a_card_drag_that_is_cancelled_hides_where_it_would_land() {
+    let mut model = sample();
+    update(
+        &mut model,
+        Message::CardDragged {
+            node: "mail".into(),
+            dx: 300.,
+            dy: 0.,
+            how: HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+        },
+    );
+    assert!(model.card_drag_landing.is_some());
+    assert!(update(&mut model, Message::CardDragCancelled).is_empty());
+    assert_eq!(model.card_drag_landing, None);
+    assert!(model.local.places.is_empty(), "nothing was placed");
+}
+
+#[test]
+fn back_to_layout_has_a_toast_whose_undo_puts_the_card_where_the_user_had_it() {
+    let mut model = sample();
+    update(
+        &mut model,
+        dragged(
+            "mail",
+            3000.,
+            0.,
+            HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+        ),
+    );
+    let placed = card_on_map(&model, "mail");
+    update(&mut model, Message::PutCardBackInLayout("mail".into()));
+    let toast = crate::view::view(&model).toast.expect("a toast");
+    assert_eq!(toast.text, "Put \"Email receipts\" back in the layout");
+    assert!(matches!(
+        update(&mut model, Message::Undo)[..],
+        [Effect::SavePlaces, Effect::HideNoticeSoon]
+    ));
+    assert_eq!(card_on_map(&model, "mail"), placed);
+    assert_eq!(model.notice, None);
 }
