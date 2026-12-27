@@ -196,7 +196,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
         sleep_after: model.project.settings.sleep_after_minutes,
-        color_theme: model.project.settings.color_theme,
+        color_theme: model.local.color_theme,
         problem: summary(&problems),
         problems: problems.join("\n\n"),
         conflict: conflict(model),

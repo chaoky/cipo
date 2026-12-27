@@ -2,6 +2,7 @@
 //! Claude or the UI.
 
 pub mod clock;
+mod color_theme;
 mod command;
 mod edges;
 mod files;
@@ -16,6 +17,7 @@ pub mod store;
 mod toml_errors;
 mod undo;
 
+pub use color_theme::ColorThemeChoice;
 pub use command::{
     Action, Actor, Command, Detail, EdgeDirection, Edit, Effect, Link, NewEdge, NewNode, OtherEnd,
     ProgramStatus, ProgramStatuses, Refusal, RuleContext, Source, Verb, available, fork,
@@ -34,7 +36,7 @@ pub use programs::names::{NameSync, session_name, sync_names, title_in};
 pub use project::node::{Edge, Kind, Node, Version, plain};
 pub use project::{DEFAULT_EDGE, FileProblem, Project};
 pub use search::{Query, SearchText};
-pub use settings::{ColorThemeChoice, Settings, SettingsScreenValues};
+pub use settings::{Settings, SettingsScreenValues};
 pub use store::{AppliedChange, LoadedProject};
 pub use undo::UndoableChange;
 pub use undo::entry::ChangeableFile;

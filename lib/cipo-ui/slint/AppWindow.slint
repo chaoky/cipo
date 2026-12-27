@@ -204,15 +204,56 @@ export component AppWindow inherits Window {
         }
     }
 
-    // The widgets take the scheme the user picked. Following the system, they're left to it: Slint gives them
-    // the system's scheme until one is set, and `unknown` hands it back after one was. `Theme` follows them.
-    private property <ColorScheme> color-scheme-for-widgets: Cipo.color-theme == ColorThemeChoice.light ? ColorScheme.light : Cipo.color-theme == ColorThemeChoice.dark ? ColorScheme.dark : ColorScheme.unknown;
+    // Light or dark, from the user's pick and the system's setting. Slint gives the widgets (spin boxes, check
+    // boxes, scroll bars) the system's scheme in `Palette.color-scheme` until something sets it; setting it is
+    // the only way to give them another, and then it no longer follows the system. So it's set only when it
+    // must be, and `unknown` hands the widgets back to the system after a pick is undone.
+    private property <bool> widget-color-scheme-was-set;
+    // Many Linux desktops say nothing about light or dark. Cipó was always dark, so it stays dark there, once
+    // the system has had time to answer.
+    private property <bool> system-gives-no-color-scheme;
+    private property <ColorScheme> color-scheme-for-widgets: {
+        if (Cipo.color-theme == ColorThemeChoice.light) {
+            return ColorScheme.light;
+        }
+        if (Cipo.color-theme == ColorThemeChoice.dark || root.system-gives-no-color-scheme) {
+            return ColorScheme.dark;
+        }
+        return ColorScheme.unknown;
+    }
     changed color-scheme-for-widgets => {
         Palette.color-scheme = root.color-scheme-for-widgets;
+        root.widget-color-scheme-was-set = true;
     }
-    private property <bool> theme-is-light: Theme.is-light;
+    // Once a scheme was set, the widgets' background is the only sign of what the system says.
+    private property <color> widget-background: Palette.background;
+    private property <bool> theme-is-light: {
+        if (Cipo.color-theme != ColorThemeChoice.follow-system) {
+            return Cipo.color-theme == ColorThemeChoice.light;
+        }
+        if (root.system-gives-no-color-scheme) {
+            return false;
+        }
+        if (!root.widget-color-scheme-was-set) {
+            return Palette.color-scheme == ColorScheme.light;
+        }
+        return root.widget-background.to-oklch().lightness > 0.5;
+    }
+    init => {
+        Theme.is-light = root.theme-is-light;
+    }
     changed theme-is-light => {
+        Theme.is-light = root.theme-is-light;
         Cipo.theme-colors-changed();
+    }
+
+    // On Linux the system's answer comes a moment after the window starts.
+    Timer {
+        interval: 2s;
+        running: Cipo.color-theme == ColorThemeChoice.follow-system && !root.widget-color-scheme-was-set && !root.system-gives-no-color-scheme && Palette.color-scheme == ColorScheme.unknown;
+        triggered => {
+            root.system-gives-no-color-scheme = true;
+        }
     }
 
     clipboard := TextInput {

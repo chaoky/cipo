@@ -2,7 +2,7 @@
 
 use cipo::{
     App, Config, Message,
-    ui::{AppWindow, Cipo, ColorThemeChoice, Kind},
+    ui::{AppWindow, Cipo, ColorThemeChoice, Kind, Theme},
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
@@ -373,9 +373,7 @@ fn the_settings_screen_saves_into_cipo_toml() {
     assert!(!has("Working agents, at most"));
     keys(window, &[Key::Control.into(), ',']);
     assert!(has("Working agents, at most"), "Ctrl+comma opens it");
-    window
-        .global::<Cipo>()
-        .invoke_save_settings(4, 45, ColorThemeChoice::FollowSystem);
+    window.global::<Cipo>().invoke_save_settings(4, 45);
     mock_elapsed_time(Duration::from_millis(16));
     let text = fs::read_to_string(&file).unwrap();
     assert!(
@@ -383,28 +381,29 @@ fn the_settings_screen_saves_into_cipo_toml() {
         "{text}"
     );
     assert!(text.contains("sleep_after_minutes = 45"), "{text}");
-    assert!(!text.contains("color_theme"), "{text}");
     assert_eq!(window.global::<Cipo>().get_sleep_after(), 45);
 }
 
 #[test]
-fn a_colour_theme_picked_in_settings_is_saved_and_shown() {
+fn a_colour_theme_picked_in_settings_is_used_at_once_and_kept_on_this_computer() {
     let (folder, app) = open();
     let window = app.window();
-    let file = folder.path().join(".cipo/cipo.toml");
+    let theme = window.global::<Theme>();
     assert_eq!(
         window.global::<Cipo>().get_color_theme(),
         ColorThemeChoice::FollowSystem
     );
+    // The testing backend says nothing about light or dark, like many Linux desktops: Cipó stays dark.
+    mock_elapsed_time(Duration::from_secs(3));
+    assert!(!theme.get_is_light());
     keys(window, &[Key::Control.into(), ',']);
     press(window, "Light");
     mock_elapsed_time(Duration::from_millis(16));
-    press(window, "Save");
+    assert!(theme.get_is_light(), "without pressing Save");
+    let local = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+    assert!(local.contains("color_theme = \"light\""), "{local}");
+    assert!(!folder.path().join(".cipo/cipo.toml").exists());
+    press(window, "System");
     mock_elapsed_time(Duration::from_millis(16));
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("color_theme = \"light\""), "{text}");
-    assert_eq!(
-        window.global::<Cipo>().get_color_theme(),
-        ColorThemeChoice::Light
-    );
+    assert!(!theme.get_is_light(), "the system still says nothing");
 }

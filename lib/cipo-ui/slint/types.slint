@@ -233,9 +233,10 @@ export global Cipo {
     in property <int> max-working;
     // Minutes before an idle agent sleeps by itself, or 0 when none does.
     in property <int> sleep-after;
-    // Light or dark colours, or the system's.
+    callback save-settings(max-working: int, sleep-after: int);
+    // Light or dark colours, or the system's, on this computer. A pick takes effect at once.
     in property <ColorThemeChoice> color-theme;
-    callback save-settings(max-working: int, sleep-after: int, color-theme: ColorThemeChoice);
+    callback choose-color-theme(choice: ColorThemeChoice);
     // The theme's colours changed, by the user's choice or the system's, so what Rust coloured is coloured
     // again.
     callback theme-colors-changed();

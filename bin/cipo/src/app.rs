@@ -249,6 +249,14 @@ impl App {
                     self.send(Message::Local(local));
                 }
             }
+            Effect::SaveColorTheme => {
+                let color_theme = self.model.borrow().local.color_theme;
+                if let Ok(local) = LocalRunningState::update(&self.project, |local| {
+                    local.color_theme = color_theme
+                }) {
+                    self.send(Message::Local(local));
+                }
+            }
             Effect::SavePins => {
                 let pins = self.model.borrow().local.pins.clone();
                 if let Ok(local) =

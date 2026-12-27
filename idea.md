@@ -93,7 +93,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
   - `line`: `solid`, `dashes`, `dash-dot`, `short-dashes`, `long-dashes`, `dense-dots`, `dash-two-dots`, `dots`.
   - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Only by hand, for now.
-- **Colours of the window:** `color_theme` in `cipo.toml`, chosen in settings. Like Obsidian, Cipó follows the light or dark setting of the system (`follow-system`, the default, left out of the file), unless the user picks `light` or `dark`. Each colour name, those of edges included, has a light and a dark value. Terminals stay dark in both, because the programs in them pick their colours for a dark background.
+- **Colours of the window:** chosen in settings, where a pick takes effect at once. Like Obsidian, Cipó follows the light or dark setting of the system, unless the user picks light or dark. A system that says neither, as many Linux desktops do, keeps it dark. Appearance is personal, so the choice is `color_theme` in `.local/running.toml` (`light` or `dark`; following the system is left out), not in `cipo.toml`. Each colour name, those of edges included, has a light and a dark value. Terminals stay dark in both, because the programs in them pick their colours for a dark background.
 - No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason. A renamed kind stays the one that the tree follows.
 - For background reading, a note or recap can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
 

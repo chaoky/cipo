@@ -21,30 +21,6 @@ pub struct Settings {
     pub sleep_after_minutes: Option<u32>,
     /// How kinds of edges look, by name. `Project::looks` fills in what's missing.
     pub edges: BTreeMap<String, StoredLook>,
-    /// Light or dark colours for the window, or whichever the system is set to.
-    pub color_theme: ColorThemeChoice,
-}
-
-/// Which colours the window uses. Like Obsidian, Cipó follows the light or dark setting of the system
-/// unless the user picks one of them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ColorThemeChoice {
-    #[default]
-    FollowSystem,
-    Light,
-    Dark,
-}
-
-impl ColorThemeChoice {
-    /// As it's written in `cipo.toml`.
-    pub(crate) fn name_in_settings_file(self) -> &'static str {
-        match self {
-            Self::FollowSystem => "follow-system",
-            Self::Light => "light",
-            Self::Dark => "dark",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -60,7 +36,6 @@ impl Default for Settings {
             max_working_agents: 9,
             sleep_after_minutes: None,
             edges: BTreeMap::new(),
-            color_theme: ColorThemeChoice::default(),
         }
     }
 }
@@ -105,7 +80,6 @@ impl Settings {
 pub struct SettingsScreenValues {
     pub max_working_agents: usize,
     pub sleep_after_minutes: Option<u32>,
-    pub color_theme: ColorThemeChoice,
 }
 
 /// The file's text with these values, and its comments and everything else as they were.
@@ -120,11 +94,6 @@ pub(crate) fn with_chosen(old: Option<&str>, chosen: SettingsScreenValues) -> Re
     match chosen.sleep_after_minutes {
         Some(minutes) => document["sleep_after_minutes"] = toml_edit::value(i64::from(minutes)),
         None => drop(document.remove("sleep_after_minutes")),
-    }
-    if chosen.color_theme == ColorThemeChoice::default() {
-        document.remove("color_theme");
-    } else {
-        document["color_theme"] = toml_edit::value(chosen.color_theme.name_in_settings_file());
     }
     let text = document.to_string();
     Settings::parse(&text)?;
@@ -141,7 +110,6 @@ mod tests {
         let chosen = |max, sleep| SettingsScreenValues {
             max_working_agents: max,
             sleep_after_minutes: sleep,
-            color_theme: ColorThemeChoice::FollowSystem,
         };
         let text = with_chosen(Some(old), chosen(4, Some(30))).unwrap();
         assert!(
@@ -159,47 +127,6 @@ mod tests {
             "{back}"
         );
         assert!(with_chosen(None, chosen(0, None)).is_err());
-    }
-
-    #[test]
-    fn a_chosen_color_theme_is_written_and_following_the_system_is_left_out() {
-        let old = "# Ours\nmax_working_agents = 3\n";
-        let with_theme = |color_theme| SettingsScreenValues {
-            max_working_agents: 3,
-            sleep_after_minutes: None,
-            color_theme,
-        };
-        for choice in [ColorThemeChoice::Light, ColorThemeChoice::Dark] {
-            let text = with_chosen(Some(old), with_theme(choice)).unwrap();
-            assert!(text.starts_with("# Ours\n"), "{text}");
-            assert_eq!(Settings::parse(&text).unwrap().color_theme, choice);
-        }
-        let light = with_chosen(Some(old), with_theme(ColorThemeChoice::Light)).unwrap();
-        let back = with_chosen(Some(&light), with_theme(ColorThemeChoice::FollowSystem)).unwrap();
-        assert!(!back.contains("color_theme"), "{back}");
-    }
-
-    #[test]
-    fn the_color_theme_follows_the_system_unless_the_file_names_one() {
-        assert_eq!(
-            Settings::parse("").unwrap().color_theme,
-            ColorThemeChoice::FollowSystem
-        );
-        for (text, choice) in [
-            (
-                "color_theme = \"follow-system\"",
-                ColorThemeChoice::FollowSystem,
-            ),
-            ("color_theme = \"light\"", ColorThemeChoice::Light),
-            ("color_theme = \"dark\"", ColorThemeChoice::Dark),
-        ] {
-            assert_eq!(Settings::parse(text).unwrap().color_theme, choice);
-        }
-        let error = Settings::parse("color_theme = \"sepia\"").unwrap_err();
-        assert!(
-            error.to_string().contains("\"sepia\" isn't a colour theme"),
-            "{error}"
-        );
     }
 
     #[test]

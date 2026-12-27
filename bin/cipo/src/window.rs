@@ -426,13 +426,16 @@ impl Window {
         });
         cipo.on_save_settings({
             let send = send.clone();
-            move |max, sleep, color_theme| {
+            move |max, sleep| {
                 send(Message::SaveSettings(SettingsScreenValues {
                     max_working_agents: max.max(1) as usize,
                     sleep_after_minutes: u32::try_from(sleep).ok().filter(|minutes| *minutes > 0),
-                    color_theme: color_theme_from_window(color_theme),
                 }))
             }
+        });
+        cipo.on_choose_color_theme({
+            let send = send.clone();
+            move |choice| send(Message::ChooseColorTheme(color_theme_from_window(choice)))
         });
         cipo.on_move_row({
             let send = send.clone();

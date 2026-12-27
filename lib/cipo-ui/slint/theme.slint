@@ -1,7 +1,6 @@
-import { Palette } from "std-widgets.slint";
 import "fonts/SchibstedGrotesk.ttf";
 
-// What the user picked in settings, `color_theme` in `cipo.toml`. Like Obsidian, Cipó follows the light or dark
+// What the user picked in settings, kept for this computer. Like Obsidian, Cipó follows the light or dark
 // setting of the system unless the user picks one of them.
 export enum ColorThemeChoice { follow-system, light, dark }
 
@@ -13,11 +12,9 @@ export global Theme {
     // The font the user has chosen for their terminal. The app looks up its name.
     in property <string> mono: "monospace";
 
-    // The app gives the widgets (spin boxes, check boxes) the scheme the user picked, or leaves the system's.
-    // Their background then says which one is in use, also when the system's is left: Slint has no other way
-    // to tell.
-    private property <color> widget-background: Palette.background;
-    out property <bool> is-light: Theme.widget-background.to-oklch().lightness > 0.5;
+    // Set by the window, which works it out from the user's pick and the system's setting. Dark until then,
+    // so a window never starts light and turns dark.
+    in-out property <bool> is-light: false;
 
     // Terminals stay dark in both themes. A program in one, such as Claude Code, picks colours for a dark
     // background, and Rex gives a terminal its colours as it starts.
