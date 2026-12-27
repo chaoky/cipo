@@ -1,2 +1,2 @@
 Scroll the map while a card's dot is held near its edge
-dd4d417
+ef48995
