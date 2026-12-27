@@ -271,3 +271,20 @@ fn a_card_dot_let_go_on_a_card_that_scrolled_into_view_adds_an_edge_to_it() {
             .contains(&("branches".to_owned(), "t".to_owned()))
     );
 }
+
+#[test]
+fn a_card_dot_let_go_over_the_zoom_buttons_does_not_press_them() {
+    let shop = Shop::open_zoomed_in_past_the_view();
+    let zoom_in = centre_of(&shop.find("Zoom in").unwrap());
+    shop.drag_card_dot("Alpha", zoom_in);
+    // The buttons sit in the corner, where holding the dot also scrolls the map until it ends.
+    shop.wait_frames(200);
+    let beta_before_letting_go = shop.card_centre("Beta");
+    shop.let_go(zoom_in);
+    shop.wait_frames(10);
+    assert_eq!(
+        shop.card_centre("Beta"),
+        beta_before_letting_go,
+        "the map keeps its zoom"
+    );
+}
