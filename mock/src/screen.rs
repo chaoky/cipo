@@ -15,9 +15,11 @@ use slint::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-/// The real terminal's colours behind the selected match, and behind every other one.
-const SELECTED_MATCH: [u8; 3] = [0x6b, 0x33, 0x49];
+/// The real terminal's colours behind the selected match, and behind every other one. The selected
+/// one's letters take the terminal's background colour.
+const SELECTED_MATCH: [u8; 3] = [0xff, 0xd8, 0x4a];
 const SEARCH_MATCH: [u8; 3] = [0x63, 0x45, 0x23];
+const LETTERS_ON_SELECTED_MATCH: [u8; 3] = [0x21, 0x06, 0x12];
 
 const FONT: &[u8] = include_bytes!("../fonts/DejaVuSansMono.ttf");
 /// Logical pixels, as in the real terminal.
@@ -219,7 +221,14 @@ impl Screen {
                 .entry((ch, size.to_bits()))
                 .or_insert_with(|| font.rasterize(ch, size));
             let top = baseline - metrics.height as i32 - metrics.ymin;
-            let color = line.map_or(TEXT, |l| l.color);
+            let on_selected_match = marks.iter().any(|mark| {
+                mark.selected
+                    && (mark.found.first_column..=mark.found.last_column).contains(&column)
+            });
+            let color = match on_selected_match {
+                true => LETTERS_ON_SELECTED_MATCH,
+                false => line.map_or(TEXT, |l| l.color),
+            };
             paint(
                 &mut pixels,
                 (left + metrics.xmin, top),

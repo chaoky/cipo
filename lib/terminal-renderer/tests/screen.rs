@@ -198,7 +198,7 @@ fn row_shows(frame: &Frame, row: u16, [r, g, b]: [u8; 3]) -> bool {
         .any(|(_, pixels)| pixels.chunks(4).any(|pixel| pixel[..3] == [r, g, b]))
 }
 
-const SELECTION: [u8; 3] = [0x6b, 0x33, 0x49];
+const SELECTED_SEARCH_MATCH: [u8; 3] = [0xff, 0xd8, 0x4a];
 const SEARCH_MATCH: [u8; 3] = [0x63, 0x45, 0x23];
 
 #[test]
@@ -211,12 +211,16 @@ fn a_search_marks_every_match_and_the_selected_one_stands_out() {
     assert_eq!(found(&events), (2, Some(1)));
     let marked = frame(&events, |f| row_shows(f, 0, SEARCH_MATCH));
     assert!(
-        !row_shows(&marked, 0, SELECTION),
+        !row_shows(&marked, 0, SELECTED_SEARCH_MATCH),
         "the older match isn't selected"
     );
     assert!(
-        row_shows(&marked, 2, SELECTION),
+        row_shows(&marked, 2, SELECTED_SEARCH_MATCH),
         "the newest match is selected"
+    );
+    assert!(
+        !row_shows(&marked, 2, SEARCH_MATCH),
+        "and only marked as the selected one"
     );
 
     screen.find(None);

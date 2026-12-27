@@ -128,6 +128,18 @@ fn shell(id: &str) -> Vec<Line> {
 }
 
 fn claude(id: &str) -> Vec<Line> {
+    let (reading, found, plan) = match id {
+        "card" => (
+            "  └  Read src/checkout/card-form.tsx (140 lines)",
+            "● Both providers take the cards the shop needs, but the fees differ.",
+            "  I'll wait for your pick before wiring the form.",
+        ),
+        _ => (
+            "  └  Read src/cart/totals.ts (88 lines)",
+            "● The tax is added once per line and again on the total.",
+            "  I'll keep the per-line one and add a test for it.",
+        ),
+    };
     vec![
         line("╭─ Claude Code", PINK),
         line("│", PINK),
@@ -139,14 +151,11 @@ fn claude(id: &str) -> Vec<Line> {
         ),
         line("", TEXT),
         line("● Reading the node and the files it names.", CYAN),
-        line("  └  Read src/cart/totals.ts (88 lines)", SOFT),
+        line(reading, SOFT),
         line("  └  Read .cipo/nodes/paynote.md", SOFT),
         line("", TEXT),
-        line(
-            "● The tax is added once per line and again on the total.",
-            TEXT,
-        ),
-        line("  I'll keep the per-line one and add a test for it.", TEXT),
+        line(found, TEXT),
+        line(plan, TEXT),
         line("", TEXT),
     ]
 }

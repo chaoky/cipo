@@ -10,9 +10,12 @@ use ghostty_vt::{
     style::{RgbColor, Style, Underline},
 };
 
-/// Behind selected text, and so behind the selected match of a search.
+/// Behind selected text.
 const SELECTION: Rgb = [0x6b, 0x33, 0x49];
-/// Behind every other match of a search: the theme's yellow, faded into the terminal's background.
+/// Behind the match of a search that Enter went to: the theme's yellow, with the letters in the
+/// terminal's background colour, so it stands out from the other matches.
+const SELECTED_SEARCH_MATCH: Rgb = [0xff, 0xd8, 0x4a];
+/// Behind every other match of a search: the same yellow, faded into the terminal's background.
 const SEARCH_MATCH: Rgb = [0x63, 0x45, 0x23];
 /// How much of its colour faint text keeps.
 const FAINT: u8 = 140;
@@ -107,12 +110,18 @@ impl Row {
         while let (Some(cell), Some(col)) = (cells.next(), cols.next()) {
             let cursor = scene.cursor_at(row, col);
             if cursor.is_some() || has_selection || has_search_match || shows_something(cell)? {
-                let inside_search_match = search_matches_on_row
+                let covering = search_matches_on_row
                     .iter()
-                    .any(|found| found.covers_column(col as u16));
+                    .filter(|found| found.covers_column(col as u16));
+                let (mut inside_search_match, mut inside_selected_search_match) = (false, false);
+                for found in covering {
+                    inside_search_match = true;
+                    inside_selected_search_match |= found.is_the_selected_match;
+                }
                 let marks = Marks {
                     selected: cell.is_selected()?,
                     inside_search_match,
+                    inside_selected_search_match,
                     cursor,
                 };
                 self.0.push(CellAppearance::read(cell, col, marks, scene)?);
@@ -127,10 +136,12 @@ fn shows_something(cell: &CellIteration) -> Result<bool> {
     Ok(cell.graphemes_len()? > 0 || cell.has_styling()? || cell.bg_color()?.is_some())
 }
 
-/// What lies on top of a cell's own colours, the topmost first: the cursor, the selection, a match.
+/// What lies on top of a cell's own colours, the topmost first: the cursor, the selected match of a
+/// search, the selection, any other match.
 #[derive(Clone, Copy, Default)]
 struct Marks {
     cursor: Option<CursorShape>,
+    inside_selected_search_match: bool,
     selected: bool,
     inside_search_match: bool,
 }
@@ -196,12 +207,16 @@ impl Colors {
         }
     }
 
-    /// The cursor is on top of the selection, and the selection on top of a match.
+    /// The cursor is on top of everything, then the selected match, the selection and any other match.
     fn marked(self, marks: Marks, scene: &Scene) -> Self {
         match marks.cursor {
             Some(CursorShape::Block) => Self {
                 foreground: scene.background,
                 background: Some(scene.cursor_color),
+            },
+            _ if marks.inside_selected_search_match => Self {
+                foreground: scene.background,
+                background: Some(SELECTED_SEARCH_MATCH),
             },
             _ if marks.selected => Self {
                 background: Some(SELECTION),
@@ -278,9 +293,14 @@ mod tests {
         assert_eq!(other.foreground, PLAIN.foreground);
         let selected_match = Marks {
             selected: true,
+            inside_selected_search_match: true,
             ..other_match
         };
         let selected = PLAIN.marked(selected_match, &SCENE);
-        assert_eq!(selected.background, Some(SELECTION));
+        assert_eq!(selected.background, Some(SELECTED_SEARCH_MATCH));
+        assert_eq!(
+            selected.foreground, SCENE.background,
+            "dark letters on the yellow"
+        );
     }
 }

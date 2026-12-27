@@ -1,11 +1,12 @@
 //! Ctrl+Shift+F's search of a terminal, like Find in a note in Obsidian: every match on the screen is
-//! marked, and the selected one is the terminal's selection. The needle outlives the terminal, so
+//! marked, and the selected one, which is also the terminal's selection, is marked more strongly. The needle outlives the terminal, so
 //! when another node's terminal is shown, it is searched for the same text.
 
 use anyhow::Result;
 use ghostty_vt::{
     Terminal,
     search::Search,
+    selection::Selection,
     terminal::{PointCoordinate, PointSpace},
 };
 
@@ -34,6 +35,8 @@ pub(crate) struct SearchMatchOnScreenRow {
     pub row: u16,
     pub first_column: u16,
     pub last_column: u16,
+    /// The match that Enter went to, which stands out from the others.
+    pub is_the_selected_match: bool,
 }
 
 impl SearchMatchOnScreenRow {
@@ -144,11 +147,25 @@ impl TerminalSearch {
             columns: terminal.cols()?,
             rows: terminal.rows()?,
         };
+        let on_screen = |matched: &Selection| -> Result<MatchEnds> {
+            Ok(MatchEnds {
+                start: terminal.point_from_grid_ref(&matched.start(), PointSpace::Viewport)?,
+                end: terminal.point_from_grid_ref(&matched.end(), PointSpace::Viewport)?,
+            })
+        };
+        let selected = match search.selected_match(terminal)? {
+            Some(selected) => Some(on_screen(&selected)?),
+            None => None,
+        };
         let mut found = vec![];
         for matched in search.viewport_matches(terminal)? {
-            let start = terminal.point_from_grid_ref(&matched.start(), PointSpace::Viewport)?;
-            let end = terminal.point_from_grid_ref(&matched.end(), PointSpace::Viewport)?;
-            found.extend(rows_that_a_match_covers(start, end, screen));
+            let ends = on_screen(&matched)?;
+            let is_the_selected_match = selected == Some(ends);
+            found.extend(rows_that_a_match_covers(
+                ends,
+                is_the_selected_match,
+                screen,
+            ));
         }
         Ok(found)
     }
@@ -170,17 +187,24 @@ fn match_count(search: &Search) -> Result<MatchCount> {
     })
 }
 
+/// Where a match starts and ends on what's showing. `None` where it lies above or below it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MatchEnds {
+    start: Option<PointCoordinate>,
+    end: Option<PointCoordinate>,
+}
+
 #[derive(Clone, Copy)]
 struct ScreenSize {
     columns: u16,
     rows: u16,
 }
 
-/// A match's start or end is `None` where it lies above or below what's showing. Then the match is
-/// marked from the top or to the bottom of the screen. One that lies wholly outside isn't marked.
+/// A match whose start or end lies above or below what's showing is marked from the top or to the
+/// bottom of the screen. One that lies wholly outside isn't marked.
 fn rows_that_a_match_covers(
-    start: Option<PointCoordinate>,
-    end: Option<PointCoordinate>,
+    MatchEnds { start, end }: MatchEnds,
+    is_the_selected_match: bool,
     screen: ScreenSize,
 ) -> Vec<SearchMatchOnScreenRow> {
     if (start.is_none() && end.is_none()) || screen.columns == 0 || screen.rows == 0 {
@@ -203,6 +227,7 @@ fn rows_that_a_match_covers(
             row: row as u16,
             first_column: if row == start.y { start.x } else { 0 },
             last_column: if row == end.y { end.x } else { last_column },
+            is_the_selected_match,
         })
         .collect()
 }
@@ -225,29 +250,37 @@ mod tests {
             row,
             first_column,
             last_column,
+            is_the_selected_match: false,
         }
+    }
+
+    fn covered(
+        start: Option<PointCoordinate>,
+        end: Option<PointCoordinate>,
+    ) -> Vec<SearchMatchOnScreenRow> {
+        rows_that_a_match_covers(MatchEnds { start, end }, false, SCREEN)
     }
 
     #[test]
     fn a_match_on_one_row_covers_its_own_columns() {
-        let covered = rows_that_a_match_covers(at(3, 1), at(5, 1), SCREEN);
-        assert_eq!(covered, [on_row(1, 3, 5)]);
-        assert!(covered[0].covers_column(4));
-        assert!(!covered[0].covers_column(6));
+        let one_row = covered(at(3, 1), at(5, 1));
+        assert_eq!(one_row, [on_row(1, 3, 5)]);
+        assert!(one_row[0].covers_column(4));
+        assert!(!one_row[0].covers_column(6));
     }
 
     #[test]
     fn a_match_that_wraps_covers_the_end_of_one_row_and_the_start_of_the_next() {
-        let covered = rows_that_a_match_covers(at(18, 0), at(1, 1), SCREEN);
-        assert_eq!(covered, [on_row(0, 18, 19), on_row(1, 0, 1)]);
+        let two_rows = covered(at(18, 0), at(1, 1));
+        assert_eq!(two_rows, [on_row(0, 18, 19), on_row(1, 0, 1)]);
     }
 
     #[test]
     fn a_match_cut_off_by_the_top_or_bottom_is_marked_up_to_the_edge() {
-        let from_above = rows_that_a_match_covers(None, at(2, 0), SCREEN);
+        let from_above = covered(None, at(2, 0));
         assert_eq!(from_above, [on_row(0, 0, 2)]);
-        let below = rows_that_a_match_covers(at(17, 3), None, SCREEN);
+        let below = covered(at(17, 3), None);
         assert_eq!(below, [on_row(3, 17, 19)]);
-        assert!(rows_that_a_match_covers(None, None, SCREEN).is_empty());
+        assert!(covered(None, None).is_empty());
     }
 }
