@@ -3,8 +3,9 @@
 //! nothing but the colour changes: no bold, and nothing that markdown would take away. An underline is the
 //! one exception, for the text of a link, because it moves no letter.
 //!
-//! As in Obsidian's Live Preview, the marks show fully only on the line with the cursor. On the other lines
-//! they're faint, so those lines read nearly as they look, and the letters still stay where they are.
+//! The marks show fully only on the line with the cursor. On the other lines they're faint, so those lines
+//! read nearly as they look. Obsidian's Live Preview hides them there; here they only fade, so the letters
+//! stay where they are.
 
 use crate::ui::Theme;
 use slint::{Color, StyledText};

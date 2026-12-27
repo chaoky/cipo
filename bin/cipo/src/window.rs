@@ -535,6 +535,19 @@ impl Window {
             text_after_markdown_key(&text, (anchor, cursor), &key, shift, place)
         });
         let window = self.ui.as_weak();
+        cipo.on_type_into_focused_field(move |text| {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            use slint::platform::WindowEvent;
+            let window = window.window();
+            for piece in keys_with_new_lines_apart(&text) {
+                let text = SharedString::from(piece);
+                window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+        });
+        let window = self.ui.as_weak();
         cipo.on_colors_of_typed_block(move |text| {
             let Some(window) = window.upgrade() else {
                 return slint::StyledText::from_plain_text(&text);
@@ -614,13 +627,29 @@ fn text_after_markdown_key(
             effect: ui::MarkdownKeyEffect::FinishBlock,
             ..unchanged
         },
-        Some(smart_typing::EffectOfMarkdownKey::ChangeText(after)) => ui::TextAfterMarkdownKey {
-            effect: ui::MarkdownKeyEffect::ChangeText,
-            text: after.text.into(),
-            anchor: after.anchor as i32,
-            cursor: after.cursor as i32,
-        },
+        Some(smart_typing::EffectOfMarkdownKey::ChangeText(after)) => {
+            let change = smart_typing::replacement_between(text, &after.text);
+            ui::TextAfterMarkdownKey {
+                effect: ui::MarkdownKeyEffect::ChangeText,
+                replace_start: change.start as i32,
+                replace_end: change.end as i32,
+                replacement: change.replacement.into(),
+                anchor: after.anchor as i32,
+                cursor: after.cursor as i32,
+            }
+        }
     }
+}
+
+/// The field's undo takes back a new line by itself, as it does when Enter is pressed, but joins other
+/// typing into one step. So a new line goes as a key of its own.
+fn keys_with_new_lines_apart(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive('\n')
+        .flat_map(|piece| match piece.strip_suffix('\n') {
+            Some(before) => [before, "\n"],
+            None => [piece, ""],
+        })
+        .filter(|piece| !piece.is_empty())
 }
 
 /// Slint's text for a key, as the field gets it. Shift+Enter is a plain new line.

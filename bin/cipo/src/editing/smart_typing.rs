@@ -31,6 +31,40 @@ pub(crate) enum PlaceOfTyping {
     RenderedBlock,
 }
 
+/// The part of a text that changes, and what goes in its place: how the field carries out a change, so
+/// that it's typed as any other text and the field's undo keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReplacementInText {
+    /// Bytes from `start` up to `end` go.
+    pub start: usize,
+    pub end: usize,
+    pub replacement: String,
+}
+
+/// The one stretch of `before` that differs from `after`, found from the letters that both start and end
+/// with.
+pub(crate) fn replacement_between(before: &str, after: &str) -> ReplacementInText {
+    let same_start: usize = before
+        .chars()
+        .zip(after.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(letter, _)| letter.len_utf8())
+        .sum();
+    let (before_rest, after_rest) = (&before[same_start..], &after[same_start..]);
+    let same_end: usize = before_rest
+        .chars()
+        .rev()
+        .zip(after_rest.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(letter, _)| letter.len_utf8())
+        .sum();
+    ReplacementInText {
+        start: same_start,
+        end: before.len() - same_end,
+        replacement: after_rest[..after_rest.len() - same_end].into(),
+    }
+}
+
 /// What the key does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum EffectOfMarkdownKey {
@@ -398,14 +432,31 @@ fn wrap_selection_in_mark(
     })
 }
 
-/// A closing mark that's already there is typed over, as it was put there with its opening one.
+/// A closing mark that's already there is typed over, when it closes an opening one on the same line, as
+/// one that came with its opening mark does. A stray one gets a letter of its own.
 fn type_over_closing_mark(before: &TextWithSelection, letter: char) -> Option<TextWithSelection> {
-    PairedMark::closed_by(letter)?;
-    if before.letter_after_cursor() != Some(letter) {
+    let mark = PairedMark::closed_by(letter)?;
+    if before.letter_after_cursor() != Some(letter) || !closes_an_opening_mark(before, mark) {
         return None;
     }
     let cursor = before.cursor + letter.len_utf8();
     Some(TextWithSelection::collapsed(before.text.clone(), cursor))
+}
+
+/// Whether the mark after the cursor closes one that's open before it, on the same line. A mark that's the
+/// same on both sides, such as a backtick, closes one when there are at least as many before the cursor
+/// as from the cursor on.
+fn closes_an_opening_mark(before: &TextWithSelection, mark: PairedMark) -> bool {
+    let line = LineAround::cursor(&before.text, before.cursor);
+    let (on_line_before, on_line_after) = (
+        &before.text[line.start..before.cursor],
+        &before.text[before.cursor..line.end],
+    );
+    let count = |text: &str, letter: char| text.chars().filter(|&c| c == letter).count();
+    if mark.opening == mark.closing {
+        return count(on_line_before, mark.opening) >= count(on_line_after, mark.closing);
+    }
+    count(on_line_before, mark.opening) > count(on_line_before, mark.closing)
 }
 
 /// An opening mark comes with its closing one, and the cursor goes between them. Only before a space, the
@@ -723,6 +774,33 @@ mod tests {
         assert_eq!(letter("```\n|", '['), None, "in code");
         assert_eq!(letter("a|", 'b'), None);
         assert_eq!(letter("a|", ']'), None);
+    }
+
+    #[test]
+    fn only_a_closing_mark_that_closes_something_is_typed_over() {
+        let letter = |before, letter| typed_in_source(before, Letter(letter));
+        assert_eq!(letter("f(x|)", ')').unwrap(), "f(x)|");
+        assert_eq!(letter("(a) f|) b", ')'), None, "a stray one");
+        assert_eq!(letter("|`code`", '`'), None, "before code");
+        assert_eq!(letter("|**bold**", '*'), None, "before bold");
+        assert_eq!(letter("a (b\nc|)", ')'), None, "opened on another line");
+    }
+
+    #[test]
+    fn a_change_is_one_stretch_that_is_typed_in_place_of_another() {
+        let replacement = |before, after| {
+            let found = replacement_between(before, after);
+            (found.start, found.end, found.replacement)
+        };
+        assert_eq!(replacement("- One", "- One\n- "), (5, 5, "\n- ".into()));
+        assert_eq!(replacement("a *b* c", "a **b** c"), (3, 4, "*b*".into()));
+        assert_eq!(replacement("- One\n- ", "- One\n"), (6, 8, "".into()));
+        assert_eq!(replacement("é ", "é  "), (3, 3, " ".into()));
+        assert_eq!(replacement("same", "same"), (4, 4, "".into()));
+        assert_eq!(
+            replacement("- a\n- b", "  - a\n  - b"),
+            (0, 4, "  - a\n  ".into())
+        );
     }
 
     #[test]

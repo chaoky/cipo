@@ -166,10 +166,13 @@ export enum MarkdownKeyEffect {
     finish-block,
 }
 
-// What a key does to a text field, with the selection after it, in bytes.
+// What a key does to a text field: the bytes from replace-start to replace-end give way to replacement,
+// typed as keys so the field's undo keeps it. Then the selection goes from anchor to cursor.
 export struct TextAfterMarkdownKey {
     effect: MarkdownKeyEffect,
-    text: string,
+    replace-start: int,
+    replace-end: int,
+    replacement: string,
     anchor: int,
     cursor: int,
 }
@@ -571,6 +574,8 @@ export global Cipo {
     pure callback line-number-at-byte-offset(text: string, offset: int) -> int;
     // A key that can do more than type itself, as in Obsidian: Enter goes on with a list, Tab moves list
     // items in, and brackets, backticks and bold come in pairs.
+    // Types into the field with the keyboard as if the user had, which keeps its undo.
+    callback type-into-focused-field(text: string);
     pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string, shift: bool, place: PlaceOfTyping) -> TextAfterMarkdownKey;
     // A block's text in colours while it's typed where it's shown.
     pure callback colors-of-typed-block(text: string) -> styled-text;

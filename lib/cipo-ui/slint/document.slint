@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import {
     BlockKind,
+    TextAfterMarkdownKey,
     Keyboard,
     Cipo,
     MarkdownKeyEffect,
@@ -174,6 +175,18 @@ component InPlace inherits Rectangle {
         property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
         property <length> cursor-x;
         property <length> cursor-y;
+        // The change is typed as keys, so that the field's undo takes it back as it does any typing.
+        // Its own keys go straight to the field.
+        property <bool> carrying-out;
+        function carry-out(after: TextAfterMarkdownKey) {
+            self.carrying-out = true;
+            if (after.replace-start != after.replace-end || after.replacement != "") {
+                self.set-selection-offsets(after.replace-start, after.replace-end);
+                Cipo.type-into-focused-field(after.replacement == "" ? Key.Backspace : after.replacement);
+            }
+            self.set-selection-offsets(after.anchor, after.cursor);
+            self.carrying-out = false;
+        }
         text: Cipo.block-text;
         single-line: false;
         wrap: word-wrap;
@@ -199,15 +212,14 @@ component InPlace inherits Rectangle {
                 Cipo.block-cancelled();
                 return accept;
             }
-            if (!self.composing && !event.modifiers.control && !event.modifiers.meta) {
+            if (!self.carrying-out && !self.composing && !event.modifiers.control && !event.modifiers.meta) {
                 let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text, event.modifiers.shift, root.is-list-item ? PlaceOfTyping.rendered-list-item : PlaceOfTyping.rendered-block);
                 if (after.effect == MarkdownKeyEffect.finish-block) {
                     root.finish();
                     return accept;
                 }
                 if (after.effect == MarkdownKeyEffect.change-text) {
-                    self.text = after.text;
-                    self.set-selection-offsets(after.anchor, after.cursor);
+                    self.carry-out(after);
                     return accept;
                 }
             }
@@ -407,6 +419,18 @@ component Editor inherits ScrollView {
             property <int> cursor-line: Cipo.line-number-at-byte-offset(self.text, self.cursor-position-byte-offset);
             property <length> cursor-x;
             property <length> cursor-y;
+            // The change is typed as keys, so that the field's undo takes it back as it does any typing.
+            // Its own keys go straight to the field.
+            property <bool> carrying-out;
+            function carry-out(after: TextAfterMarkdownKey) {
+                self.carrying-out = true;
+                if (after.replace-start != after.replace-end || after.replacement != "") {
+                    self.set-selection-offsets(after.replace-start, after.replace-end);
+                    Cipo.type-into-focused-field(after.replacement == "" ? Key.Backspace : after.replacement);
+                }
+                self.set-selection-offsets(after.anchor, after.cursor);
+                self.carrying-out = false;
+            }
             width: 100%;
             height: 100%;
             single-line: false;
@@ -443,16 +467,14 @@ component Editor inherits ScrollView {
                     Cipo.text-done();
                     return accept;
                 }
-                if (self.composing || event.modifiers.control || event.modifiers.meta) {
+                if (self.carrying-out || self.composing || event.modifiers.control || event.modifiers.meta) {
                     return reject;
                 }
                 let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text, event.modifiers.shift, PlaceOfTyping.note-source);
                 if (after.effect != MarkdownKeyEffect.change-text) {
                     return reject;
                 }
-                self.text = after.text;
-                self.set-selection-offsets(after.anchor, after.cursor);
-                Cipo.text-typed(self.text);
+                self.carry-out(after);
                 return accept;
             }
             cursor-position-changed(place) => {

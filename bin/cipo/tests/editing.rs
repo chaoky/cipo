@@ -969,3 +969,25 @@ fn a_list_item_edited_as_it_looks_goes_on_in_new_items_until_one_is_empty() {
     assert_eq!(shop.cipo().get_block_line(), -1);
     assert_eq!(shop.body("t"), "- [ ] One **bold**\n- [ ] Four\n- [x] Two");
 }
+
+#[test]
+fn ctrl_z_takes_back_a_list_that_went_on_and_a_pair_as_it_does_typing() {
+    let shop = open();
+    shop.edit("t");
+    shop.write(" end");
+    shop.keys(&[Key::Return]);
+    shop.write("Three");
+    assert_eq!(
+        shop.cipo().get_draft(),
+        "- [ ] One\n- [x] Two end\n- [ ] Three"
+    );
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end\n");
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end");
+    // The pair joins the typing just before it, as the next letter would.
+    shop.write(" (");
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end ()");
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two");
+}
