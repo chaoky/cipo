@@ -391,9 +391,10 @@ fn the_settings_save_their_numbers_after_a_pause_or_when_they_close() {
     let file = folder.path().join(".cipo/cipo.toml");
     let saved = || fs::read_to_string(&file).unwrap_or_default();
     keys(window, &[Key::Control.into(), ',']);
+    // The label beside it has the same words.
     let working_agents_at_most = || {
         ElementHandle::find_by_accessible_label(window, "Working agents, at most")
-            .next()
+            .find(|element| element.accessible_role() == Some(AccessibleRole::Spinbox))
             .unwrap()
     };
     working_agents_at_most().invoke_accessible_increment_action();
