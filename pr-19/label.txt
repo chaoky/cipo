@@ -1,0 +1,2 @@
+Notes render bold and links while editing, lists go on with Enter, and marks come in pairs
+dd4d417
