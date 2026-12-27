@@ -107,12 +107,16 @@ fn main() -> Result<()> {
     }
 }
 
-/// Asks in the terminal Cipó was started from. Without one, it says what to type instead.
+/// Asks in the terminal Cipó was started from, or in a small window when there's none.
 fn open_after_offering_map_above(offer: ParentMapOffer) -> Result<()> {
-    if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
-        bail!(offer.explanation_without_terminal());
-    }
-    match ask_in_terminal(&offer.question_for_terminal())? {
+    let answer = if io::stdin().is_terminal() && io::stderr().is_terminal() {
+        ask_in_terminal(&offer)?
+    } else {
+        // Without a display there's no window either, and the message is all that's left.
+        cipo::ask_parent_map_offer_in_window(&offer)
+            .with_context(|| offer.explanation_without_terminal())?
+    };
+    match answer {
         ParentMapOfferAnswer::OpenMapAbove => cipo::run(offer.folder_with_map_above),
         ParentMapOfferAnswer::StartNewMapInFolderWithoutMap => {
             cipo_core::start_empty_map_in(&offer.folder_without_map)?;
@@ -122,14 +126,21 @@ fn open_after_offering_map_above(offer: ParentMapOffer) -> Result<()> {
     }
 }
 
-fn ask_in_terminal(question: &str) -> Result<ParentMapOfferAnswer> {
-    let mut stderr = io::stderr();
-    stderr.write_all(question.as_bytes())?;
-    stderr.flush()?;
-    let mut line = String::new();
-    let bytes_read = io::stdin().read_line(&mut line)?;
-    let line = (bytes_read > 0).then_some(line.as_str());
-    Ok(ParentMapOfferAnswer::from_terminal_line(line))
+/// Asks until an answer means one of the choices, or the input ends.
+fn ask_in_terminal(offer: &ParentMapOffer) -> Result<ParentMapOfferAnswer> {
+    let mut question = offer.question_for_terminal();
+    loop {
+        let mut stderr = io::stderr();
+        stderr.write_all(question.as_bytes())?;
+        stderr.flush()?;
+        let mut line = String::new();
+        let bytes_read = io::stdin().read_line(&mut line)?;
+        let line = (bytes_read > 0).then_some(line.as_str());
+        if let Some(answer) = ParentMapOfferAnswer::understood_from_terminal_line(line) {
+            return Ok(answer);
+        }
+        question = ParentMapOffer::QUESTION_AGAIN_FOR_TERMINAL.to_owned();
+    }
 }
 
 fn turn(

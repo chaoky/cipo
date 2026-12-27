@@ -61,8 +61,8 @@ Rex server. CI runs it that way on every pull request.
 files reload without a rebuild.
 
 To open a project of your own, run `cipo [project folder]` (the current folder by default). In a
-folder without a map inside a project that has one, it asks in the terminal whether to open that map
-instead or start a new one there. The other subcommands, `cipo mcp`, `session`, `turn` and
+folder without a map inside a project that has one, it asks whether to open that map instead or start
+a new one there: in the terminal, or in a small window when started without one. The other subcommands, `cipo mcp`, `session`, `turn` and
 `message`, are started by Claude Code.
 
 ### Rex

@@ -19,6 +19,7 @@ mod edges;
 mod editing;
 mod model;
 mod parent_map_offer;
+mod parent_map_offer_window;
 mod programs;
 mod search;
 #[cfg(feature = "native")]
@@ -44,6 +45,7 @@ pub use cipo_ui as ui;
 pub use config::Config;
 pub use edges::TableMessage;
 pub use parent_map_offer::{ParentMapOffer, ParentMapOfferAnswer};
+pub use parent_map_offer_window::ask_parent_map_offer_in_window;
 pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use programs::{

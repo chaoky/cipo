@@ -2,7 +2,8 @@
 //! instead of quietly starting a second, empty one. It only offers: the folder the user named wins
 //! unless they say otherwise, the way git finds a repository's root but never moves the user there.
 //!
-//! This is the pure part: what to ask, and what an answer means. `main.rs` asks in the terminal.
+//! This is the pure part: what to ask, and what an answer means. `main.rs` asks in the terminal, and
+//! `parent_map_offer_window` asks in a small window when there's no terminal.
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +21,7 @@ pub enum ParentMapOfferAnswer {
     OpenMapAbove,
     /// `h`: an empty `.cipo` folder in the folder they named, so the map above isn't offered there again.
     StartNewMapInFolderWithoutMap,
-    /// `n`, anything else, or the end of input: nothing opens.
+    /// `n`, Escape in the window, or the end of input: nothing opens.
     OpenNothing,
 }
 
@@ -40,13 +41,17 @@ impl ParentMapOffer {
         format!(
             "{without} has no map, but {above} has one.\n  \
              Enter or y: open the map in {above}\n  \
-             h: start a new map in {without}\n  \
-             n: open nothing\n\
+             h or here: start a new map in {without}\n  \
+             n or no: open nothing\n\
+             To open that map without this question: cipo {above}\n\
              > "
         )
     }
 
-    /// Where there's nobody to ask, such as a start from a desktop launcher: what the user can do instead.
+    /// After an answer that means none of them. Asking again is kinder than quitting over a typo.
+    pub const QUESTION_AGAIN_FOR_TERMINAL: &str = "Enter or y, h or n? ";
+
+    /// Where no window can be shown either, such as without a display: what the user can do instead.
     pub fn explanation_without_terminal(&self) -> String {
         let (without, above) = self.folders_as_text();
         format!(
@@ -64,15 +69,17 @@ impl ParentMapOffer {
 }
 
 impl ParentMapOfferAnswer {
-    /// `None` is the end of input, such as Ctrl+D, which mustn't count as Enter.
-    pub fn from_terminal_line(line: Option<&str>) -> Self {
+    /// `None` for an answer that means none of them, so it's asked again. A line of `None` is the end of
+    /// input, such as Ctrl+D, which mustn't count as Enter.
+    pub fn understood_from_terminal_line(line: Option<&str>) -> Option<Self> {
         let Some(line) = line else {
-            return Self::OpenNothing;
+            return Some(Self::OpenNothing);
         };
         match line.trim().to_lowercase().as_str() {
-            "" | "y" | "yes" => Self::OpenMapAbove,
-            "h" | "here" => Self::StartNewMapInFolderWithoutMap,
-            _ => Self::OpenNothing,
+            "" | "y" | "yes" => Some(Self::OpenMapAbove),
+            "h" | "here" => Some(Self::StartNewMapInFolderWithoutMap),
+            "n" | "no" => Some(Self::OpenNothing),
+            _ => None,
         }
     }
 }
@@ -110,8 +117,9 @@ mod tests {
             offer.question_for_terminal(),
             "/home/leo/shop/api has no map, but /home/leo/shop has one.\n  \
              Enter or y: open the map in /home/leo/shop\n  \
-             h: start a new map in /home/leo/shop/api\n  \
-             n: open nothing\n\
+             h or here: start a new map in /home/leo/shop/api\n  \
+             n or no: open nothing\n\
+             To open that map without this question: cipo /home/leo/shop\n\
              > "
         );
         assert!(
@@ -122,21 +130,23 @@ mod tests {
     }
 
     #[test]
-    fn enter_takes_the_offer_and_the_end_of_input_takes_nothing() {
+    fn enter_takes_the_offer_a_typo_asks_again_and_the_end_of_input_takes_nothing() {
         use ParentMapOfferAnswer::*;
         let answers = [
-            (Some("\n"), OpenMapAbove),
-            (Some("  Y \n"), OpenMapAbove),
-            (Some("yes\n"), OpenMapAbove),
-            (Some("h\n"), StartNewMapInFolderWithoutMap),
-            (Some("HERE\n"), StartNewMapInFolderWithoutMap),
-            (Some("n\n"), OpenNothing),
-            (Some("maybe\n"), OpenNothing),
-            (None, OpenNothing),
+            (Some("\n"), Some(OpenMapAbove)),
+            (Some("  Y \n"), Some(OpenMapAbove)),
+            (Some("yes\n"), Some(OpenMapAbove)),
+            (Some("h\n"), Some(StartNewMapInFolderWithoutMap)),
+            (Some("HERE\n"), Some(StartNewMapInFolderWithoutMap)),
+            (Some("n\n"), Some(OpenNothing)),
+            (Some("No\n"), Some(OpenNothing)),
+            (Some("yse\n"), None),
+            (Some("maybe\n"), None),
+            (None, Some(OpenNothing)),
         ];
         for (line, expected) in answers {
             assert_eq!(
-                ParentMapOfferAnswer::from_terminal_line(line),
+                ParentMapOfferAnswer::understood_from_terminal_line(line),
                 expected,
                 "{line:?}"
             );
