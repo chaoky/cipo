@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Cipó mock</title>
+<meta name="claude:search" content="A clickable mock of Cipó, a desktop mind map of coding agents, notes and terminals, running in the browser. A tree of nodes sits beside a zoomable map of cards joined by lines; opening a card shows its text or a terminal where a made-up agent answers. Changes, undo, sleep and recap work on sample data from a bike shop website project. Deep wine and pale pink.">
+<style>
+html,body{margin:0;height:100%;background:#3d0c22;color:#ffdfe5;font:16px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;outline:none}
+#wait{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+#wait p{margin:0;max-width:40em}
+</style>
+</head>
+<body>
+<div id="wait"><p id="note">Loading the Cipó mock…</p></div>
+<canvas id="canvas"></canvas>
+<script type="module">
+{
+  const note = document.getElementById('note');
+  const shown = () => document.getElementById('wait')?.remove();
+  // While the note is up, an error says why nothing came.
+  const error = console.error.bind(console);
+  console.error = (...args) => {
+    error(...args);
+    if (document.getElementById('wait')) note.textContent = 'The mock could not start: ' + args.join(' ');
+  };
+  // Slint runs its event loop for ever, so `init` never returns: drop the note once the canvas draws.
+  new MutationObserver((_, o) => { if (document.getElementById('canvas').width > 300) { shown(); o.disconnect(); } })
+    .observe(document.getElementById('canvas'), { attributes: true });
+  import('./cipo_mock.js')
+    .then(m => m.default())
+    .catch(e => {
+      // Slint stops winit's loop with an exception on purpose; only a failure before drawing matters.
+      if (String(e).includes('Using exceptions for control flow')) return;
+      if (document.getElementById('wait')) note.textContent = 'The mock could not start: ' + e;
+      console.error(e);
+    });
+}
+</script>
+</body>
+</html>
