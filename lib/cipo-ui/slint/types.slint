@@ -95,16 +95,19 @@ export struct TreeRow {
     dim: bool,
 }
 
-// Where a dragged tree row would land if it were let go now: nowhere, on the line above a row, on the line below
-// the tree's last row, or into a row, whose node it would go under.
-export enum TreeRowDropLandingShape { nowhere, line-above-row, line-below-last-row, into-row }
+// Where a dragged tree row would land if it were let go now: a line between rows, a ring round the row whose node it
+// would go under, or both. Then the line is faint: it only shows where the pointer is, because a new edge goes last.
+export enum TreeRowDropLineShape { nowhere, above-row, below-last-row }
 
 export struct TreeRowDropLanding {
-    shape: TreeRowDropLandingShape,
-    // The row that the line is drawn against, or that the dragged row goes into.
-    row-key: string,
+    line-shape: TreeRowDropLineShape,
+    // The row that the line is drawn against.
+    line-row-key: string,
     // How far the line is indented, in levels of the tree.
     line-depth: int,
+    line-is-faint: bool,
+    // The row with the ring round it, or empty.
+    ring-row-key: string,
 }
 
 // An edge of the selected node.
@@ -266,9 +269,11 @@ export global Cipo {
     callback drop-row(key: string, at: float, ctrl: bool);
     // Where the row would land if it were let go there, worked out the same way as the drop.
     pure callback where-dragged-tree-row-lands(dragged-row-key: string, at: float, ctrl: bool) -> TreeRowDropLanding;
-    // While a row is dragged: its key, and where it would land.
+    // While a row is dragged: its key, and where it would land. Escape cancels the drag, which then ignores the
+    // pointer until it's let go.
     in-out property <string> dragged-tree-row-key;
     in-out property <TreeRowDropLanding> tree-row-drop-landing;
+    in-out property <bool> tree-row-drag-was-cancelled;
     // The dot under a card was dragged and let go. At a place on the map, in its own pixels, the node of the card
     // that's there, or nothing.
     pure callback node-of-card-under-map-point(x: float, y: float) -> string;

@@ -21,6 +21,7 @@ import {
     TextBlock,
     Toast,
     TreeRow,
+    TreeRowDropLineShape,
     Verb,
 } from "types.slint";
 import { Bar } from "bar.slint";
@@ -234,6 +235,19 @@ export component AppWindow inherits Window {
             }
             if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
                 root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
+                return accept;
+            }
+            // The row goes back where it was. The drag ignores the pointer until it's let go.
+            if (Cipo.dragged-tree-row-key != "" && !Cipo.tree-row-drag-was-cancelled && event.text == Key.Escape) {
+                Cipo.tree-row-drag-was-cancelled = true;
+                Cipo.dragged-tree-row-key = "";
+                Cipo.tree-row-drop-landing = {
+                    line-shape: TreeRowDropLineShape.nowhere,
+                    line-row-key: "",
+                    line-depth: 0,
+                    line-is-faint: false,
+                    ring-row-key: "",
+                };
                 return accept;
             }
             if (map.is-dragging-from-card-dot && event.text == Key.Escape) {

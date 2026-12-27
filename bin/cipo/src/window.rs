@@ -672,20 +672,22 @@ fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
 }
 
 fn tree_row_drop_landing_for_ui(shown: TreeRowDropLandingShown) -> ui::TreeRowDropLanding {
-    use ui::TreeRowDropLandingShape as Shape;
-    let (shape, row_key, depth) = match shown {
-        TreeRowDropLandingShown::LineAbove { row_key, depth } => {
-            (Shape::LineAboveRow, row_key, depth)
-        }
-        TreeRowDropLandingShown::LineBelowLast { row_key, depth } => {
-            (Shape::LineBelowLastRow, row_key, depth)
-        }
-        TreeRowDropLandingShown::GoesUnder { row_key } => (Shape::IntoRow, row_key, 0),
+    let line = shown.line_between_rows;
+    let line_shape = match &line {
+        None => ui::TreeRowDropLineShape::Nowhere,
+        Some(line) if line.is_below_last_row => ui::TreeRowDropLineShape::BelowLastRow,
+        Some(_) => ui::TreeRowDropLineShape::AboveRow,
     };
     ui::TreeRowDropLanding {
-        shape,
-        row_key: row_key.into(),
-        line_depth: depth as i32,
+        line_shape,
+        line_row_key: line
+            .as_ref()
+            .map(|line| line.row_key.as_str())
+            .unwrap_or_default()
+            .into(),
+        line_depth: line.as_ref().map_or(0, |line| line.depth as i32),
+        line_is_faint: line.as_ref().is_some_and(|line| line.is_faint),
+        ring_row_key: shown.ring_round_row_key.unwrap_or_default().into(),
     }
 }
 

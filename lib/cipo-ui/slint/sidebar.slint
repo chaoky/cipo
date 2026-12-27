@@ -6,21 +6,25 @@ import {
     Status,
     Cipo,
     TreeRow,
-    TreeRowDropLandingShape,
+    TreeRowDropLineShape,
 } from "types.slint";
 import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
-    // How far below the top of the tree it is. The rows under No edges are below the tree's own and the heading.
-    in property <length> top-in-tree;
     callback add(x: length, y: length);
+    // While it's dragged, where the pointer is, from the window's top, and whether Ctrl is held. The tree works out
+    // where that is among its rows, because it scrolls.
+    callback drag-moved-to(pointer-window-y: length, ctrl: bool);
+    callback let-go-at(pointer-window-y: length, ctrl: bool);
+    callback drag-finished();
     private property <bool> naming: Cipo.naming && Cipo.naming-row == root.item.key;
     private property <bool> hovered: press.hovered || twisty.hovered || plus.hovered || pin.hovered;
     private property <bool> is-dragged: Cipo.dragged-tree-row-key == root.item.key;
-    private property <bool> drop-goes-into-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.into-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
-    private property <bool> drop-line-is-above-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.line-above-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
-    private property <bool> drop-line-is-below-this-row: Cipo.tree-row-drop-landing.shape == TreeRowDropLandingShape.line-below-last-row && Cipo.tree-row-drop-landing.row-key == root.item.key;
+    private property <bool> drop-ring-is-round-this-row: Cipo.tree-row-drop-landing.ring-row-key != "" && Cipo.tree-row-drop-landing.ring-row-key == root.item.key;
+    private property <bool> drop-line-is-against-this-row: Cipo.tree-row-drop-landing.line-row-key == root.item.key;
+    private property <bool> drop-line-is-above-this-row: root.drop-line-is-against-this-row && Cipo.tree-row-drop-landing.line-shape == TreeRowDropLineShape.above-row;
+    private property <bool> drop-line-is-below-this-row: root.drop-line-is-against-this-row && Cipo.tree-row-drop-landing.line-shape == TreeRowDropLineShape.below-last-row;
 
     height: 40px;
     opacity: root.is-dragged ? 0.5 : root.item.dim && !root.naming ? Theme.dim : 1;
@@ -35,9 +39,9 @@ component Row inherits Rectangle {
         background: root.item.born ? Theme.yellow : Theme.pink;
     }
 
-    // Where a dragged row would land: a line between rows, indented to the level it would take, or a ring round
-    // the row it would go into.
-    if root.drop-goes-into-this-row: Rectangle {
+    // Where a dragged row would land: a line between rows, indented to the level it would take, a ring round
+    // the row it would go into, or a faint line beside a ring when a new edge would go last under the ringed row.
+    if root.drop-ring-is-round-this-row: Rectangle {
         border-radius: 8px;
         border-width: 2px;
         border-color: Theme.yellow;
@@ -47,6 +51,8 @@ component Row inherits Rectangle {
         property <length> indent: Cipo.tree-row-drop-landing.line-depth * 16px + 26px;
         x: self.indent;
         y: root.drop-line-is-above-this-row ? -self.height / 2 : root.height - self.height / 2;
+        // Only where the pointer is, beside the ring that says where the row really goes.
+        opacity: Cipo.tree-row-drop-landing.line-is-faint ? 0.4 : 1;
         width: root.width - self.indent - 8px;
         height: 8px;
 
@@ -82,16 +88,19 @@ component Row inherits Rectangle {
             root.rename();
         }
         draggable: !Cipo.archive;
+        // After Escape, the rest of the drag is ignored.
         dragging(dx, dy, ctrl) => {
-            Cipo.dragged-tree-row-key = root.item.key;
-            Cipo.tree-row-drop-landing = Cipo.where-dragged-tree-row-lands(root.item.key, root.rows-from-tree-top(dy), ctrl);
+            if (!Cipo.tree-row-drag-was-cancelled) {
+                root.drag-moved-to(self.absolute-position.y + self.pressed-y + dy, ctrl);
+            }
         }
         dropped(dx, dy, ctrl) => {
-            Cipo.drop-row(root.item.key, root.rows-from-tree-top(dy), ctrl);
+            if (!Cipo.tree-row-drag-was-cancelled) {
+                root.let-go-at(self.absolute-position.y + self.pressed-y + dy, ctrl);
+            }
         }
         drag-ended => {
-            Cipo.dragged-tree-row-key = "";
-            Cipo.tree-row-drop-landing = { shape: TreeRowDropLandingShape.nowhere, row-key: "", line-depth: 0 };
+            root.drag-finished();
         }
         activated => {
             if (root.item.selected) {
@@ -117,11 +126,6 @@ component Row inherits Rectangle {
 
     function rename() {
         Cipo.rename(root.item.node.id, root.item.key);
-    }
-
-    // Where the pointer is now, counted in rows from the top of the tree, as `Cipo.drop-row` wants it.
-    function rows-from-tree-top(dy: length) -> float {
-        (root.top-in-tree + press.pressed-y + dy) / root.height
     }
 
     // One of its buttons has the keyboard, and goes with it.
@@ -417,6 +421,58 @@ export component Sidebar inherits Rectangle {
 
     background: Theme.side;
 
+    // A dragged row: where the pointer is, from the window's top, and whether Ctrl is held. Kept here because the
+    // tree can scroll under a pointer that stays still.
+    private property <length> dragged-row-pointer-window-y;
+    private property <bool> dragged-row-ctrl;
+
+    // How far below the top of the tree's first row, counted in rows, as `Cipo.drop-row` wants it.
+    function rows-from-tree-top(pointer-window-y: length) -> float {
+        (pointer-window-y - tree-content.absolute-position.y) / 40px
+    }
+
+    function move-tree-row-drag(key: string, pointer-window-y: length, ctrl: bool) {
+        Cipo.dragged-tree-row-key = key;
+        root.dragged-row-pointer-window-y = pointer-window-y;
+        root.dragged-row-ctrl = ctrl;
+        root.show-where-dragged-row-lands();
+    }
+
+    function show-where-dragged-row-lands() {
+        Cipo.tree-row-drop-landing = Cipo.where-dragged-tree-row-lands(Cipo.dragged-tree-row-key, root.rows-from-tree-top(root.dragged-row-pointer-window-y), root.dragged-row-ctrl);
+    }
+
+    function end-tree-row-drag() {
+        Cipo.dragged-tree-row-key = "";
+        Cipo.tree-row-drag-was-cancelled = false;
+        Cipo.tree-row-drop-landing = {
+            line-shape: TreeRowDropLineShape.nowhere,
+            line-row-key: "",
+            line-depth: 0,
+            line-is-faint: false,
+            ring-row-key: "",
+        };
+    }
+
+    // Held within this far of the tree's top or bottom edge, a dragged row scrolls the tree, faster the nearer it is
+    // to the edge, as the dot under a card scrolls the map.
+    private property <length> edge-scroll-band: 40px;
+    private property <length> fastest-edge-scroll-step: 14px;
+    private property <length> pointer-below-tree-top: root.dragged-row-pointer-window-y - scroll.absolute-position.y;
+    private property <length> pointer-above-tree-bottom: scroll.height - root.pointer-below-tree-top;
+    // Negative scrolls up.
+    private property <length> edge-scroll-step: Cipo.dragged-tree-row-key == "" ? 0px : root.pointer-below-tree-top < root.edge-scroll-band ? -root.fastest-edge-scroll-step * clamp((root.edge-scroll-band - root.pointer-below-tree-top) / root.edge-scroll-band, 0, 1) : root.pointer-above-tree-bottom < root.edge-scroll-band ? root.fastest-edge-scroll-step * clamp((root.edge-scroll-band - root.pointer-above-tree-bottom) / root.edge-scroll-band, 0, 1) : 0px;
+
+    Timer {
+        interval: 16ms;
+        running: root.edge-scroll-step != 0px;
+        triggered => {
+            let lowest = min(0px, scroll.visible-height - scroll.content-height);
+            scroll.content-y = clamp(scroll.content-y - root.edge-scroll-step, lowest, 0px);
+            root.show-where-dragged-row-lands();
+        }
+    }
+
     VerticalLayout {
         padding: 6px;
         padding-top: 8px;
@@ -587,14 +643,22 @@ export component Sidebar inherits Rectangle {
             }
             horizontal-scrollbar-policy: always-off;
 
-            VerticalLayout {
+            tree-content := VerticalLayout {
                 alignment: start;
 
-                for item[at] in Cipo.rows: Row {
+                for item in Cipo.rows: Row {
                     item: item;
-                    top-in-tree: at * 40px;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
+                    }
+                    drag-moved-to(pointer-window-y, ctrl) => {
+                        root.move-tree-row-drag(item.key, pointer-window-y, ctrl);
+                    }
+                    let-go-at(pointer-window-y, ctrl) => {
+                        Cipo.drop-row(item.key, root.rows-from-tree-top(pointer-window-y), ctrl);
+                    }
+                    drag-finished => {
+                        root.end-tree-row-drag();
                     }
                 }
 
@@ -612,11 +676,19 @@ export component Sidebar inherits Rectangle {
                     }
                 }
 
-                for item[at] in Cipo.loose: Row {
+                for item in Cipo.loose: Row {
                     item: item;
-                    top-in-tree: (Cipo.rows.length + at) * 40px + 36px;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
+                    }
+                    drag-moved-to(pointer-window-y, ctrl) => {
+                        root.move-tree-row-drag(item.key, pointer-window-y, ctrl);
+                    }
+                    let-go-at(pointer-window-y, ctrl) => {
+                        Cipo.drop-row(item.key, root.rows-from-tree-top(pointer-window-y), ctrl);
+                    }
+                    drag-finished => {
+                        root.end-tree-row-drag();
                     }
                 }
             }
