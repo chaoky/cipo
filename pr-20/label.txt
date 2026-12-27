@@ -1,2 +1,2 @@
 Add a light theme that follows the system
-dd4d417
+b7f2265
