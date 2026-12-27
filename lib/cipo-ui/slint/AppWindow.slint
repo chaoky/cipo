@@ -133,6 +133,7 @@ export component AppWindow inherits Window {
     function open(menu: Open, x: length, y: length) {
         root.menu-x = x;
         root.menu-y = y;
+        root.save-waiting-settings-numbers();
         root.menu = menu;
         root.before-menu = Cipo.keyboard;
         shortcuts.focus();
@@ -181,7 +182,30 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Numbers from the settings that wait for a pause in typing before they're saved.
+    private property <bool> settings-numbers-waiting;
+    private property <int> waiting-max-working;
+    private property <int> waiting-sleep-after;
+
+    function save-waiting-settings-numbers() {
+        if (root.settings-numbers-waiting) {
+            root.settings-numbers-waiting = false;
+            Cipo.save-settings(root.waiting-max-working, root.waiting-sleep-after);
+        }
+    }
+
+    save-settings-numbers-after-pause := Timer {
+        interval: 700ms;
+        running: root.settings-numbers-waiting;
+        triggered => {
+            root.save-waiting-settings-numbers();
+        }
+    }
+
     function close-menu() {
+        if (root.menu == Open.settings) {
+            root.save-waiting-settings-numbers();
+        }
         root.menu = Open.nothing;
         shortcuts.focus();
         Cipo.give-keyboard(root.before-menu);
@@ -243,6 +267,7 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
+                root.save-waiting-settings-numbers();
                 root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
                 return accept;
             }
@@ -556,6 +581,12 @@ export component AppWindow inherits Window {
         if root.menu == Open.settings: Settings {
             dismissed => {
                 root.close-menu();
+            }
+            numbers-changed(max-working, sleep-after) => {
+                root.waiting-max-working = max-working;
+                root.waiting-sleep-after = sleep-after;
+                root.settings-numbers-waiting = true;
+                save-settings-numbers-after-pause.restart();
             }
         }
 

@@ -1,4 +1,4 @@
-import { SpinBox, CheckBox } from "std-widgets.slint";
+import { SpinBox, CheckBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Cipo, EdgeKind, Hue } from "types.slint";
 import { Press } from "parts.slint";
@@ -7,12 +7,12 @@ import { Sample } from "lines.slint";
 // One spot to press for each colour that a kind of edge can have. The kind's own colour is ringed.
 component EdgeColorSwatchesForKind inherits HorizontalLayout {
     in property <EdgeKind> kind;
-    spacing: 5px;
+    spacing: 3px;
 
     for choice in Cipo.edge-color-choices: swatch := Press {
         property <bool> is-kind-color: choice.hue == root.kind.hue;
-        width: 22px;
-        height: 22px;
+        width: 26px;
+        height: 26px;
         border-radius: self.width / 2;
         border-width: self.is-kind-color ? 2px : 0px;
         border-color: Theme.text;
@@ -27,7 +27,7 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
         }
 
         Rectangle {
-            width: swatch.is-kind-color ? 14px : 16px;
+            width: swatch.is-kind-color ? 16px : 19px;
             height: self.width;
             border-radius: self.width / 2;
             background: Cipo.hue(choice.hue);
@@ -36,13 +36,19 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
 }
 
 // The settings of the project, from the gear at the foot of the sidebar or Ctrl+comma: what `cipo.toml` says.
-// Escape or a click beside it closes it without saving the numbers. A colour for a kind of edge is saved as soon
-// as it's chosen, as in the edges table, and can be undone from the toast.
+// Every change applies as it's made, as in Obsidian, so there's no Save. A colour is saved at once and can be
+// undone from the toast. The numbers are handed to `AppWindow`, which saves them after a pause in typing, or as the
+// card closes, so that typing 45 never sets 4 minutes on the way.
 export component Settings inherits TouchArea {
     callback dismissed();
+    callback numbers-changed(max-working: int, sleep-after: int);
     private property <int> max: Cipo.max-working;
     private property <bool> sleeps: Cipo.sleep-after > 0;
     private property <int> minutes: Cipo.sleep-after > 0 ? Cipo.sleep-after : 30;
+
+    function tell-numbers() {
+        root.numbers-changed(root.max, root.sleeps ? root.minutes : 0);
+    }
 
     clicked => {
         root.dismissed();
@@ -51,7 +57,7 @@ export component Settings inherits TouchArea {
     Rectangle {
         x: (root.width - self.width) / 2;
         y: 80px;
-        width: 380px;
+        width: min(420px, root.width - 24px);
         height: column.preferred-height;
         background: Theme.side;
         border-radius: 12px;
@@ -90,6 +96,9 @@ export component Settings inherits TouchArea {
                     maximum: 99;
                     value <=> root.max;
                     accessible-label: "Working agents, at most";
+                    edited => {
+                        root.tell-numbers();
+                    }
                 }
             }
 
@@ -100,6 +109,9 @@ export component Settings inherits TouchArea {
                     text: "Idle agents sleep after";
                     checked <=> root.sleeps;
                     horizontal-stretch: 1;
+                    toggled => {
+                        root.tell-numbers();
+                    }
                 }
 
                 SpinBox {
@@ -109,6 +121,9 @@ export component Settings inherits TouchArea {
                     maximum: 1440;
                     value <=> root.minutes;
                     accessible-label: "Minutes before an idle agent sleeps";
+                    edited => {
+                        root.tell-numbers();
+                    }
                 }
 
                 Text {
@@ -134,64 +149,48 @@ export component Settings inherits TouchArea {
                 color: Theme.resting;
             }
 
-            for kind in Cipo.kinds: HorizontalLayout {
-                spacing: 10px;
-                height: 26px;
-
-                Text {
-                    text: kind.label;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    color: Theme.text;
-                }
+            // Many kinds scroll inside the card, so that it never runs off the window.
+            if Cipo.kinds.length > 0: ScrollView {
+                height: min(Cipo.kinds.length * 34px, 238px);
+                horizontal-scrollbar-policy: always-off;
 
                 VerticalLayout {
-                    alignment: center;
+                    alignment: start;
+                    spacing: 4px;
 
-                    Sample {
-                        pattern: kind.pattern;
-                        ink: Cipo.hue(kind.hue);
+                    for kind in Cipo.kinds: HorizontalLayout {
+                        spacing: 10px;
+                        height: 30px;
+
+                        Text {
+                            text: kind.label;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Sample {
+                                pattern: kind.pattern;
+                                ink: Cipo.hue(kind.hue);
+                            }
+                        }
+
+                        EdgeColorSwatchesForKind {
+                            kind: kind;
+                        }
                     }
-                }
-
-                EdgeColorSwatchesForKind {
-                    kind: kind;
                 }
             }
 
             Text {
-                text: "A colour is saved as soon as it's picked. Patterns are changed in the edges table.";
+                text: "Changes apply as you make them. A colour can be undone from the toast, and patterns are changed in the edges table.";
                 wrap: word-wrap;
                 font-size: 13px;
                 color: Theme.resting;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-
-                Press {
-                    width: 90px;
-                    height: 34px;
-                    label: "Save";
-                    border-radius: 8px;
-                    clicked => {
-                        Cipo.save-settings(root.max, root.sleeps ? root.minutes : 0);
-                        root.dismissed();
-                    }
-
-                    Rectangle {
-                        background: Theme.accent;
-                        border-radius: 8px;
-
-                        Text {
-                            text: "Save";
-                            font-weight: 700;
-                            color: Theme.ink;
-                        }
-                    }
-                }
             }
         }
     }
