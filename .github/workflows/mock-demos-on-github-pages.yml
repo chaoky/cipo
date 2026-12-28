@@ -73,6 +73,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.mock.commit }}
+          # The publish step gives git the token itself, for the clone of gh-pages too.
+          persist-credentials: false
       - uses: cachix/install-nix-action@v32
       - uses: cachix/cachix-action@v18
         with:
@@ -97,10 +99,15 @@ jobs:
       - name: Publish it on gh-pages
         env:
           FOLDER: ${{ matrix.mock.folder }}
+          GITHUB_TOKEN_FOR_PAGES: ${{ github.token }}
           LABEL: ${{ matrix.mock.label }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A clone of gh-pages in a temporary folder doesn't get checkout's credentials, so git
+          # sends the workflow's token to github.com for every repository command instead.
+          git config --global http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN_FOR_PAGES" | base64 -w0)"
           mock/publish-to-github-pages.sh publish "$FOLDER" mock/dist "$LABEL"
           echo "Published at https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/$FOLDER/" >>"$GITHUB_STEP_SUMMARY"
 
@@ -115,10 +122,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: mock/publish-to-github-pages.sh
+          persist-credentials: false
       - name: Take the demo down
         env:
           FOLDER: pr-${{ github.event.pull_request.number }}
+          GITHUB_TOKEN_FOR_PAGES: ${{ github.token }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A clone of gh-pages in a temporary folder doesn't get checkout's credentials, so git
+          # sends the workflow's token to github.com for every repository command instead.
+          git config --global http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN_FOR_PAGES" | base64 -w0)"
           mock/publish-to-github-pages.sh remove "$FOLDER"

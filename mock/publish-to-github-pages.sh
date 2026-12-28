@@ -39,12 +39,17 @@ main() {
 # The pages branch as it is now, or a new empty one if it doesn't exist yet.
 check_out_pages_branch() {
     local remote_url=$1 site_checkout=$2
-    if git ls-remote --exit-code --heads "$remote_url" "$pages_branch" >/dev/null; then
+    local found=0
+    git ls-remote --exit-code --heads "$remote_url" "$pages_branch" >/dev/null || found=$?
+    if ((found == 0)); then
         git clone --quiet --depth 1 --branch "$pages_branch" "$remote_url" "$site_checkout"
-    else
+    elif ((found == 2)); then
         git init --quiet "$site_checkout"
         git -C "$site_checkout" checkout --quiet --orphan "$pages_branch"
         git -C "$site_checkout" remote add origin "$remote_url"
+    else
+        echo "Could not reach $remote_url to look for $pages_branch" >&2
+        exit 1
     fi
 }
 
