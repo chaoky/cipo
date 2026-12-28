@@ -8,6 +8,8 @@ import { Sample } from "lines.slint";
 component ColorThemeOption inherits Press {
     in property <ColorThemeChoice> choice;
     private property <bool> is-picked: Cipo.color-theme == root.choice;
+    // Names it while it has the keyboard, as the colours of edges do.
+    part-key: "settings-color-theme\n" + root.label;
     height: 30px;
     horizontal-stretch: 1;
     border-radius: 7px;
