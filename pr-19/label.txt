@@ -1,2 +1,2 @@
 Notes render bold and links while editing, lists go on with Enter, and marks come in pairs
-9105163
+df4b363 + PR 21's fixes
