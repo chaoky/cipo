@@ -136,7 +136,10 @@ export component AppWindow inherits Window {
         root.save-waiting-settings-numbers();
         root.menu = menu;
         root.before-menu = Cipo.keyboard;
-        shortcuts.focus();
+        // The settings take the keyboard themselves, into their first control.
+        if (menu != Open.settings) {
+            shortcuts.focus();
+        }
     }
 
     // From inside the table, it closes it.
@@ -267,8 +270,11 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
-                root.save-waiting-settings-numbers();
-                root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
+                if (root.menu == Open.settings) {
+                    root.close-menu();
+                } else {
+                    root.open(Open.settings, 0, 0);
+                }
                 return accept;
             }
             if (map.is-dragging-from-card-dot && event.text == Key.Escape) {

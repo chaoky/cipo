@@ -18,6 +18,8 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
         border-color: Theme.text;
         enabled: !Cipo.read-only;
         label: choice.label + " for " + root.kind.label;
+        // Names it while it has the keyboard, which the tests read.
+        part-key: "settings-color\n" + root.kind.name + "\n" + choice.label;
         tip: choice.label;
         tip-more: "";
         clicked => {
@@ -54,6 +56,12 @@ export component Settings inherits TouchArea {
         root.dismissed();
     }
 
+    // The keyboard starts in the card and stays there: Tab past the last control comes back to the first, and
+    // Shift+Tab past the first goes to the last, so nothing behind the card can be reached while it's open.
+    init => {
+        working-agents.focus();
+    }
+
     Rectangle {
         x: (root.width - self.width) / 2;
         y: 80px;
@@ -68,6 +76,18 @@ export component Settings inherits TouchArea {
         drop-shadow-color: Theme.shadow;
 
         TouchArea { }
+
+        // Reached only by Shift+Tab from the first control.
+        FocusScope {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: 1px;
+            focus-on-click: false;
+            focus-gained => {
+                close.take-keyboard();
+            }
+        }
 
         column := VerticalLayout {
             padding: 20px;
@@ -90,7 +110,7 @@ export component Settings inherits TouchArea {
                     color: Theme.text;
                 }
 
-                SpinBox {
+                working-agents := SpinBox {
                     width: 110px;
                     minimum: 1;
                     maximum: 99;
@@ -191,6 +211,42 @@ export component Settings inherits TouchArea {
                 wrap: word-wrap;
                 font-size: 13px;
                 color: Theme.resting;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+
+                close := Press {
+                    width: 90px;
+                    height: 34px;
+                    label: "Close";
+                    more: "Escape";
+                    tip-more: "";
+                    part-key: "settings-close";
+                    border-radius: 8px;
+                    background: self.hovered ? Theme.active : Theme.hover;
+                    clicked => {
+                        root.dismissed();
+                    }
+
+                    Text {
+                        text: "Close";
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+
+        // Reached only by Tab from the last control.
+        FocusScope {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: 1px;
+            focus-on-click: false;
+            focus-gained => {
+                working-agents.focus();
             }
         }
     }
