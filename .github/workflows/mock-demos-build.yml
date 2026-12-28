@@ -21,6 +21,8 @@ permissions:
   contents: read
   # To list the open pull requests for "Run workflow".
   pull-requests: read
+  # To fetch the builds when checking that the site assembles.
+  actions: read
 
 jobs:
   # What to build: the pull request merged with main, main, or for "Run workflow" main and every open pull request.
@@ -112,3 +114,23 @@ jobs:
           if-no-files-found: error
           # A pull request left without a push this long loses its demo until its next push.
           retention-days: 90
+
+  # The deploy only runs from main, so a pull request that changes how the site is put together
+  # checks it here: the same script, with this pull request's build among the demos, without deploying.
+  check-demos-site-assembles:
+    needs: build-mock
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mock/collect-demos-into-pages-site.sh
+          persist-credentials: false
+      - name: Collect the demos as the deploy would
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: pr-${{ github.event.pull_request.number }}
+        run: |
+          mock/collect-demos-into-pages-site.sh site
+          test -s "site/$FOLDER/cipo_mock_bg.wasm"
+          grep -q "href=\"$FOLDER/\"" site/index.html

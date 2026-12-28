@@ -36,9 +36,13 @@ copy_newest_demo_build() {
          | sort_by(.created_at) | last | .id // empty")
     [[ -n $artifact_id ]] || return 1
     scratch=$(mktemp -d)
-    gh api "repos/$repository/actions/artifacts/$artifact_id/zip" >"$scratch/demo.zip"
+    # Called from an `||`, where bash ignores `set -e`: a build that can't be fetched stops the
+    # deploy, so the site that's up stays up rather than losing that demo.
+    gh api "repos/$repository/actions/artifacts/$artifact_id/zip" >"$scratch/demo.zip" ||
+        { echo "Could not download artifact $artifact_id for $folder" >&2; exit 1; }
     mkdir -p "$site/$folder"
-    unzip -q -o "$scratch/demo.zip" -d "$site/$folder"
+    unzip -q -o "$scratch/demo.zip" -d "$site/$folder" ||
+        { echo "Could not unpack artifact $artifact_id for $folder" >&2; exit 1; }
     rm -rf "$scratch"
     echo "$folder: artifact $artifact_id"
 }
