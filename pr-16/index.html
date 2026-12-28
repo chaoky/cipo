@@ -14,7 +14,8 @@ canvas{display:block;width:100vw;height:100vh;outline:none}
 </head>
 <body>
 <div id="wait"><p id="note">Loading the Cipó mock…</p></div>
-<canvas id="canvas"></canvas>
+<!-- Labelled so that screen readers and browser automation can find the window, which is all canvas. -->
+<canvas id="canvas" tabindex="0" role="application" aria-label="Cipó window"></canvas>
 <script type="module">
 {
   const note = document.getElementById('note');

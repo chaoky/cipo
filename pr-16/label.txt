@@ -1,2 +1,2 @@
 Terminal search marks every match and stays when another node opens
-8a38c83
+8a38c83 + WebGL fallback
