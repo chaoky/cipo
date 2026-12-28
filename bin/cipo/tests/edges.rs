@@ -4,7 +4,7 @@ mod shop;
 
 use cipo::{
     Message, TableMessage,
-    ui::{Keyboard, LinkList, Pattern},
+    ui::{Hue, Keyboard, LinkList, Pattern},
 };
 use cipo_core::{
     Actor, Command, EdgeDirection, Kind, Link, NewEdge, OtherEnd, ProgramStatuses, store,
@@ -117,6 +117,7 @@ fn rename_kind(from: &str, to: &str) -> Command {
         kind: from.into(),
         name: Some(to.into()),
         line: None,
+        color: None,
     }
 }
 
@@ -433,9 +434,57 @@ fn another_pattern_for_a_kind_shows_everywhere() {
             .all(|line| line.pattern == Pattern::DashDot)
     );
     assert_eq!(cipo.get_followed().pattern, Pattern::DashDot);
-    assert_eq!(shop.toast(), "Changed the line of \"Branches\"");
+    assert_eq!(shop.toast(), "Changed the look of \"Branches\"");
     shop.undo_keys();
     assert_eq!(cipo.get_followed().pattern, Pattern::Solid);
+}
+
+#[test]
+fn another_colour_for_a_kind_shows_everywhere_and_keeps_its_pattern() {
+    let shop = open();
+    shop.select("a");
+    shop.click_on("Show edges");
+    mock_elapsed_time(PAUSE);
+    let cipo = shop.cipo();
+    assert_eq!(cipo.get_followed().hue, Hue::Rose);
+    shop.click_on("Change colour of Branches");
+    shop.click_on("Green");
+    let settings = shop.settings();
+    assert!(settings.contains("color = \"green\""), "{settings}");
+    assert!(settings.contains("line = \"solid\""), "{settings}");
+    assert_eq!(cipo.get_edges().row_data(0).unwrap().kind.hue, Hue::Green);
+    assert!(cipo.get_lines().iter().all(|line| line.hue == Hue::Green));
+    assert_eq!(cipo.get_followed().hue, Hue::Green);
+    assert_eq!(cipo.get_followed().pattern, Pattern::Solid);
+    assert_eq!(shop.toast(), "Changed the look of \"Branches\"");
+    shop.undo_keys();
+    assert_eq!(cipo.get_followed().hue, Hue::Rose);
+}
+
+#[test]
+fn the_settings_screen_recolours_every_kind_in_use() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    assert!(
+        shop.find("Working agents, at most").is_some(),
+        "the gear opens it"
+    );
+    shop.click_on("Blue for Groups");
+    let settings = shop.settings();
+    assert!(settings.contains("[edges.groups]"), "{settings}");
+    assert!(settings.contains("color = \"blue\""), "{settings}");
+    let groups = shop
+        .cipo()
+        .get_kinds()
+        .iter()
+        .find(|kind| kind.name == "groups");
+    assert_eq!(groups.unwrap().hue, Hue::Blue);
+    assert!(
+        shop.find("Working agents, at most").is_some(),
+        "the settings stay open"
+    );
 }
 
 #[test]
@@ -550,6 +599,7 @@ fn everything_in_the_table_fits_the_smallest_window() {
     shop.keys(&[Key::Return]);
     for label in [
         "Change pattern of Branches",
+        "Change colour of Branches",
         "Remove edge to Beta",
         "To the other node",
         "Change pattern of New",

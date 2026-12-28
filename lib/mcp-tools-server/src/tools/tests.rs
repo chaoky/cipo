@@ -1,8 +1,8 @@
 use crate::{
     AsyncCall, McpToolServer, Readiness, Started,
     params::{
-        Change, ChangeKind, Create, Delete, EdgeEnds, LinePattern, NewKind, Program, Read, Search,
-        WithInside,
+        Change, ChangeKind, Create, Delete, EdgeEnds, LineColor, LinePattern, NewKind, Program,
+        Read, Search, WithInside,
     },
 };
 use anyhow::Result;
@@ -546,15 +546,32 @@ fn renames_and_restyles_a_kind() {
     let (_folder, tools) = tools();
     let change = |kind: &str, name: Option<&str>, line| {
         let (kind, name) = (kind.into(), name.map(Into::into));
-        tools.edit_edge_kind(Parameters(ChangeKind { kind, name, line }))
+        let color = None;
+        tools.edit_edge_kind(Parameters(ChangeKind {
+            kind,
+            name,
+            line,
+            color,
+        }))
     };
     let changed = json(change(
         "branches",
         Some("leads to"),
         Some(LinePattern::DashDot),
     ));
-    let expected = json!({ "kind": "leads to", "line": "dash-dot", "nodes_changed": 1 });
+    let expected =
+        json!({ "kind": "leads to", "line": "dash-dot", "color": "rose", "nodes_changed": 1 });
     assert_eq!(changed, expected);
+    let recolored = tools.edit_edge_kind(Parameters(ChangeKind {
+        kind: "leads to".into(),
+        name: None,
+        line: None,
+        color: Some(LineColor::Green),
+    }));
+    let expected =
+        json!({ "kind": "leads to", "line": "dash-dot", "color": "green", "nodes_changed": 0 });
+    assert_eq!(json(recolored), expected);
+    assert_eq!(json(tools.undo())["undone"], "edit_kind");
     let gone = change("branches", None, Some(LinePattern::Dots)).unwrap_err();
     assert_eq!(
         gone,

@@ -60,7 +60,17 @@ export {
     Verb,
 }
 // `kinds-for-dot-edge`: the kinds of edge to choose from after a card's dot was let go on another card.
-enum Open { nothing, new-node, edge-kinds, kinds-for-dot-edge, actions, problems, patterns, settings }
+enum Open {
+    nothing,
+    new-node,
+    edge-kinds,
+    kinds-for-dot-edge,
+    actions,
+    problems,
+    patterns,
+    edge-colors,
+    settings,
+}
 
 export component AppWindow inherits Window {
     in property <string> name: "cipo";
@@ -124,6 +134,7 @@ export component AppWindow inherits Window {
     function open(menu: Open, x: length, y: length) {
         root.menu-x = x;
         root.menu-y = y;
+        root.save-waiting-settings-numbers();
         root.menu = menu;
         root.before-menu = Cipo.keyboard;
         shortcuts.focus();
@@ -172,7 +183,30 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Numbers from the settings that wait for a pause in typing before they're saved.
+    private property <bool> settings-numbers-waiting;
+    private property <int> waiting-max-working;
+    private property <int> waiting-sleep-after;
+
+    function save-waiting-settings-numbers() {
+        if (root.settings-numbers-waiting) {
+            root.settings-numbers-waiting = false;
+            Cipo.save-settings(root.waiting-max-working, root.waiting-sleep-after);
+        }
+    }
+
+    save-settings-numbers-after-pause := Timer {
+        interval: 700ms;
+        running: root.settings-numbers-waiting;
+        triggered => {
+            root.save-waiting-settings-numbers();
+        }
+    }
+
     function close-menu() {
+        if (root.menu == Open.settings) {
+            root.save-waiting-settings-numbers();
+        }
         root.menu = Open.nothing;
         shortcuts.focus();
         Cipo.give-keyboard(root.before-menu);
@@ -282,6 +316,7 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
+                root.save-waiting-settings-numbers();
                 root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
                 return accept;
             }
@@ -331,6 +366,9 @@ export component AppWindow inherits Window {
                 }
                 choose-kind(x, y) => {
                     root.open(Open.edge-kinds, x, y);
+                }
+                open-settings => {
+                    root.open(Open.settings, 0, 0);
                 }
             }
 
@@ -427,6 +465,14 @@ export component AppWindow inherits Window {
                         root.menu-edge-is-new = is-new;
                         root.open(Open.patterns, x, y);
                     }
+                    recolor(kind, x, y) => {
+                        root.menu-edge = kind;
+                        if (kind.name == Cipo.renamed-from) {
+                            root.menu-edge.name = Cipo.renamed-to;
+                        }
+                        root.menu-edge-is-new = false;
+                        root.open(Open.edge-colors, x, y);
+                    }
                 }
             }
         }
@@ -474,6 +520,35 @@ export component AppWindow inherits Window {
                 } else if (Cipo.link-is-new && Cipo.link-look.name == root.menu-edge.name) {
                     Cipo.choose-line(line);
                 }
+            }
+        }
+
+        // The kind's own pattern in each colour, so that the choice is seen as it will look.
+        if root.menu == Open.edge-colors: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.edge-color-choices.length;
+            patterns: true;
+            pattern-inks: true;
+            label(index) => {
+                return Cipo.edge-color-choices[index].label;
+            }
+            pattern(index) => {
+                return root.menu-edge.pattern;
+            }
+            pattern-ink(index) => {
+                return Cipo.hue(Cipo.edge-color-choices[index].hue);
+            }
+            icon(index) => {
+                return Cipo.edge-color-choices[index].hue == root.menu-edge.hue ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let color = Cipo.edge-color-choices[index].hue;
+                root.close-menu();
+                Cipo.recolor(root.menu-edge.name, color);
             }
         }
 
@@ -555,6 +630,12 @@ export component AppWindow inherits Window {
         if root.menu == Open.settings: Settings {
             dismissed => {
                 root.close-menu();
+            }
+            numbers-changed(max-working, sleep-after) => {
+                root.waiting-max-working = max-working;
+                root.waiting-sleep-after = sleep-after;
+                root.settings-numbers-waiting = true;
+                save-settings-numbers-after-pause.restart();
             }
         }
 

@@ -253,15 +253,16 @@ fn the_field_for_a_new_nodes_name_is_all_in_view() {
 fn a_double_click_on_a_row_at_the_edge_stays_on_it() {
     let shop = open();
     shop.add_many();
-    let window = shop.app.window().window().size().height as f32;
+    // The tree ends above the settings button at the sidebar's foot.
+    let tree_bottom = place(&shop.find("Settings").unwrap()).top - 2.;
     let title = (0..40).map(|n| format!("Many {n:02}")).find(|title| {
         let row = shop.row(title);
-        row.left < 50. && row.top < window - 8. && row.bottom > window - 6.
+        row.left < 50. && row.top < tree_bottom - 4. && row.bottom > tree_bottom
     });
     let title = title.expect("a row is cut off at the bottom");
     let before = shop.row(&title).top;
-    // The last of it that's in view.
-    let position = LogicalPosition::new(120., window - 8.);
+    // The middle of what's in view of it.
+    let position = LogicalPosition::new(120., (before + tree_bottom) / 2.);
     shop.click(position);
     for _ in 0..30 {
         let row = shop.row(&title);

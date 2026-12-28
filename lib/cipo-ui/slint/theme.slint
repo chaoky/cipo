@@ -35,8 +35,9 @@ export global Theme {
     out property <color> orange: Theme.is-light ? #b35500 : #ffb36b;
     out property <color> green: Theme.is-light ? #1f8a4f : #8fe3b0;
     out property <color> lemon: Theme.is-light ? #7f7000 : #e6e07a;
-    out property <color> rose-pink: Theme.is-light ? #c2307a : #ff9ecb;
-    out property <color> blue: Theme.is-light ? #2f6ad0 : #9fc6ff;
+    // Pink is a strong magenta and blue a deep sky blue, so that neither passes for rose or lavender.
+    out property <color> rose-pink: Theme.is-light ? #a8128a : #ff6fd6;
+    out property <color> blue: Theme.is-light ? #1668b8 : #6cb6ff;
 
     // Text on the surfaces above, and the paper of menus and toasts with its own ink, which stays light.
     out property <color> text: Theme.is-light ? #3a1022 : #ffdfe5;
