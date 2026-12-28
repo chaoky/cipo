@@ -1,2 +1,2 @@
 Offer the map above when Cipó starts in a folder inside a project
-fb6565c
+fb6565c + WebGL fallback
