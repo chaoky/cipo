@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Cipó mock</title>
+<meta name="claude:search" content="A clickable mock of Cipó, a desktop mind map of coding agents, notes and terminals, running in the browser. A tree of nodes sits beside a zoomable map of cards joined by lines; opening a card shows its text or a terminal where a made-up agent answers. Changes, undo, sleep and recap work on sample data from a bike shop website project. Deep wine and pale pink.">
+<style>
+html,body{margin:0;height:100%;background:#3d0c22;color:#ffdfe5;font:16px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;outline:none}
+#wait{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+#wait p{margin:0;max-width:40em}
+</style>
+</head>
+<body>
+<div id="wait"><p id="note">Loading the Cipó mock…</p></div>
+<!-- Labelled so that screen readers and browser automation can find the window, which is all canvas. -->
+<canvas id="canvas" tabindex="0" role="application" aria-label="Cipó window"></canvas>
+<script type="module">
+{
+  const note = document.getElementById('note');
+  const shown = () => document.getElementById('wait')?.remove();
+  // While the note is up, an error says why nothing came.
+  const error = console.error.bind(console);
+  console.error = (...args) => {
+    error(...args);
+    if (document.getElementById('wait')) note.textContent = 'The mock could not start: ' + args.join(' ');
+  };
+  // Slint runs its event loop for ever, so `init` never returns: drop the note once the canvas draws.
+  new MutationObserver((_, o) => { if (document.getElementById('canvas').width > 300) { shown(); o.disconnect(); } })
+    .observe(document.getElementById('canvas'), { attributes: true });
+  // Slint gives the canvas the window's preferred size, 1280 × 800, as an inline style. Putting the
+  // frame's size back makes winit report a resize, and Slint lays the window out to fill the frame,
+  // here and whenever the frame changes size.
+  const canvas = document.getElementById('canvas');
+  const fillFrame = () => {
+    if (canvas.style.width !== '100vw') canvas.style.width = '100vw';
+    if (canvas.style.height !== '100vh') canvas.style.height = '100vh';
+  };
+  new MutationObserver(fillFrame).observe(canvas, { attributes: true, attributeFilter: ['style'] });
+  import('./cipo_mock.js')
+    .then(m => m.default())
+    .catch(e => {
+      // Slint stops winit's loop with an exception on purpose; only a failure before drawing matters.
+      if (String(e).includes('Using exceptions for control flow')) return;
+      if (document.getElementById('wait')) note.textContent = 'The mock could not start: ' + e;
+      console.error(e);
+    });
+}
+</script>
+</body>
+</html>
