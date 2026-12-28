@@ -1,2 +1,2 @@
 Scroll the map while a card's dot is held near its edge
-ef48995 + WebGL fallback
+ef48995 + PR 21's fixes
