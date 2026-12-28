@@ -1,15 +1,14 @@
-# Builds the browser mock (mock/) from main and from every pull request, and puts each build on the
-# `gh-pages` branch: https://chaoky.github.io/cipo/main/ and https://chaoky.github.io/cipo/pr-<number>/.
-# A closed pull request's demo is taken down. The site's root lists what's there.
+# Builds the browser mock (mock/) for main and for every pull request, and uploads each build as an
+# artifact named mock-demo-main or mock-demo-pr-<number>. mock-demos-deploy.yml then puts the newest
+# of each on GitHub Pages: https://chaoky.github.io/cipo/main/ and …/pr-<number>/. The builds are kept
+# as GitHub artifacts, not in git.
 #
-# GitHub Pages has to serve the branch: Settings > Pages > Build and deployment > Deploy from a
-# branch > gh-pages, / (root). Only the built mock goes on that branch, never the source.
+# A pull request's demo is built from its merge with main, as it would land, so fixes to the mock on
+# main reach every demo. Closing a pull request runs this with nothing to build, so the deploy that
+# follows leaves its demo out. "Run workflow" builds main and every open pull request at once.
 #
-# A pull request's demo is built from its merge with main, as it would land, so fixes to the mock
-# on main (like drawing without WebGL 2) reach every demo. A pull request also runs the copy of this
-# file in that merge, so once this is on main every open pull request gets a demo with its next
-# push. "Run workflow" builds them all at once.
-name: Mock demos on GitHub Pages
+# GitHub Pages has to deploy from Actions: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Mock demos, build
 
 on:
   pull_request:
@@ -19,14 +18,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  # To push to `gh-pages`, and to list the open pull requests.
-  contents: write
+  contents: read
+  # To list the open pull requests for "Run workflow".
   pull-requests: read
 
 jobs:
   # What to build: the pull request merged with main, main, or for "Run workflow" main and every open pull request.
   list-mocks-to-build:
-    # A fork's pull request gets a read-only token, so it couldn't publish.
+    # A fork's pull request isn't built here: the deploy only takes builds from this repository's own runs.
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
@@ -58,7 +57,7 @@ jobs:
           esac
           echo "mocks=$mocks" >>"$GITHUB_OUTPUT"
 
-  build-and-publish-mock:
+  build-mock:
     needs: list-mocks-to-build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -78,7 +77,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.mock.commit }}
-          # The publish step gives git the token itself, for the clone of gh-pages too.
           persist-credentials: false
       - uses: cachix/install-nix-action@v32
       - uses: cachix/cachix-action@v18
@@ -101,43 +99,16 @@ jobs:
           restore-keys: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-
       - name: Build the mock
         run: devenv shell mock/build.sh
-      - name: Publish it on gh-pages
+      # What the index shows for this demo, and which commit it was built from.
+      - name: Label the build
         env:
-          FOLDER: ${{ matrix.mock.folder }}
-          BUILT_FROM: ${{ matrix.mock.built_from }}
-          GITHUB_TOKEN_FOR_PAGES: ${{ github.token }}
           LABEL: ${{ matrix.mock.label }}
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A clone of gh-pages in a temporary folder doesn't get checkout's credentials, so git
-          # sends the workflow's token to github.com for every repository command instead.
-          git config --global http.https://github.com/.extraheader \
-            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN_FOR_PAGES" | base64 -w0)"
-          mock/publish-to-github-pages.sh publish "$FOLDER" mock/dist "$LABEL"
-          echo "Published at https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/$FOLDER/" >>"$GITHUB_STEP_SUMMARY"
-
-  remove-closed-pull-request-mock:
-    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    concurrency:
-      group: mock-demo-pr-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    steps:
-      # Only for the script: the branch it checks out is gh-pages.
-      - uses: actions/checkout@v7
+          BUILT_FROM: ${{ matrix.mock.built_from }}
+        run: printf '%s\n%s\n' "$LABEL" "$BUILT_FROM" >mock/dist/label.txt
+      - uses: actions/upload-artifact@v4
         with:
-          sparse-checkout: mock/publish-to-github-pages.sh
-          persist-credentials: false
-      - name: Take the demo down
-        env:
-          FOLDER: pr-${{ github.event.pull_request.number }}
-          GITHUB_TOKEN_FOR_PAGES: ${{ github.token }}
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A clone of gh-pages in a temporary folder doesn't get checkout's credentials, so git
-          # sends the workflow's token to github.com for every repository command instead.
-          git config --global http.https://github.com/.extraheader \
-            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN_FOR_PAGES" | base64 -w0)"
-          mock/publish-to-github-pages.sh remove "$FOLDER"
+          name: mock-demo-${{ matrix.mock.folder }}
+          path: mock/dist
+          if-no-files-found: error
+          # A pull request left without a push this long loses its demo until its next push.
+          retention-days: 90
