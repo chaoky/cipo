@@ -462,6 +462,40 @@ fn another_colour_for_a_kind_shows_everywhere_and_keeps_its_pattern() {
 }
 
 #[test]
+fn tab_stays_in_the_settings_and_reaches_every_colour() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    let mut reached = Vec::new();
+    for _ in 0..60 {
+        shop.keys(&[Key::Tab]);
+        let (keyboard, key) = shop.at();
+        assert_ne!(keyboard, Keyboard::Sidebar, "Tab left the card for {key:?}");
+        reached.push(key);
+    }
+    for key in [
+        "settings-color\ngroups\nBlue",
+        "settings-color\nbranches\nRose",
+        "settings-close",
+    ] {
+        assert!(
+            reached.iter().any(|reached| reached == key),
+            "{key:?} in {reached:?}"
+        );
+    }
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    shop.keys(&[Key::Backtab]);
+    assert_eq!(
+        shop.at().1,
+        "settings-close",
+        "Shift+Tab from the first control"
+    );
+}
+
+#[test]
 fn the_settings_screen_recolours_every_kind_in_use() {
     let shop = open_with_two_kinds();
     shop.keys(&[Key::Escape]);
