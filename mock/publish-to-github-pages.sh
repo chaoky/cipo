@@ -73,8 +73,9 @@ copy_built_mock_into_site() {
     mkdir -p "$site_checkout/$folder"
     cp "$built_mock_dir/index.html" "$built_mock_dir/cipo_mock.js" "$built_mock_dir/cipo_mock_bg.wasm" \
         "$site_checkout/$folder/"
-    # What the index shows for this folder, and which commit it was built from.
-    printf '%s\n%s\n' "$label" "$(git rev-parse --short HEAD)" >"$site_checkout/$folder/label.txt"
+    # What the index shows for this folder, and which commit it was built from: BUILT_FROM if set,
+    # like "1a2b3c4 with main" for a pull request merged with main, otherwise the checked-out commit.
+    printf '%s\n%s\n' "$label" "${BUILT_FROM:-$(git rev-parse --short HEAD)}" >"$site_checkout/$folder/label.txt"
 }
 
 # index.html at the site's root: a link to every published mock, main first, then the PRs by number.

@@ -5,8 +5,10 @@
 # GitHub Pages has to serve the branch: Settings > Pages > Build and deployment > Deploy from a
 # branch > gh-pages, / (root). Only the built mock goes on that branch, never the source.
 #
-# A pull request runs the copy of this file in its merge with main, so once this is on main every
-# open pull request gets a demo with its next push. "Run workflow" builds them all at once.
+# A pull request's demo is built from its merge with main, as it would land, so fixes to the mock
+# on main (like drawing without WebGL 2) reach every demo. A pull request also runs the copy of this
+# file in that merge, so once this is on main every open pull request gets a demo with its next
+# push. "Run workflow" builds them all at once.
 name: Mock demos on GitHub Pages
 
 on:
@@ -22,7 +24,7 @@ permissions:
   pull-requests: read
 
 jobs:
-  # What to build: the pull request's own commit, main, or for "Run workflow" main and every open pull request.
+  # What to build: the pull request merged with main, main, or for "Run workflow" main and every open pull request.
   list-mocks-to-build:
     # A fork's pull request gets a read-only token, so it couldn't publish.
     if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -35,20 +37,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          main_mock=$(jq -nc --arg sha "$GITHUB_SHA" '{folder: "main", commit: $sha, label: "Merged into main"}')
+          main_mock=$(jq -nc --arg sha "$GITHUB_SHA" \
+            '{folder: "main", commit: $sha, label: "Merged into main", built_from: $sha[0:7]}')
           case $EVENT in
           pull_request)
-            mocks=$(jq -nc --arg n "$PR_NUMBER" --arg sha "$PR_SHA" --arg title "$PR_TITLE" \
-              '[{folder: "pr-\($n)", commit: $sha, label: $title}]') ;;
+            mocks=$(jq -nc --arg n "$PR_NUMBER" --arg head "$PR_HEAD_SHA" --arg title "$PR_TITLE" \
+              '[{folder: "pr-\($n)", commit: "refs/pull/\($n)/merge", label: $title,
+                 built_from: "\($head[0:7]) with main"}]') ;;
           push)
             mocks="[$main_mock]" ;;
           workflow_dispatch)
             mocks=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
               --jq "[.[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\")
-                    | {folder: \"pr-\(.number)\", commit: .head.sha, label: .title}]" |
+                    | {folder: \"pr-\(.number)\", commit: \"refs/pull/\(.number)/merge\", label: .title,
+                       built_from: \"\(.head.sha[0:7]) with main\"}]" |
               jq -c --argjson main "$main_mock" '[$main] + .') ;;
           esac
           echo "mocks=$mocks" >>"$GITHUB_OUTPUT"
@@ -92,13 +97,14 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             mock/target
-          key: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-${{ matrix.mock.commit }}
+          key: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-${{ github.run_id }}-${{ matrix.mock.folder }}
           restore-keys: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-
       - name: Build the mock
         run: devenv shell mock/build.sh
       - name: Publish it on gh-pages
         env:
           FOLDER: ${{ matrix.mock.folder }}
+          BUILT_FROM: ${{ matrix.mock.built_from }}
           GITHUB_TOKEN_FOR_PAGES: ${{ github.token }}
           LABEL: ${{ matrix.mock.label }}
         run: |
