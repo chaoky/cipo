@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Cipó mock debug</title>
 <style>body{margin:0;background:#3d0c22;color:#ffdfe5;font:14px monospace}canvas{width:100vw;height:60vh;display:block}#log{white-space:pre-wrap;padding:8px}</style></head>
-<body><canvas id="canvas"></canvas><div id="log"></div>
+<body><canvas id="canvas" tabindex="0" role="application" aria-label="Cipó window"></canvas><div id="log"></div>
 <script type="module">
 const log = document.getElementById('log');
 const add = (kind, args) => { log.textContent += kind + ': ' + args.map(String).join(' ') + '\n'; };
