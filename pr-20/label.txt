@@ -1,2 +1,2 @@
 Add a light theme that follows the system
-b7f2265 + WebGL fallback
+b7f2265 + PR 21's fixes
