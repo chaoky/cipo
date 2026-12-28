@@ -20,8 +20,13 @@ fontdue = "0.9"
 slint = "1.19.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# The browser's clock, which `SystemTime` doesn't reach.
+# The browser's clock, which `SystemTime` doesn't reach, and the check for WebGL 2.
 js-sys = "0.3"
+# For browsers without WebGL 2, where the usual renderer can't start (see `lib.rs`).
+slint = { version = "1.19.1", features = ["renderer-software"] }
+# The software renderer can't draw images that the browser decodes, which is how Slint loads the
+# icons' SVGs on the web. With these, Slint decodes them itself, for either renderer.
+i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
 # Must match the `wasm-bindgen` CLI exactly, which `devenv.nix` takes from nixpkgs.
 wasm-bindgen = "=0.2.130"
 
@@ -29,6 +34,9 @@ wasm-bindgen = "=0.2.130"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 png = "0.18"
 slint = { version = "1.19.1", features = ["renderer-software"] }
+# The software renderer can't draw images that the browser decodes, which is how Slint loads the
+# icons' SVGs on the web. With these, Slint decodes them itself, for either renderer.
+i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
 tempfile = "3"
 
 [profile.release]
