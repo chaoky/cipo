@@ -1,0 +1,50 @@
+# Deploys the mock demos to GitHub Pages: the newest build of main and of every open pull request,
+# from the artifacts that mock-demos-build.yml uploads (see mock/collect-demos-into-pages-site.sh).
+#
+# It runs after each build, and after a pull request closes, from main's copy of this file. So it
+# deploys from main, the one branch that the github-pages environment lets deploy, even for a pull
+# request's build. "Run workflow" deploys what's there without building anything.
+#
+# GitHub Pages has to deploy from Actions: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Mock demos, deploy to GitHub Pages
+
+on:
+  workflow_run:
+    workflows: ["Mock demos, build"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  # To find and download the builds.
+  actions: read
+  contents: read
+  pull-requests: read
+  # To deploy to Pages.
+  pages: write
+  id-token: write
+
+# A newer deploy collects everything an older one would, so it replaces one that's still going.
+concurrency:
+  group: mock-demos-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mock/collect-demos-into-pages-site.sh
+          persist-credentials: false
+      - name: Collect the newest demo of main and of each open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mock/collect-demos-into-pages-site.sh site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
