@@ -259,12 +259,12 @@ An agent's title and its Claude session name are the same thing, whichever side 
 
 | Drag | Onto | Result |
 |---|---|---|
-| A row | A row | Moves that row's edge to the new source, last among its edges. Without one, or with Ctrl held, adds an edge |
-| | Between rows | Moves its edge to that place among the edges of the row below the line, whether that's its own source or another |
+| A row | Between rows | Moves its edge to that place. Up and down pick the line; moving sideways picks the level, from the row below the line's to one deeper than the row above it. Without an edge, or with Ctrl held, adds an edge there |
+| | The top level | Moved all the way left: its edge goes, and it's pinned at the top of the tree, as `New node` pins a new node |
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
 
-While a row is dragged, the tree shows where it would land: a line between rows, indented to the level it would take, or a ring round the row it would go into. A drop that would change nothing shows neither. Rows under `No edges` drag like the others, and get an edge from where they're dropped; a new edge goes last, so between rows it shows as a ring round the source, with a faint line where the pointer is. Held near the tree's top or bottom edge, a dragged row scrolls the tree, and Escape cancels the drag.
+While a row is dragged, the tree shows where it would land as a line between rows, indented to the level it would take. A drop that would change nothing shows no line. Rows under `No edges` drag like the others. Held near the tree's top or bottom edge, a dragged row scrolls the tree, and Escape cancels the drag.
 
 An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 

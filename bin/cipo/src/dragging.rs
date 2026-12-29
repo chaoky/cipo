@@ -1,13 +1,15 @@
 //! Dragging rows in the tree, and Alt with the arrow keys, which do the same. While a row is dragged, the tree shows
-//! where it would land: a line between rows, or a ring round the row it would go into. A row's key is the way from its
-//! root, so it tells which edge the row stands for: from the node before it in the key. Dragging from the dot under
-//! a card on the map is in `from_card_dot`.
+//! where it would land as a line between rows, indented to the level it would take. Up and down pick the line, and
+//! moving sideways picks the level, as in an outline. At the left, the top level: the row's edge goes, and its node is
+//! pinned at the top of the tree, as `New node` pins a new one. A row's key is the way from its root, so it tells which
+//! edge the row stands for: from the node before it in the key. Dragging from the dot under a card on the map is in
+//! `from_card_dot`.
 
 pub(crate) mod from_card_dot;
 
 use crate::{model::Model, update::Effect};
-use cipo_core::{Command, EdgeDirection, EdgeMove, Link, Moved, NewEdge, OtherEnd, layout};
-use std::collections::HashMap;
+use cipo_core::{Command, EdgeDirection, EdgeMove, Link, Moved, NewEdge, OtherEnd, clock, layout};
+use std::collections::{HashMap, HashSet};
 
 /// Alt with an arrow key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,10 +23,12 @@ pub enum Step {
 }
 
 /// Where a dragged row was let go, counted in rows from the top of the tree. A whole number is the line
-/// between rows, and halfway is the middle of a row.
+/// between rows, and the nearest line counts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drop {
     pub at: f32,
+    /// How many levels the pointer has moved sideways since the drag began: right is deeper.
+    pub levels_moved_sideways: i32,
     /// Adds an edge instead of moving one.
     pub ctrl: bool,
 }
@@ -32,7 +36,10 @@ pub struct Drop {
 pub(crate) fn step(model: &mut Model, key: &str, step: Step) -> Vec<Effect> {
     let way = ids(key);
     let Some((node, source)) = ends(&way) else {
-        return refused(model, "It has no edge to move. Drag it onto a row instead.");
+        return refused(
+            model,
+            "It has no edge to move. Drag it between rows instead.",
+        );
     };
     let siblings = siblings(model, source);
     let at = siblings.iter().position(|id| id == node).unwrap_or(0);
@@ -59,59 +66,42 @@ pub(crate) fn step(model: &mut Model, key: &str, step: Step) -> Vec<Effect> {
 
 pub(crate) fn dropped(model: &mut Model, key: &str, drop: Drop) -> Vec<Effect> {
     let rules = TreeRowDropRules::from_model(model);
-    match rules.landing_of_dragged_row(key, drop) {
-        Some(landing) => vec![Effect::Apply(landing.command)],
-        None => vec![],
+    let Some(landing) = rules.landing_of_dragged_row(key, drop) else {
+        return vec![];
+    };
+    let mut effects = vec![];
+    if let Some(node) = landing.pins_node_at_the_top {
+        // As `New node` pins a node that has no edge into it, so that it isn't lost among the loose ones.
+        model.local.pin(&node, clock::seconds(), true);
+        effects.push(Effect::SavePins);
     }
+    effects.extend(landing.command.map(Effect::Apply));
+    effects
 }
 
-/// Where a dragged row would land if it were let go now, as the tree shows it while the row is dragged: a line
-/// between rows, a ring round a row, or both, when a new edge would go last under the source of the line that's
-/// under the pointer.
+/// The line that the tree shows while a row is dragged: against one row, indented to the level that the dragged row
+/// would take.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TreeRowDropLandingShown {
-    pub line_between_rows: Option<DropLineBetweenRows>,
-    /// The row whose node would become a source of the dragged row's node, last among its edges.
-    pub ring_round_row_key: Option<String>,
-}
-
-/// A line drawn against one row, indented to the level the dragged row would take.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DropLineBetweenRows {
+pub(crate) struct TreeRowDropLine {
     pub row_key: String,
     pub depth: usize,
     /// Below the tree's last row, rather than above the row.
     pub is_below_last_row: bool,
-    /// Only where the pointer is, because the row would go last under the ringed row, not on the line.
-    pub is_faint: bool,
 }
 
-impl TreeRowDropLandingShown {
-    fn line(line: DropLineBetweenRows) -> Self {
-        Self {
-            line_between_rows: Some(line),
-            ring_round_row_key: None,
-        }
-    }
-
-    fn ring(row_key: String) -> Self {
-        Self {
-            line_between_rows: None,
-            ring_round_row_key: Some(row_key),
-        }
-    }
-}
-
-/// What a drop there does, and how the tree shows it beforehand. The same for both, so that the line
-/// never promises a place the drop doesn't keep.
+/// What a drop there does, and the line that shows it beforehand. The same for both, so that the line never
+/// promises a place the drop doesn't keep.
 #[derive(Clone, Debug)]
 pub(crate) struct LandingOfDraggedTreeRow {
-    pub shown: TreeRowDropLandingShown,
-    pub command: Command,
+    pub line: TreeRowDropLine,
+    /// Nothing for a row that only goes up to the top level: it has no edge to change.
+    pub command: Option<Command>,
+    /// The node, when it goes to the top level with no edge of the followed kind into it.
+    pub pins_node_at_the_top: Option<String>,
 }
 
-/// How near the line between two rows a drop has to be, in rows, to land on the line rather than in a row.
-const LINE_BETWEEN_ROWS_REACH: f32 = 0.25;
+/// How far the pointer moves sideways, in the window's pixels, for one level of the tree.
+pub(crate) const SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS: f32 = 24.0;
 
 /// What a dragged row's landing is worked out from, kept by the window so that it can show the landing while the
 /// row moves, without a round through `update`.
@@ -121,6 +111,7 @@ pub(crate) struct TreeRowDropRules {
     followed_kind: String,
     /// The targets of each source's edges of the followed kind, in their order.
     followed_targets_by_source: HashMap<String, Vec<String>>,
+    pinned_nodes: HashSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -129,21 +120,10 @@ struct RowPlaceInTree {
     depth: usize,
 }
 
-/// Where in the tree a drop is, before it's known what that does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DropSpot {
-    /// On the line above the row at this place, or below the last row when it's the number of rows.
-    LineAboveRow(usize),
-    IntoRow(usize),
-}
-
-/// The place among a source's edges that a line between rows stands for.
-struct PlaceOnLine<'a> {
-    source: &'a str,
-    /// The source's own row, which a new edge is shown going into.
-    source_row_key: String,
-    place: usize,
-    shown: DropLineBetweenRows,
+/// The line between two rows, with the rows on each side of it, if any.
+struct LineBetweenRows<'a> {
+    above: Option<&'a RowPlaceInTree>,
+    below: Option<&'a RowPlaceInTree>,
 }
 
 impl TreeRowDropRules {
@@ -159,15 +139,17 @@ impl TreeRowDropRules {
             let targets = followed.map(|edge| edge.to.clone()).collect();
             (node.id.clone(), targets)
         });
+        let pinned_nodes = model.local.pinned().into_iter().map(String::from);
         Self {
             rows_from_top: rows_from_top.collect(),
             followed_kind: model.followed.clone(),
             followed_targets_by_source: followed_targets_by_source.collect(),
+            pinned_nodes: pinned_nodes.collect(),
         }
     }
 
-    /// `None` when a drop there would do nothing: past the tree, onto the row itself or inside it, where its
-    /// node already is, or at the top level, which keeps no order.
+    /// `None` when a drop there would change nothing: past the tree, inside the row itself, where its node already
+    /// is, or at the top level for a node that would still have an edge into it there.
     pub(crate) fn landing_of_dragged_row(
         &self,
         dragged_row_key: &str,
@@ -176,127 +158,164 @@ impl TreeRowDropRules {
         let dragged_way = ids(dragged_row_key);
         let dragged_node = *dragged_way.last()?;
         let old_source = dragged_way.len().checked_sub(2).map(|at| dragged_way[at]);
-        let adds_an_edge = drop.ctrl || old_source.is_none();
-        match self.drop_spot(drop.at)? {
-            DropSpot::IntoRow(row) => {
-                let onto_row = &self.rows_from_top[row];
-                let onto_node = *ids(&onto_row.key).last()?;
-                if is_same_or_inside(&onto_row.key, dragged_row_key)
-                    || self.leads_to(onto_node, dragged_node)
-                {
-                    return None;
-                }
-                let command = match (adds_an_edge, old_source) {
-                    (false, Some(old_source)) => {
-                        self.edge_move(old_source, dragged_node, Moved::Under(onto_node.into()))
-                    }
-                    _ => self.new_edge(onto_node, dragged_node),
-                };
-                let shown = TreeRowDropLandingShown::ring(onto_row.key.clone());
-                Some(LandingOfDraggedTreeRow { shown, command })
-            }
-            DropSpot::LineAboveRow(boundary) => {
-                let line = self.place_on_line(boundary, dragged_row_key)?;
-                if line.source == dragged_node {
-                    return None;
-                }
-                if adds_an_edge {
-                    if self.leads_to(line.source, dragged_node) {
-                        return None;
-                    }
-                    let faint_line = DropLineBetweenRows {
-                        is_faint: true,
-                        ..line.shown
-                    };
-                    let shown = TreeRowDropLandingShown {
-                        line_between_rows: Some(faint_line),
-                        ring_round_row_key: Some(line.source_row_key),
-                    };
-                    let command = self.new_edge(line.source, dragged_node);
-                    return Some(LandingOfDraggedTreeRow { shown, command });
-                }
-                let old_source = old_source?;
-                let moved = if line.source == old_source {
-                    let siblings = self.followed_targets(old_source);
-                    let from = siblings.iter().position(|id| id == dragged_node)?;
-                    // Taken out first, the ones after it move up by one.
-                    let to = if from < line.place {
-                        line.place - 1
-                    } else {
-                        line.place
-                    };
-                    if to == from {
-                        return None;
-                    }
-                    Moved::At(to)
-                } else if self.leads_to(line.source, dragged_node) {
-                    return None;
-                } else {
-                    Moved::UnderAtPlace {
-                        new_source: line.source.into(),
-                        place: line.place,
-                    }
-                };
-                let command = self.edge_move(old_source, dragged_node, moved);
-                Some(LandingOfDraggedTreeRow {
-                    shown: TreeRowDropLandingShown::line(line.shown),
-                    command,
-                })
-            }
+        let line_between_rows = self.nearest_line_between_rows(drop.at)?;
+        let depth = self.depth_on_line(&line_between_rows, dragged_row_key, drop)?;
+        if depth == 0 {
+            return self.landing_at_the_top(dragged_node, old_source, drop.ctrl);
         }
+        let line = Self::line_shown(&line_between_rows, depth);
+        // A depth past the top level has a row above it, by `depth_on_line`.
+        let above = line_between_rows.above?;
+        let above_way = ids(&above.key);
+        let new_source = above_way[depth - 1];
+        let new_source_row_key = above_way[..depth].join("/");
+        if new_source == dragged_node || is_same_or_inside(&new_source_row_key, dragged_row_key) {
+            return None;
+        }
+        let place = if depth - 1 == above.depth {
+            0
+        } else {
+            let sibling_above = above_way[depth];
+            let place_of_sibling = self
+                .followed_targets(new_source)
+                .iter()
+                .position(|id| id == sibling_above)?;
+            place_of_sibling + 1
+        };
+        let command = match old_source {
+            Some(old_source) if !drop.ctrl && old_source == new_source => {
+                let siblings = self.followed_targets(old_source);
+                let from = siblings.iter().position(|id| id == dragged_node)?;
+                // Taken out first, the ones after it move up by one.
+                let to = if from < place { place - 1 } else { place };
+                if to == from {
+                    return None;
+                }
+                self.edge_move(old_source, dragged_node, Moved::At(to))
+            }
+            _ if self.leads_to(new_source, dragged_node) => return None,
+            Some(old_source) if !drop.ctrl => self.edge_move(
+                old_source,
+                dragged_node,
+                Moved::UnderAtPlace {
+                    new_source: new_source.into(),
+                    place,
+                },
+            ),
+            _ => self.new_edge_at_place(new_source, dragged_node, place),
+        };
+        Some(LandingOfDraggedTreeRow {
+            line,
+            command: Some(command),
+            pins_node_at_the_top: None,
+        })
     }
 
-    /// The top and bottom quarter of a row are its lines; past the tree's last line there's nothing to land on.
-    fn drop_spot(&self, rows_from_top: f32) -> Option<DropSpot> {
+    /// The top level keeps no order: pinned nodes lead the tree, newest first, so that's where the row goes.
+    fn landing_at_the_top(
+        &self,
+        dragged_node: &str,
+        old_source: Option<&str>,
+        ctrl: bool,
+    ) -> Option<LandingOfDraggedTreeRow> {
+        let first_row = self.rows_from_top.first()?;
+        let line_at_the_top = TreeRowDropLine {
+            row_key: first_row.key.clone(),
+            depth: 0,
+            is_below_last_row: false,
+        };
+        let sources_left = |without: Option<&str>| {
+            let sources = self.followed_targets_by_source.iter();
+            let leading_there =
+                sources.filter(|(_, targets)| targets.iter().any(|id| id == dragged_node));
+            leading_there
+                .filter(|(source, _)| Some(source.as_str()) != without)
+                .count()
+        };
+        let (command, has_edge_into_it) = match old_source {
+            // There's nothing to add at the top level.
+            _ if ctrl => return None,
+            Some(old_source) => {
+                let removed = Command::RemoveEdge(Link {
+                    from: old_source.into(),
+                    to: dragged_node.into(),
+                    kind: self.followed_kind.clone(),
+                });
+                (Some(removed), sources_left(Some(old_source)) > 0)
+            }
+            None => (None, sources_left(None) > 0),
+        };
+        // Still under another node, so it wouldn't be at the top.
+        if has_edge_into_it {
+            return None;
+        }
+        let is_there_already = command.is_none() && self.pinned_nodes.contains(dragged_node);
+        if is_there_already {
+            return None;
+        }
+        Some(LandingOfDraggedTreeRow {
+            line: line_at_the_top,
+            command,
+            pins_node_at_the_top: Some(dragged_node.into()),
+        })
+    }
+
+    /// The line nearest the pointer, between the tree's first and last rows. Past them there's none.
+    fn nearest_line_between_rows(&self, rows_from_top: f32) -> Option<LineBetweenRows<'_>> {
         let count = self.rows_from_top.len();
-        let past_the_tree = count as f32 + LINE_BETWEEN_ROWS_REACH;
-        if count == 0 || !(0.0..past_the_tree).contains(&rows_from_top) {
+        let reach = -0.5..=count as f32 + 0.5;
+        if count == 0 || !reach.contains(&rows_from_top) {
             return None;
         }
-        let row = rows_from_top.floor() as usize;
-        let within_row = rows_from_top.fract();
-        Some(if within_row < LINE_BETWEEN_ROWS_REACH {
-            DropSpot::LineAboveRow(row)
-        } else if within_row > 1.0 - LINE_BETWEEN_ROWS_REACH {
-            DropSpot::LineAboveRow(row + 1)
-        } else {
-            DropSpot::IntoRow(row)
+        let boundary = (rows_from_top.round().max(0.0) as usize).min(count);
+        Some(LineBetweenRows {
+            above: boundary.checked_sub(1).map(|at| &self.rows_from_top[at]),
+            below: self.rows_from_top.get(boundary),
         })
     }
 
-    /// A line is among the edges of the row below it, before that row; below the last row, after that one.
-    fn place_on_line(&self, boundary: usize, dragged_row_key: &str) -> Option<PlaceOnLine<'_>> {
-        let (row, is_below_last) = match self.rows_from_top.get(boundary) {
-            Some(row_below) => (row_below, false),
-            None => (self.rows_from_top.get(boundary.checked_sub(1)?)?, true),
-        };
-        let way = ids(&row.key);
-        // At the top level, or inside the dragged row, where its node would go into itself.
-        if way.len() < 2 || is_same_or_inside(&row.key, dragged_row_key) {
+    /// The level the row would take: its own, moved by how far the pointer went sideways, between the level of the
+    /// row below the line and one deeper than the row above it. Never inside the dragged row itself.
+    fn depth_on_line(
+        &self,
+        line: &LineBetweenRows,
+        dragged_row_key: &str,
+        drop: Drop,
+    ) -> Option<usize> {
+        let dragged_depth = self
+            .rows_from_top
+            .iter()
+            .find(|row| row.key == dragged_row_key)
+            .map_or(0, |row| row.depth);
+        let is_inside_dragged = |row: &RowPlaceInTree| is_same_or_inside(&row.key, dragged_row_key);
+        let below_is_inside = line
+            .below
+            .is_some_and(|below| below.key != dragged_row_key && is_inside_dragged(below));
+        if below_is_inside {
             return None;
         }
-        let (source, beside) = (way[way.len() - 2], way[way.len() - 1]);
-        let place_of_beside = self
-            .followed_targets(source)
-            .iter()
-            .position(|id| id == beside)?;
-        let place = if is_below_last {
-            place_of_beside + 1
-        } else {
-            place_of_beside
-        };
-        let shown = DropLineBetweenRows {
-            row_key: row.key.clone(),
-            depth: row.depth,
-            is_below_last_row: is_below_last,
-            is_faint: false,
-        };
-        Some(PlaceOnLine {
-            source,
-            source_row_key: way[..way.len() - 1].join("/"),
-            place,
-            shown,
-        })
+        let mut deepest = line.above.map_or(0, |above| above.depth + 1);
+        if line.above.is_some_and(is_inside_dragged) {
+            deepest = deepest.min(dragged_depth);
+        }
+        let shallowest = line.below.map_or(0, |below| below.depth);
+        let wanted = dragged_depth as i64 + i64::from(drop.levels_moved_sideways);
+        Some(wanted.clamp(shallowest as i64, deepest.max(shallowest) as i64) as usize)
+    }
+
+    fn line_shown(line: &LineBetweenRows, depth: usize) -> TreeRowDropLine {
+        match (line.below, line.above) {
+            (Some(below), _) => TreeRowDropLine {
+                row_key: below.key.clone(),
+                depth,
+                is_below_last_row: false,
+            },
+            (None, above) => TreeRowDropLine {
+                row_key: above.map(|row| row.key.clone()).unwrap_or_default(),
+                depth,
+                is_below_last_row: true,
+            },
+        }
     }
 
     fn followed_targets(&self, source: &str) -> &[String] {
@@ -320,14 +339,17 @@ impl TreeRowDropRules {
         })
     }
 
-    fn new_edge(&self, source: &str, node: &str) -> Command {
-        Command::AddEdge(NewEdge {
-            node: source.into(),
-            way: EdgeDirection::Out,
-            other: OtherEnd::Node(node.into()),
-            kind: self.followed_kind.clone(),
-            line: None,
-        })
+    fn new_edge_at_place(&self, source: &str, node: &str, place: usize) -> Command {
+        Command::AddEdgeAtPlace {
+            new_edge: NewEdge {
+                node: source.into(),
+                way: EdgeDirection::Out,
+                other: OtherEnd::Node(node.into()),
+                kind: self.followed_kind.clone(),
+                line: None,
+            },
+            place_among_its_kind: place,
+        }
     }
 }
 
@@ -376,9 +398,9 @@ fn refused(model: &mut Model, why: &str) -> Vec<Effect> {
 mod tests {
     use super::*;
 
-    /// `r` leads to `a`, `b` and `c`, and `a` to `a1`. `x` is under No edges.
+    /// `r` leads to `a`, `b` and `c`, and `a` to `a1`. `x` is under No edges, and `p` is a pinned node there.
     fn tree_with_one_root() -> TreeRowDropRules {
-        let rows = ["r", "r/a", "r/a/a1", "r/b", "r/c"];
+        let rows = ["p", "r", "r/a", "r/a/a1", "r/b", "r/c"];
         let rows_from_top = rows.iter().map(|key| RowPlaceInTree {
             key: (*key).into(),
             depth: key.matches('/').count(),
@@ -392,126 +414,147 @@ mod tests {
             rows_from_top: rows_from_top.collect(),
             followed_kind: "leads to".into(),
             followed_targets_by_source: followed_targets_by_source.collect(),
+            pinned_nodes: ["p".to_owned()].into(),
         }
     }
 
-    fn landing(dragged_row_key: &str, at: f32, ctrl: bool) -> Option<LandingOfDraggedTreeRow> {
-        tree_with_one_root().landing_of_dragged_row(dragged_row_key, Drop { at, ctrl })
+    fn landing(
+        dragged_row_key: &str,
+        at: f32,
+        levels_moved_sideways: i32,
+        ctrl: bool,
+    ) -> Option<LandingOfDraggedTreeRow> {
+        let drop = Drop {
+            at,
+            levels_moved_sideways,
+            ctrl,
+        };
+        tree_with_one_root().landing_of_dragged_row(dragged_row_key, drop)
+    }
+
+    fn line(row_key: &str, depth: usize) -> TreeRowDropLine {
+        TreeRowDropLine {
+            row_key: row_key.into(),
+            depth,
+            is_below_last_row: false,
+        }
     }
 
     fn moved_to(landing: &LandingOfDraggedTreeRow) -> (&str, &Moved) {
         match &landing.command {
-            Command::MoveEdge(moving) => (&moving.link.from, &moving.to),
+            Some(Command::MoveEdge(moving)) => (&moving.link.from, &moving.to),
             other => panic!("{other:?}"),
         }
     }
 
-    fn new_edge_from(landing: &LandingOfDraggedTreeRow) -> (&str, &OtherEnd) {
+    fn added(landing: &LandingOfDraggedTreeRow) -> (&str, &OtherEnd, usize) {
         match &landing.command {
-            Command::AddEdge(new) => (&new.node, &new.other),
+            Some(Command::AddEdgeAtPlace {
+                new_edge,
+                place_among_its_kind,
+            }) => (&new_edge.node, &new_edge.other, *place_among_its_kind),
             other => panic!("{other:?}"),
         }
-    }
-
-    fn line(row_key: &str, depth: usize) -> DropLineBetweenRows {
-        DropLineBetweenRows {
-            row_key: row_key.into(),
-            depth,
-            is_below_last_row: false,
-            is_faint: false,
-        }
-    }
-
-    fn line_above(row_key: &str, depth: usize) -> TreeRowDropLandingShown {
-        TreeRowDropLandingShown::line(line(row_key, depth))
-    }
-
-    fn into(row_key: &str) -> TreeRowDropLandingShown {
-        TreeRowDropLandingShown::ring(row_key.into())
     }
 
     #[test]
     fn a_row_dropped_on_the_line_between_its_siblings_takes_that_place() {
-        let up = landing("r/c", 1.1, false).unwrap();
-        assert_eq!(up.shown, line_above("r/a", 1));
+        let up = landing("r/c", 2.1, 0, false).unwrap();
+        assert_eq!(up.line, line("r/a", 1));
         assert_eq!(moved_to(&up), ("r", &Moved::At(0)));
         // Taken out from before the line, so it's one place less.
-        let down = landing("r/a", 4.0, false).unwrap();
-        assert_eq!(down.shown, line_above("r/c", 1));
+        let down = landing("r/a", 5.0, 0, false).unwrap();
+        assert_eq!(down.line, line("r/c", 1));
         assert_eq!(moved_to(&down), ("r", &Moved::At(1)));
-        // The bottom quarter of a row is the line below it.
-        assert_eq!(
-            landing("r/a", 3.9, false).unwrap().shown,
-            line_above("r/c", 1)
-        );
+        // The nearest line counts.
+        assert_eq!(landing("r/a", 4.6, 0, false).unwrap().line, line("r/c", 1));
     }
 
     #[test]
-    fn a_row_dropped_on_a_line_among_another_source_goes_to_that_place_not_last() {
-        let between = landing("r/b", 2.1, false).unwrap();
-        assert_eq!(between.shown, line_above("r/a/a1", 2));
-        let at_the_line = Moved::UnderAtPlace {
+    fn moving_sideways_picks_the_level_between_the_rows_above_and_below() {
+        // Below `a1` and above `b`: a sibling of `b`, of `a1`, or deeper is too deep.
+        let as_sibling_of_a1 = landing("r/c", 4.0, 1, false).unwrap();
+        assert_eq!(as_sibling_of_a1.line, line("r/b", 2));
+        let after_a1 = Moved::UnderAtPlace {
             new_source: "a".into(),
+            place: 1,
+        };
+        assert_eq!(moved_to(&as_sibling_of_a1), ("r", &after_a1));
+        let too_deep = landing("r/c", 4.0, 5, false).unwrap();
+        assert_eq!(too_deep.line, line("r/b", 3), "one deeper than a1 at most");
+        // Under `b` with nothing inside it yet: below `b`, moved right.
+        let into_b = landing("r/c", 5.0, 1, false).unwrap();
+        let first_in_b = Moved::UnderAtPlace {
+            new_source: "b".into(),
             place: 0,
         };
-        assert_eq!(moved_to(&between), ("r", &at_the_line));
+        assert_eq!(moved_to(&into_b), ("r", &first_in_b));
+        assert_eq!(into_b.line, line("r/c", 2));
     }
 
     #[test]
     fn below_the_last_row_there_is_a_line_after_it() {
-        let last = landing("r/a", 5.1, false).unwrap();
-        let below = TreeRowDropLandingShown::line(DropLineBetweenRows {
+        let last = landing("r/a", 6.1, 0, false).unwrap();
+        let below = TreeRowDropLine {
             is_below_last_row: true,
             ..line("r/c", 1)
-        });
-        assert_eq!(last.shown, below);
+        };
+        assert_eq!(last.line, below);
         assert_eq!(moved_to(&last), ("r", &Moved::At(2)));
     }
 
     #[test]
-    fn a_row_dropped_into_another_goes_under_it() {
-        let under = landing("r/b", 1.5, false).unwrap();
-        assert_eq!(under.shown, into("r/a"));
-        assert_eq!(moved_to(&under), ("r", &Moved::Under("a".into())));
-        let with_ctrl = landing("r/b", 1.5, true).unwrap();
+    fn a_row_moved_to_the_left_goes_to_the_top_level_and_is_pinned() {
+        // Above `r`, a top-level row, moved left.
+        let top = landing("r/b", 1.0, -1, false).unwrap();
+        assert_eq!(top.line, line("p", 0), "pinned rows lead the tree");
+        let removed = Command::RemoveEdge(Link {
+            from: "r".into(),
+            to: "b".into(),
+            kind: "leads to".into(),
+        });
+        assert_eq!(format!("{:?}", top.command), format!("{:?}", Some(removed)));
+        assert_eq!(top.pins_node_at_the_top.as_deref(), Some("b"));
+        // A row from No edges goes up without an edge to change.
+        let loose = landing("x", 1.0, 0, false).unwrap();
+        assert!(loose.command.is_none());
+        assert_eq!(loose.pins_node_at_the_top.as_deref(), Some("x"));
+        assert!(landing("p", 1.0, 0, false).is_none(), "pinned already");
+        assert!(
+            landing("r/b", 1.0, -1, true).is_none(),
+            "Ctrl has nothing to add there"
+        );
         assert_eq!(
-            new_edge_from(&with_ctrl),
-            ("a", &OtherEnd::Node("b".into()))
+            landing("r/c", 4.0, -1, false).unwrap().line,
+            line("r/b", 1),
+            "the row below the line sets the shallowest level"
         );
     }
 
     #[test]
-    fn a_row_from_no_edges_gets_an_edge_from_where_it_is_dropped() {
-        let into_b = landing("x", 3.5, false).unwrap();
-        assert_eq!(into_b.shown, into("r/b"));
-        assert_eq!(new_edge_from(&into_b), ("b", &OtherEnd::Node("x".into())));
-        // A new edge goes last, so the line under the pointer is faint, and the line's source has the ring.
-        let on_line = landing("x", 3.1, false).unwrap();
-        let faint_line_and_ring = TreeRowDropLandingShown {
-            line_between_rows: Some(DropLineBetweenRows {
-                is_faint: true,
-                ..line("r/b", 1)
-            }),
-            ring_round_row_key: Some("r".into()),
-        };
-        assert_eq!(on_line.shown, faint_line_and_ring);
-        assert_eq!(new_edge_from(&on_line), ("r", &OtherEnd::Node("x".into())));
+    fn a_row_from_no_edges_gets_an_edge_at_the_line() {
+        let between_a_and_b = landing("x", 4.0, 2, false).unwrap();
+        assert_eq!(between_a_and_b.line, line("r/b", 2));
+        assert_eq!(
+            added(&between_a_and_b),
+            ("a", &OtherEnd::Node("x".into()), 1)
+        );
+        let with_ctrl = landing("r/c", 4.0, 1, true).unwrap();
+        assert_eq!(added(&with_ctrl), ("a", &OtherEnd::Node("c".into()), 1));
     }
 
     #[test]
     fn a_drop_that_would_change_nothing_lands_nowhere() {
-        assert!(landing("r/a", 3.1, false).is_none(), "where it is already");
-        assert!(landing("r/a", 2.5, false).is_none(), "inside itself");
-        assert!(landing("r/a", 1.5, false).is_none(), "onto itself");
-        assert!(landing("r/b", 0.5, false).is_none(), "onto its own source");
         assert!(
-            landing("r/b", 0.1, false).is_none(),
-            "the top level has no order"
+            landing("r/a", 4.0, 0, false).is_none(),
+            "where it is already"
         );
+        assert!(landing("r/a", 3.0, 0, false).is_none(), "inside itself");
+        assert!(landing("r/a", 4.0, 1, false).is_none(), "under itself");
         assert!(
-            landing("r/b", 6.0, false).is_none(),
+            landing("r/b", 9.0, 0, false).is_none(),
             "past the tree, under No edges"
         );
-        assert!(landing("r/b", -0.5, false).is_none(), "above the tree");
+        assert!(landing("r/b", -1.0, 0, false).is_none(), "above the tree");
     }
 }

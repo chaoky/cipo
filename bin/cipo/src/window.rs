@@ -1,7 +1,7 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
 use crate::dragging::{
-    Drop, Step, TreeRowDropLandingShown, TreeRowDropRules,
+    Drop, SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS, Step, TreeRowDropLine, TreeRowDropRules,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
 use crate::{
@@ -91,16 +91,24 @@ impl Window {
     }
 
     fn answer_tree_row_drags(&self) {
+        let cipo = self.cipo();
+        cipo.set_tree_row_sideways_drag_per_level(SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS);
         let rules = self.tree_row_drop_rules.clone();
-        self.cipo()
-            .on_where_dragged_tree_row_lands(move |dragged_row_key, at, ctrl| {
+        cipo.on_where_dragged_tree_row_lands(
+            move |dragged_row_key, at, levels_moved_sideways, ctrl| {
+                let drop = Drop {
+                    at,
+                    levels_moved_sideways,
+                    ctrl,
+                };
                 let landing = rules
                     .borrow()
-                    .landing_of_dragged_row(&dragged_row_key, Drop { at, ctrl });
+                    .landing_of_dragged_row(&dragged_row_key, drop);
                 landing.map_or_else(Default::default, |landing| {
-                    tree_row_drop_landing_for_ui(landing.shown)
+                    tree_row_drop_landing_for_ui(landing.line)
                 })
-            });
+            },
+        );
     }
 
     /// Whether an element that had the keyboard is still there. Slint asks again when the models change.
@@ -448,7 +456,14 @@ impl Window {
         });
         cipo.on_drop_row({
             let send = send.clone();
-            move |key, at, ctrl| send(Message::DropRow(key.into(), Drop { at, ctrl }))
+            move |key, at, levels_moved_sideways, ctrl| {
+                let drop = Drop {
+                    at,
+                    levels_moved_sideways,
+                    ctrl,
+                };
+                send(Message::DropRow(key.into(), drop))
+            }
         });
         cipo.on_add_edge_after_card_dot_drop({
             let send = send.clone();
@@ -671,23 +686,15 @@ fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
     model.iter()
 }
 
-fn tree_row_drop_landing_for_ui(shown: TreeRowDropLandingShown) -> ui::TreeRowDropLanding {
-    let line = shown.line_between_rows;
-    let line_shape = match &line {
-        None => ui::TreeRowDropLineShape::Nowhere,
-        Some(line) if line.is_below_last_row => ui::TreeRowDropLineShape::BelowLastRow,
-        Some(_) => ui::TreeRowDropLineShape::AboveRow,
+fn tree_row_drop_landing_for_ui(line: TreeRowDropLine) -> ui::TreeRowDropLanding {
+    let line_shape = match line.is_below_last_row {
+        true => ui::TreeRowDropLineShape::BelowLastRow,
+        false => ui::TreeRowDropLineShape::AboveRow,
     };
     ui::TreeRowDropLanding {
         line_shape,
-        line_row_key: line
-            .as_ref()
-            .map(|line| line.row_key.as_str())
-            .unwrap_or_default()
-            .into(),
-        line_depth: line.as_ref().map_or(0, |line| line.depth as i32),
-        line_is_faint: line.as_ref().is_some_and(|line| line.is_faint),
-        ring_row_key: shown.ring_round_row_key.unwrap_or_default().into(),
+        line_row_key: line.row_key.into(),
+        line_depth: line.depth as i32,
     }
 }
 

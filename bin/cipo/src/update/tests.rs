@@ -921,29 +921,26 @@ fn alt_and_the_arrow_keys_move_a_row_as_dragging_does() {
             .contains("at the top already")
     );
 
-    // Dropped onto the middle of the root's row: under the root.
+    // Dropped on the line below the root's row, one level to the left: first under the root.
+    let below_the_root = |ctrl| Drop {
+        at: 1.0,
+        levels_moved_sideways: -1,
+        ctrl,
+    };
     let dropped = update(
         &mut model,
-        Message::DropRow(
-            key.clone(),
-            Drop {
-                at: 0.5,
-                ctrl: false,
-            },
-        ),
+        Message::DropRow(key.clone(), below_the_root(false)),
     );
-    assert_eq!(moved(dropped).to, cipo_core::Moved::Under(way[0].clone()));
-    let added = update(
-        &mut model,
-        Message::DropRow(
-            key,
-            Drop {
-                at: 0.5,
-                ctrl: true,
-            },
-        ),
-    );
-    assert!(matches!(added[..], [Effect::Apply(Command::AddEdge(_))]));
+    let first_under_the_root = cipo_core::Moved::UnderAtPlace {
+        new_source: way[0].clone(),
+        place: 0,
+    };
+    assert_eq!(moved(dropped).to, first_under_the_root);
+    let added = update(&mut model, Message::DropRow(key, below_the_root(true)));
+    assert!(matches!(
+        added[..],
+        [Effect::Apply(Command::AddEdgeAtPlace { .. })]
+    ));
 }
 
 #[test]

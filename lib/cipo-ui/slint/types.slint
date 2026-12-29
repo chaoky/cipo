@@ -95,8 +95,8 @@ export struct TreeRow {
     dim: bool,
 }
 
-// Where a dragged tree row would land if it were let go now: a line between rows, a ring round the row whose node it
-// would go under, or both. Then the line is faint: it only shows where the pointer is, because a new edge goes last.
+// Where a dragged tree row would land if it were let go now: on a line above a row, on the line below the tree's last
+// row, or nowhere.
 export enum TreeRowDropLineShape { nowhere, above-row, below-last-row }
 
 export struct TreeRowDropLanding {
@@ -105,9 +105,6 @@ export struct TreeRowDropLanding {
     line-row-key: string,
     // How far the line is indented, in levels of the tree.
     line-depth: int,
-    line-is-faint: bool,
-    // The row with the ring round it, or empty.
-    ring-row-key: string,
 }
 
 // An edge of the selected node.
@@ -265,10 +262,13 @@ export global Cipo {
     callback place-card(id: string, dx: float, dy: float);
     // Alt with an arrow key on a row: "up", "down", "in" or "out".
     callback move-row(key: string, way: string);
-    // A dragged row was let go this many rows from the top of the tree.
-    callback drop-row(key: string, at: float, ctrl: bool);
+    // A dragged row was let go this many rows from the top of the tree, after the pointer moved this many levels
+    // sideways: right is deeper.
+    callback drop-row(key: string, at: float, levels-moved-sideways: int, ctrl: bool);
     // Where the row would land if it were let go there, worked out the same way as the drop.
-    pure callback where-dragged-tree-row-lands(dragged-row-key: string, at: float, ctrl: bool) -> TreeRowDropLanding;
+    pure callback where-dragged-tree-row-lands(dragged-row-key: string, at: float, levels-moved-sideways: int, ctrl: bool) -> TreeRowDropLanding;
+    // How far the pointer moves sideways for one level, in pixels.
+    in property <float> tree-row-sideways-drag-per-level: 24;
     // While a row is dragged: its key, and where it would land. Escape cancels the drag, which then ignores the
     // pointer until it's let go.
     in-out property <string> dragged-tree-row-key;

@@ -112,7 +112,7 @@ fn placed(source: &crate::Node, edge: &Edge, place: usize) -> crate::Node {
 }
 
 /// Moves the node's `edge` to `place` among the edges of its kind, counted from 0. Past the end is last.
-fn put_edge_at_place_among_its_kind(node: &mut crate::Node, edge: &Edge, place: usize) {
+pub(crate) fn put_edge_at_place_among_its_kind(node: &mut crate::Node, edge: &Edge, place: usize) {
     let slots: Vec<usize> = (0..node.edges.len())
         .filter(|at| node.edges[*at].kind == edge.kind)
         .collect();
