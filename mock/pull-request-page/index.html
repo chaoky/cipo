@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!--
+  The skeleton of a pull request's page. Copy this folder, put the mock build in demo/, write the
+  parts marked FILL IN, and check it with mock/check-pull-request-page.sh before publishing.
+  docs/pull-request-pages.md says why each rule is here. Keep the demo frame and its script as they
+  are: they are what keeps the window inside the page at every width.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FILL IN: what the change does, in a few words</title>
+<style>
+:root{color-scheme:dark;--page:#210612;--band:#3d0c22;--ink:#ffe3e9;--soft:#d99fb1;--line:#5a2340;--accent:#ffd84a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:17px/1.6 system-ui,sans-serif;overflow-x:clip}
+a{color:var(--accent)}
+code{font:0.9em ui-monospace,monospace;background:#ffffff12;padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.page-column{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--band);padding:32px 0 24px}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.1;margin:0 0 10px}
+header p{margin:0;max-width:62ch;color:var(--soft)}
+section{padding:36px 0;border-top:1px solid var(--line)}
+h2{font-size:28px;line-height:1.15;margin:0 0 16px}
+section p,section li{max-width:75ch}
+
+/* The demo: alone on its row, the full width of the column, loaded with the page. */
+.demo-row{background:var(--band);padding:8px 0 32px}
+.demo-frame{position:relative;width:100%;aspect-ratio:16/10;max-height:calc(100vh - 32px);
+  overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#16030c}
+.demo-frame iframe{position:absolute;inset:0 auto auto 0;border:0;transform-origin:0 0}
+.try-it{margin:16px 0 0;padding-left:22px;max-width:75ch}
+</style>
+</head>
+<body>
+<header>
+  <div class="page-column">
+    <h1>FILL IN: what the change does</h1>
+    <p>FILL IN: one or two sentences on what changes for the person using Cipó. This is
+      <a href="https://github.com/chaoky/cipo/pull/NUMBER">PR NUMBER on chaoky/cipo</a>.</p>
+  </div>
+</header>
+
+<div class="demo-row">
+  <div class="page-column">
+    <div class="demo-frame" data-cipo-demo-frame>
+      <iframe src="demo/index.html" title="Cipó mock, running in the page"></iframe>
+    </div>
+    <h2 style="margin:24px 0 0">Try it</h2>
+    <ol class="try-it">
+      <li>FILL IN: the clicks and keys that show the change, one step to a line.</li>
+    </ol>
+  </div>
+</div>
+
+<section>
+  <div class="page-column">
+    <h2>Why it looks and behaves this way</h2>
+    <p>FILL IN: the design decisions, from the point of view of the person using it.</p>
+  </div>
+</section>
+
+<section>
+  <div class="page-column">
+    <h2>Technical overview</h2>
+    <p>FILL IN: the key decisions in the code, briefly.</p>
+    <h3>Other ways to get a similar result</h3>
+    <p>FILL IN: the alternatives, and why this one was picked.</p>
+  </div>
+</section>
+
+<script>
+// Cipó's window can't be laid out smaller than its min-width and min-height in AppWindow.slint.
+// In a frame smaller than that, Slint would draw past the frame's edges. So the iframe is never
+// given less than that size: in a smaller frame it is laid out at that size and scaled down to fit.
+{
+  const smallestWindowSize = { width: 560, height: 320 };
+  const frame = document.querySelector('[data-cipo-demo-frame]');
+  const demo = frame.querySelector('iframe');
+  const fitDemoIntoFrame = () => {
+    const { width, height } = frame.getBoundingClientRect();
+    const scale = Math.min(1, width / smallestWindowSize.width, height / smallestWindowSize.height);
+    demo.style.width = `${width / scale}px`;
+    demo.style.height = `${height / scale}px`;
+    demo.style.transform = scale < 1 ? `scale(${scale})` : '';
+  };
+  new ResizeObserver(fitDemoIntoFrame).observe(frame);
+  fitDemoIntoFrame();
+}
+</script>
+</body>
+</html>
