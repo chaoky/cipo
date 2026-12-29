@@ -496,6 +496,41 @@ fn tab_stays_in_the_settings_and_reaches_every_colour() {
 }
 
 #[test]
+fn the_settings_card_stays_inside_a_short_window() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    let (width, height) = (700., 360.);
+    shop.app
+        .window()
+        .window()
+        .set_size(LogicalSize::new(width, height));
+    mock_elapsed_time(FRAME);
+    shop.send(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
+    shop.write(",");
+    shop.send(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
+    mock_elapsed_time(FRAME);
+    let card = shop.find("Settings card").expect("the settings are open");
+    let card_top = card.absolute_position().y;
+    let card_bottom = card_top + card.size().height;
+    assert!(
+        card_top >= 0. && card_bottom <= height,
+        "{card_top} to {card_bottom}"
+    );
+    shop.keys(&[Key::Backtab]);
+    mock_elapsed_time(FRAME);
+    let close = shop.find("Close").unwrap();
+    let close_bottom = close.absolute_position().y + close.size().height;
+    assert!(
+        close_bottom <= card_bottom + 0.5,
+        "Close is scrolled into view: {close_bottom} below {card_bottom}"
+    );
+}
+
+#[test]
 fn the_settings_screen_recolours_every_kind_in_use() {
     let shop = open_with_two_kinds();
     shop.keys(&[Key::Escape]);
