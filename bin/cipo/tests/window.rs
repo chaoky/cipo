@@ -170,7 +170,16 @@ fn everything_in_the_bar_fits_the_smallest_window() {
     mock_elapsed_time(Duration::from_secs(1));
     app.send(Message::Select("card".into()));
     cipo.set_needing(12);
-    for (width, sidebar) in [(560., true), (560., false), (800., true), (1280., true)] {
+    let sizes_with_tree_shown_or_hidden = [
+        (300., true),
+        (300., false),
+        (480., true),
+        (560., true),
+        (560., false),
+        (800., true),
+        (1280., true),
+    ];
+    for (width, sidebar) in sizes_with_tree_shown_or_hidden {
         cipo.set_sidebar(sidebar);
         window
             .window()
@@ -178,7 +187,8 @@ fn everything_in_the_bar_fits_the_smallest_window() {
         mock_elapsed_time(Duration::from_millis(16));
         let places = in_the_bar(window);
         assert_eq!(places.len(), 7, "{places:?}");
-        let left = if sidebar { 264. } else { 0. };
+        // Below 560 px the tree takes turns with the rest, below the bar.
+        let left = if sidebar && width >= 560. { 264. } else { 0. };
         assert!(places[0].0 >= left, "{width}: {places:?}");
         assert!(places.iter().all(|p| p.1 <= width), "{width}: {places:?}");
         assert!(

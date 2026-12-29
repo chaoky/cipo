@@ -18,6 +18,7 @@ use std::{cell::RefCell, fs, rc::Rc, time::Duration};
 /// Until the map has moved.
 const GLIDE: Duration = Duration::from_millis(400);
 
+#[derive(Debug)]
 struct Place {
     left: f32,
     top: f32,
@@ -525,6 +526,48 @@ fn a_narrow_window_has_room_for_everything() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn in_a_window_as_small_as_a_phone_the_tree_takes_turns_with_the_rest() {
+    let shop = open();
+    shop.size(360., 420.);
+    let controls = shop.row("Hide tree");
+    let row = shop.row("Alpha");
+    assert!(
+        row.left < 20. && row.right > 340. && row.top >= controls.bottom,
+        "the tree has all the room below the bar"
+    );
+    assert_eq!(shop.all("Alpha").len(), 1, "no card beside the row");
+    assert!(shop.find("Zoom in").is_none(), "the map is hidden");
+
+    shop.click_on("Hide tree");
+    mock_elapsed_time(GLIDE);
+    assert!(shop.find("Zoom in").is_some(), "the map has its turn");
+    let card = shop.card("Alpha");
+    assert!(card.left >= 0. && card.top >= controls.bottom, "{card:?}");
+
+    shop.click_on("Show tree");
+    mock_elapsed_time(GLIDE);
+    shop.app.send(Message::Open("b".into()));
+    mock_elapsed_time(GLIDE);
+    assert!(shop.cipo().get_focus(), "Beta is open");
+    assert!(
+        !shop.cipo().get_sidebar(),
+        "the tree makes way for what was opened"
+    );
+}
+
+#[test]
+fn a_window_too_low_to_stack_keeps_the_tree_beside_down_to_560_wide() {
+    let shop = open();
+    for (width, tree_is_beside) in [(560., true), (559., false), (360., false)] {
+        shop.size(width, 420.);
+        shop.cipo().set_sidebar(true);
+        mock_elapsed_time(GLIDE);
+        let row = shop.row("Alpha");
+        assert_eq!(row.right <= 264., tree_is_beside, "{width}: {row:?}");
     }
 }
 
