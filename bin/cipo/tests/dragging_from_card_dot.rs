@@ -5,7 +5,7 @@ mod shop;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{
-    LogicalPosition,
+    LogicalPosition, LogicalSize,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
@@ -75,6 +75,32 @@ impl Shop {
         let node = self.project().get(id).unwrap().clone();
         let edges = node.edges.into_iter();
         edges.map(|edge| (edge.kind, edge.to)).collect()
+    }
+
+    /// Near the right edge of the map, at the height of the card, where holding a dragged dot scrolls the map. The zoom
+    /// buttons sit 12 pixels in from the map's corner.
+    fn right_edge_of_map_beside(&self, title: &str) -> LogicalPosition {
+        let zoom_in = self.find("Zoom in").unwrap();
+        let right_edge_of_map = zoom_in.absolute_position().x + zoom_in.size().width + 12.;
+        LogicalPosition::new(right_edge_of_map - 4., self.card_centre(title).y)
+    }
+
+    /// A small window, zoomed in until the map is wider than its view, with "Beta" partly past the right edge.
+    fn open_zoomed_in_past_the_view() -> Shop {
+        let shop = open();
+        slint::ComponentHandle::window(shop.app.window()).set_size(LogicalSize::new(900., 700.));
+        mock_elapsed_time(FRAME);
+        for _ in 0..3 {
+            shop.click_on("Zoom in");
+        }
+        shop
+    }
+
+    /// Frame by frame, because the mocked clock fires a repeating timer only once for each step it takes.
+    fn wait_frames(&self, frames: usize) {
+        for _ in 0..frames {
+            mock_elapsed_time(FRAME);
+        }
     }
 
     /// An empty place on the map, below all of the cards.
@@ -172,4 +198,93 @@ fn a_click_on_a_card_dot_shows_the_node_edges_in_the_table() {
     shop.click(shop.card_dot_centre("Tasks"));
     assert_eq!(shop.cipo().get_selected().title, "Tasks");
     assert!(shop.cipo().get_table());
+}
+
+#[test]
+fn holding_a_card_dot_at_the_edge_of_a_map_wider_than_its_view_scrolls_the_map_until_it_ends() {
+    let shop = Shop::open_zoomed_in_past_the_view();
+    let right_edge = shop.right_edge_of_map_beside("Alpha");
+    let beta_before = shop.card_centre("Beta");
+    shop.drag_card_dot("Alpha", right_edge);
+    // The hand stays still: the map moves under it by itself.
+    shop.wait_frames(10);
+    let beta_scrolled = shop.card_centre("Beta");
+    assert!(
+        beta_scrolled.x < beta_before.x - 20.,
+        "the map scrolls left, from {beta_before:?} to {beta_scrolled:?}"
+    );
+    shop.wait_frames(200);
+    let beta_at_end = shop.card_centre("Beta");
+    shop.wait_frames(10);
+    assert_eq!(
+        shop.card_centre("Beta"),
+        beta_at_end,
+        "it stops where the map ends"
+    );
+
+    // Let go there, past the cards, it's empty map. After that, nothing scrolls.
+    shop.let_go(right_edge);
+    shop.wait_frames(10);
+    assert_eq!(shop.card_centre("Beta"), beta_at_end);
+}
+
+#[test]
+fn holding_a_card_dot_at_the_edge_of_a_map_that_fits_its_view_leaves_the_map_still() {
+    let shop = open();
+    let right_edge = shop.right_edge_of_map_beside("Alpha");
+    let beta_before = shop.card_centre("Beta");
+    shop.drag_card_dot("Alpha", right_edge);
+    shop.wait_frames(30);
+    assert_eq!(shop.card_centre("Beta"), beta_before);
+}
+
+#[test]
+fn a_card_dot_let_go_on_a_card_that_scrolled_into_view_adds_an_edge_to_it() {
+    let shop = Shop::open_zoomed_in_past_the_view();
+    // Scrolled so that the right column of cards is past the edge of the view.
+    let empty = shop.card_centre("Empty");
+    let below_empty = LogicalPosition::new(empty.x, empty.y + 80.);
+    shop.send(WindowEvent::PointerMoved {
+        position: below_empty,
+    });
+    shop.send(WindowEvent::PointerScrolled {
+        position: below_empty,
+        delta_x: 250.,
+        delta_y: 0.,
+    });
+    mock_elapsed_time(FRAME);
+    let right_edge = shop.right_edge_of_map_beside("Tasks");
+    assert!(shop.card_centre("Tasks").x > right_edge.x, "out of view");
+    shop.drag_card_dot("Empty", right_edge);
+    shop.wait_frames(200);
+    let tasks = shop.card_centre("Tasks");
+    assert!(tasks.x < right_edge.x, "scrolled into view");
+    shop.send(WindowEvent::PointerMoved { position: tasks });
+    shop.let_go(tasks);
+    mock_elapsed_time(PAUSE);
+    shop.menu_item("Branches")
+        .expect("the menu of kinds")
+        .invoke_accessible_default_action();
+    mock_elapsed_time(FRAME);
+    assert!(
+        shop.edges_of("e")
+            .contains(&("branches".to_owned(), "t".to_owned()))
+    );
+}
+
+#[test]
+fn a_card_dot_let_go_over_the_zoom_buttons_does_not_press_them() {
+    let shop = Shop::open_zoomed_in_past_the_view();
+    let zoom_in = centre_of(&shop.find("Zoom in").unwrap());
+    shop.drag_card_dot("Alpha", zoom_in);
+    // The buttons sit in the corner, where holding the dot also scrolls the map until it ends.
+    shop.wait_frames(200);
+    let beta_before_letting_go = shop.card_centre("Beta");
+    shop.let_go(zoom_in);
+    shop.wait_frames(10);
+    assert_eq!(
+        shop.card_centre("Beta"),
+        beta_before_letting_go,
+        "the map keeps its zoom"
+    );
 }
