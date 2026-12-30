@@ -4,7 +4,7 @@ use crate::dragging::{
     Drop, Step,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
-use crate::editing::{smart_typing, source::LinesWithFullMarks, text::line_number_at_byte_offset};
+use crate::editing::{smart_typing, text::line_number_at_byte_offset};
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::TextClick, view::Focus, view::Map,
@@ -318,14 +318,11 @@ impl Window {
         cipo.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
             Some(Focus::Text {
-                block,
                 blocks,
                 editable,
                 about,
             }) => {
                 cipo.set_editable(editable);
-                cipo.set_block_line(block.as_ref().map_or(-1, |(line, _)| *line as i32));
-                cipo.set_block_text(block.map(|(_, text)| text).unwrap_or_default().into());
                 cipo.set_about_text(about.into());
                 blocks
             }
@@ -338,9 +335,8 @@ impl Window {
                 let colored = text.len() <= MAX_COLORED;
                 cipo.set_draft_colored(colored);
                 if colored {
-                    let full_marks = LinesWithFullMarks::OnlyCursorLine(cursor_line);
                     let theme = Theme::get(&self.ui);
-                    cipo.set_draft_colors(source::styled(&text, &theme, full_marks));
+                    cipo.set_draft_colors(source::styled(&text, &theme, cursor_line));
                 }
                 cipo.set_draft(text.into());
                 cipo.set_caret(caret as i32);
@@ -496,15 +492,17 @@ impl Window {
                 send(Message::Rename { node, row });
             }
         });
-        cipo.on_edit_block({
+        cipo.on_move_section({
             let send = send.clone();
-            move |line, lines| {
-                let (line, lines) = (line as usize, lines as usize);
-                send(Message::EditBlock { line, lines });
+            move |from_line, before_line| {
+                let from_line = from_line.max(0) as usize;
+                let before_line = usize::try_from(before_line).ok();
+                send(Message::MoveSection {
+                    from_line,
+                    before_line,
+                });
             }
         });
-        cipo.on_block_done(with_text(Message::BlockDone));
-        cipo.on_block_cancelled(alone(|| Message::BlockCancelled));
         cipo.on_edit_text_at({
             let send = send.clone();
             move |line, lines, share| {
@@ -531,8 +529,8 @@ impl Window {
         cipo.on_line_number_at_byte_offset(|text, offset| {
             line_number_at_byte_offset(&text, offset.max(0) as usize) as i32
         });
-        cipo.on_text_after_markdown_key(|text, anchor, cursor, key, shift, place| {
-            text_after_markdown_key(&text, (anchor, cursor), &key, shift, place)
+        cipo.on_text_after_markdown_key(|text, anchor, cursor, key, shift| {
+            text_after_markdown_key(&text, (anchor, cursor), &key, shift)
         });
         let window = self.ui.as_weak();
         cipo.on_type_into_focused_field(move |text| {
@@ -546,13 +544,6 @@ impl Window {
                 window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
                 window.dispatch_event(WindowEvent::KeyReleased { text });
             }
-        });
-        let window = self.ui.as_weak();
-        cipo.on_colors_of_typed_block(move |text| {
-            let Some(window) = window.upgrade() else {
-                return slint::StyledText::from_plain_text(&text);
-            };
-            source::styled(&text, &Theme::get(&window), LinesWithFullMarks::Every)
         });
     }
 
@@ -599,13 +590,12 @@ pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
     }
 }
 
-/// What a key pressed in an editor does, for the field to carry out.
+/// What a key pressed in the source of a note does, for the field to carry out.
 fn text_after_markdown_key(
     text: &str,
     (anchor, cursor): (i32, i32),
     key: &str,
     shift: bool,
-    place: ui::PlaceOfTyping,
 ) -> ui::TextAfterMarkdownKey {
     let unchanged = ui::TextAfterMarkdownKey {
         effect: ui::MarkdownKeyEffect::None,
@@ -614,30 +604,19 @@ fn text_after_markdown_key(
     let Some(key) = markdown_typing_key(key, shift) else {
         return unchanged;
     };
-    let place = match place {
-        ui::PlaceOfTyping::NoteSource => smart_typing::PlaceOfTyping::NoteSource,
-        ui::PlaceOfTyping::RenderedListItem => smart_typing::PlaceOfTyping::RenderedListItem,
-        ui::PlaceOfTyping::RenderedBlock => smart_typing::PlaceOfTyping::RenderedBlock,
-    };
     let offset = |offset: i32| offset.max(0) as usize;
     let before = smart_typing::TextWithSelection::new(text, offset(anchor), offset(cursor));
-    match smart_typing::effect_of_markdown_key(&before, key, place) {
-        None => unchanged,
-        Some(smart_typing::EffectOfMarkdownKey::FinishBlock) => ui::TextAfterMarkdownKey {
-            effect: ui::MarkdownKeyEffect::FinishBlock,
-            ..unchanged
-        },
-        Some(smart_typing::EffectOfMarkdownKey::ChangeText(after)) => {
-            let change = smart_typing::replacement_between(text, &after.text);
-            ui::TextAfterMarkdownKey {
-                effect: ui::MarkdownKeyEffect::ChangeText,
-                replace_start: change.start as i32,
-                replace_end: change.end as i32,
-                replacement: change.replacement.into(),
-                anchor: after.anchor as i32,
-                cursor: after.cursor as i32,
-            }
-        }
+    let Some(after) = smart_typing::text_after_markdown_key(&before, key) else {
+        return unchanged;
+    };
+    let change = smart_typing::replacement_between(text, &after.text);
+    ui::TextAfterMarkdownKey {
+        effect: ui::MarkdownKeyEffect::ChangeText,
+        replace_start: change.start as i32,
+        replace_end: change.end as i32,
+        replacement: change.replacement.into(),
+        anchor: after.anchor as i32,
+        cursor: after.cursor as i32,
     }
 }
 

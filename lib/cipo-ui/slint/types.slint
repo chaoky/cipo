@@ -153,17 +153,17 @@ export struct TextBlock {
     // The first line of the source it's made from, and how many there are.
     line: int,
     lines: int,
+    // The first line of the block after it, or -1 at the end.
+    next-block-line: int,
+    // The first line of the block after what goes along when it's dragged, or -1 at the end. A heading takes
+    // its section, and a list item the items indented under it.
+    first-line-after-section: int,
 }
-
-// Where a key that helps with markdown was pressed: in a note's source, or in one block shown as it looks.
-export enum PlaceOfTyping { note-source, rendered-list-item, rendered-block }
 
 export enum MarkdownKeyEffect {
     // The key types or moves as it always does.
     none,
     change-text,
-    // Editing the block ends, with what's typed so far.
-    finish-block,
 }
 
 // What a key does to a text field: the bytes from replace-start to replace-end give way to replacement,
@@ -550,13 +550,17 @@ export global Cipo {
     in property <string> about-text;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
-    // A block of a note edited where it's shown, as it looks, without its markdown marks.
-    in property <int> block-line: -1;
-    in property <string> block-text;
-    callback edit-block(line: int, lines: int);
-    callback block-done(text: string);
-    callback block-cancelled();
     callback edit-text();
+    // A block of a note dragged by its handle, by its first line, or -1. A heading takes its section along.
+    in-out property <int> section-dragged-from-line: -1;
+    // The first line after what's dragged along with it, or -1 at the end.
+    in-out property <int> section-dragged-until-line: -1;
+    // The pointer while it drags, from the top of the window.
+    in-out property <length> section-drag-pointer-y;
+    // The block that it would go in front of, by its first line: -1 for the end, -2 for nowhere yet.
+    in-out property <int> section-drop-before-line: -2;
+    // It was let go there.
+    callback move-section(from-line: int, before-line: int);
     callback tick(line: int);
     // The source of a note is open for editing.
     in property <bool> writing;
@@ -576,9 +580,7 @@ export global Cipo {
     // items in, and brackets, backticks and bold come in pairs.
     // Types into the field with the keyboard as if the user had, which keeps its undo.
     callback type-into-focused-field(text: string);
-    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string, shift: bool, place: PlaceOfTyping) -> TextAfterMarkdownKey;
-    // A block's text in colours while it's typed where it's shown.
-    pure callback colors-of-typed-block(text: string) -> styled-text;
+    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string, shift: bool) -> TextAfterMarkdownKey;
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;

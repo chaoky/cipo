@@ -14,7 +14,7 @@ model, view, rules, undo and files, with a stand-in for Rex and the programs it 
 ## Demo notes
 
 A note in `mock/demo-notes` is only in the mock when the page's address asks for it by its ID, as
-`?open-demo-note=try-the-editor` does. It's added to the example and opened for editing, so a pull request's
+`?open-demo-note=try-the-editor` does. It's added to the example and opened as it looks, so a pull request's
 page can start its demo on the note it shows off, while every other demo starts as usual.
 
 ## Loop

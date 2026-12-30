@@ -8,7 +8,7 @@ use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{
     ComponentHandle, LogicalPosition,
-    platform::{Key, WindowEvent},
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{
     cell::Cell,
@@ -35,17 +35,11 @@ fn a_text_with_a_link_can_be_double_clicked_and_the_link_still_leads_on() {
     shop.click(place(200.));
     assert!(!cipo.get_writing(), "two slow clicks aren't a double click");
     shop.click(place(200.));
-    // The block is edited as it looks, in place, and not as markdown source.
-    assert!(!cipo.get_writing() && cipo.get_block_line() >= 0);
-    shop.write("!");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
-    assert!(
-        shop.body("a").ends_with("more of it!"),
-        "{}",
-        shop.body("a")
-    );
-    assert_eq!(cipo.get_block_line(), -1);
+    // The source, marks and all, with the cursor on the line that was clicked.
+    assert!(cipo.get_writing());
+    assert_eq!(cipo.get_draft(), "See [Beta](node:b) and more of it");
+    shop.keys(&[Key::Escape]);
+    assert!(!cipo.get_writing());
     mock_elapsed_time(PAUSE);
 
     shop.click(place(45.));
@@ -762,9 +756,9 @@ fn a_text_that_is_opened_while_a_name_is_stuck_gets_the_keyboard() {
     let place = LogicalPosition::new(at.x + 200., at.y + size.height / 2.);
     shop.click(place);
     shop.click(place);
+    assert!(cipo.get_writing());
     shop.write("kept");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
+    mock_elapsed_time(SAVED);
     assert!(shop.body("a").contains("kept"), "{}", shop.body("a"));
     assert_eq!(cipo.get_name(), "Mine");
 }
@@ -946,28 +940,51 @@ fn in_the_source_the_marks_show_fully_only_on_the_line_with_the_cursor() {
 }
 
 #[test]
-fn a_list_item_edited_as_it_looks_goes_on_in_new_items_until_one_is_empty() {
+fn a_block_dragged_by_its_handle_goes_where_it_is_let_go_and_escape_leaves_it() {
     let shop = open();
     shop.app.send(Message::Open("t".into()));
     mock_elapsed_time(FRAME);
-    let first_item = {
+    let handles =
+        || ElementHandle::find_by_accessible_label(shop.app.window(), "Drag to move this block");
+    assert_eq!(handles().count(), 2, "one for each task");
+    let first_handle = centre(&handles().next().unwrap());
+    let below_the_second_item = {
         let mut texts = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText");
-        let text = texts.next().unwrap();
-        let (at, size) = (text.absolute_position(), text.size());
-        LogicalPosition::new(at.x + 10., at.y + size.height / 2.)
+        let second = texts.nth(1).unwrap();
+        let (at, size) = (second.absolute_position(), second.size());
+        LogicalPosition::new(at.x + 10., at.y + size.height * 0.8)
     };
-    shop.click(first_item);
-    shop.click(first_item);
-    assert!(shop.cipo().get_block_line() == 0, "edited where it's shown");
-    shop.write(" **bold**");
-    shop.keys(&[Key::Return]);
-    shop.write("Four");
-    shop.keys(&[Key::Return]);
-    assert_eq!(shop.body("t"), "- [ ] One\n- [x] Two", "not yet");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
-    assert_eq!(shop.cipo().get_block_line(), -1);
-    assert_eq!(shop.body("t"), "- [ ] One **bold**\n- [ ] Four\n- [x] Two");
+    let button = PointerEventButton::Left;
+    let drag = |escape: bool| {
+        shop.send(WindowEvent::PointerMoved {
+            position: first_handle,
+        });
+        shop.send(WindowEvent::PointerPressed {
+            position: first_handle,
+            button,
+        });
+        for step in 1..=4 {
+            let share = step as f32 / 4.;
+            let y = first_handle.y + (below_the_second_item.y - first_handle.y) * share;
+            let position = LogicalPosition::new(first_handle.x, y);
+            shop.send(WindowEvent::PointerMoved { position });
+            mock_elapsed_time(FRAME);
+        }
+        assert!(shop.cipo().get_section_dragged_from_line() == 0 || escape);
+        if escape {
+            assert_eq!(shop.cipo().get_section_dragged_from_line(), 0);
+            shop.keys(&[Key::Escape]);
+        }
+        let position = LogicalPosition::new(first_handle.x, below_the_second_item.y);
+        shop.send(WindowEvent::PointerReleased { position, button });
+        mock_elapsed_time(FRAME);
+    };
+
+    drag(true);
+    assert_eq!(shop.body("t"), "- [ ] One\n- [x] Two", "Escape leaves it");
+    assert_eq!(shop.cipo().get_section_dragged_from_line(), -1);
+    drag(false);
+    assert_eq!(shop.body("t"), "- [x] Two\n- [ ] One");
 }
 
 #[test]

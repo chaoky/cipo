@@ -32,26 +32,10 @@ enum Ink {
 
 type Piece<'a> = (Ink, &'a str);
 
-/// On which lines the marks show fully.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LinesWithFullMarks {
-    /// For a short text that's all being edited, such as one block.
-    Every,
-    /// The line with the cursor, by its number from 0.
-    OnlyCursorLine(usize),
-}
-
-impl LinesWithFullMarks {
-    fn shows_full_marks_on(self, line: usize) -> bool {
-        match self {
-            Self::Every => true,
-            Self::OnlyCursorLine(cursor_line) => line == cursor_line,
-        }
-    }
-}
-
-pub(crate) fn styled(text: &str, theme: &Theme, full_marks: LinesWithFullMarks) -> StyledText {
-    let markdown = markdown(text, &|ink| color(ink, theme), full_marks);
+/// The source in colours. Its marks show fully on the line with the cursor, by its number from 0, and are faint
+/// on the others.
+pub(crate) fn styled(text: &str, theme: &Theme, line_with_cursor: usize) -> StyledText {
+    let markdown = markdown(text, &|ink| color(ink, theme), line_with_cursor);
     // Without colours, but still the right text.
     StyledText::from_markdown(&markdown).unwrap_or_else(|_| StyledText::from_plain_text(text))
 }
@@ -72,12 +56,12 @@ fn color(ink: Ink, theme: &Theme) -> Color {
     }
 }
 
-fn markdown(text: &str, color: &impl Fn(Ink) -> Color, full_marks: LinesWithFullMarks) -> String {
+fn markdown(text: &str, color: &impl Fn(Ink) -> Color, line_with_cursor: usize) -> String {
     let mut in_code = false;
     let lines = text.split('\n').enumerate().map(|(number, line)| {
         let pieces = pieces(line, in_code);
         in_code ^= is_fence(line);
-        let faint = !full_marks.shows_full_marks_on(number);
+        let faint = number != line_with_cursor;
         let pieces = pieces.map(|piece| fainter_off_cursor_line(piece, faint));
         let line: String = pieces.map(|piece| colored(piece, color)).collect();
         // Markdown would end the paragraph at an empty line.
@@ -230,11 +214,7 @@ mod tests {
     }
 
     fn is_read(text: &str) -> bool {
-        let markdown = markdown(
-            text,
-            &|_| Color::from_rgb_u8(1, 2, 3),
-            LinesWithFullMarks::Every,
-        );
+        let markdown = markdown(text, &|_| Color::from_rgb_u8(1, 2, 3), 0);
         StyledText::from_markdown(&markdown).is_ok()
     }
 
@@ -307,7 +287,7 @@ mod tests {
             _ => Color::from_rgb_u8(9, 9, 9),
         };
         let text = "**One**\n[Two](node:b)";
-        let on_first_line = markdown(text, &color_of, LinesWithFullMarks::OnlyCursorLine(0));
+        let on_first_line = markdown(text, &color_of, 0);
         let (first, second) = on_first_line.split_once('\n').unwrap();
         assert!(
             first.contains("#010101") && !first.contains("#020202"),
@@ -321,8 +301,6 @@ mod tests {
             second.contains("<u><font color=\"#030303\">Two</font></u>"),
             "{second}"
         );
-        let everywhere = markdown(text, &color_of, LinesWithFullMarks::Every);
-        assert!(!everywhere.contains("#020202"), "{everywhere}");
         assert!(StyledText::from_markdown(&on_first_line).is_ok());
     }
 
@@ -339,8 +317,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let long = "- [ ] **Cards** with `code` and a [link](node:card), on and on. ".repeat(4);
         let source = format!("# Title\n\n  {long}\n\n\n```\nfn a() {{}}\n```\n{long}\nEnd\n");
-        let cursor_on_title = LinesWithFullMarks::OnlyCursorLine(0);
-        let markdown = markdown(&source, &|_| Color::from_rgb_u8(1, 2, 3), cursor_on_title);
+        let markdown = markdown(&source, &|_| Color::from_rgb_u8(1, 2, 3), 0);
         let layers = Layers::new().unwrap();
         layers.set_source(source.into());
         layers.set_colors(StyledText::from_markdown(&markdown).unwrap());

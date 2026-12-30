@@ -18,16 +18,6 @@ pub(crate) struct Typing {
     pub editing: Option<Editing>,
     /// Notes whose text was opened, by ID. Each is kept until its file has it.
     pub drafts: BTreeMap<String, Draft>,
-    /// One block of a note that's edited where it's shown, without its markdown marks.
-    pub block: Option<BlockEdit>,
-}
-
-/// A block of a note, by its lines in the note's text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BlockEdit {
-    pub node: String,
-    pub line: usize,
-    pub lines: usize,
 }
 
 /// A name that's being edited.

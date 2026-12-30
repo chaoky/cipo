@@ -20,17 +20,6 @@ pub(crate) enum MarkdownTypingKey {
     Letter(char),
 }
 
-/// Where the key was pressed, which decides what Enter does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlaceOfTyping {
-    /// The whole source of a note, marks and all.
-    NoteSource,
-    /// One list item shown as it looks, without its mark. Each of its lines becomes an item.
-    RenderedListItem,
-    /// Any other block shown as it looks, such as a paragraph or a heading.
-    RenderedBlock,
-}
-
 /// The part of a text that changes, and what goes in its place: how the field carries out a change, so
 /// that it's typed as any other text and the field's undo keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,39 +54,21 @@ pub(crate) fn replacement_between(before: &str, after: &str) -> ReplacementInTex
     }
 }
 
-/// What the key does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum EffectOfMarkdownKey {
-    /// The text becomes this.
-    ChangeText(TextWithSelection),
-    /// Editing the block ends, with what was typed so far.
-    FinishBlock,
-}
-
-pub(crate) fn effect_of_markdown_key(
+/// The text and selection after the key, in the source of a note.
+pub(crate) fn text_after_markdown_key(
     before: &TextWithSelection,
     key: MarkdownTypingKey,
-    place: PlaceOfTyping,
-) -> Option<EffectOfMarkdownKey> {
+) -> Option<TextWithSelection> {
     let before = &before.on_letter_boundaries();
-    let change = match (key, place) {
-        (MarkdownTypingKey::Enter, PlaceOfTyping::NoteSource) => continue_list_on_enter(before),
-        (MarkdownTypingKey::Enter, PlaceOfTyping::RenderedListItem) => {
-            return add_list_item_or_finish_on_enter(before);
-        }
-        (MarkdownTypingKey::Enter, PlaceOfTyping::RenderedBlock) => None,
-        (MarkdownTypingKey::Tab, PlaceOfTyping::NoteSource) => indent_selected_list_items(before),
-        (MarkdownTypingKey::ShiftTab, PlaceOfTyping::NoteSource) => {
-            outdent_selected_list_items(before)
-        }
-        (MarkdownTypingKey::Tab | MarkdownTypingKey::ShiftTab, _) => None,
-        (MarkdownTypingKey::Backspace, PlaceOfTyping::NoteSource) => {
+    match key {
+        MarkdownTypingKey::Enter => continue_list_on_enter(before),
+        MarkdownTypingKey::Tab => indent_selected_list_items(before),
+        MarkdownTypingKey::ShiftTab => outdent_selected_list_items(before),
+        MarkdownTypingKey::Backspace => {
             remove_list_mark_on_backspace(before).or_else(|| remove_empty_pair_on_backspace(before))
         }
-        (MarkdownTypingKey::Backspace, _) => remove_empty_pair_on_backspace(before),
-        (MarkdownTypingKey::Letter(letter), _) => type_pairing_letter(before, letter),
-    };
-    change.map(EffectOfMarkdownKey::ChangeText)
+        MarkdownTypingKey::Letter(letter) => type_pairing_letter(before, letter),
+    }
 }
 
 impl TextWithSelection {
@@ -206,23 +177,6 @@ fn end_empty_list_item(
         &typed.text[line.end..]
     );
     TextWithSelection::collapsed(text, line.start + new_line.len())
-}
-
-/// In a list item shown as it looks, a new line is a new item. Enter on an empty line has nothing to add, so
-/// it ends the editing, and the empty line is dropped with the other empty ones.
-fn add_list_item_or_finish_on_enter(before: &TextWithSelection) -> Option<EffectOfMarkdownKey> {
-    let typed = before.without_selection();
-    let line = LineAround::cursor(&typed.text, typed.cursor);
-    if line.content(&typed.text).trim().is_empty() {
-        return Some(EffectOfMarkdownKey::FinishBlock);
-    }
-    let text = format!(
-        "{}\n{}",
-        &typed.text[..typed.cursor],
-        &typed.text[typed.cursor..]
-    );
-    let new_item = TextWithSelection::collapsed(text, typed.cursor + 1);
-    Some(EffectOfMarkdownKey::ChangeText(new_item))
 }
 
 // Tab and Shift+Tab
@@ -662,7 +616,6 @@ impl TaskBox {
 mod tests {
     use super::*;
     use MarkdownTypingKey::*;
-    use PlaceOfTyping::*;
 
     /// A text with `|` for the cursor, or two of them around the selection, from the first to the second.
     fn marked(text_with_cursor: &str) -> TextWithSelection {
@@ -684,14 +637,7 @@ mod tests {
     }
 
     fn typed_in_source(before: &str, key: MarkdownTypingKey) -> Option<String> {
-        typed_in(before, key, NoteSource)
-    }
-
-    fn typed_in(before: &str, key: MarkdownTypingKey, place: PlaceOfTyping) -> Option<String> {
-        match effect_of_markdown_key(&marked(before), key, place)? {
-            EffectOfMarkdownKey::ChangeText(after) => Some(shown(&after)),
-            EffectOfMarkdownKey::FinishBlock => Some("finished".into()),
-        }
+        Some(shown(&text_after_markdown_key(&marked(before), key)?))
     }
 
     #[test]
@@ -821,39 +767,21 @@ mod tests {
 
     #[test]
     fn backspace_in_an_empty_pair_takes_both_marks_away() {
-        let backspace = |before, place| typed_in(before, Backspace, place);
-        assert_eq!(backspace("See [|]", NoteSource).unwrap(), "See |");
-        assert_eq!(backspace("**|**", RenderedBlock).unwrap(), "*|*");
-        assert_eq!(backspace("`|`", RenderedListItem).unwrap(), "|");
-        assert_eq!(backspace("[a|]", NoteSource), None);
-        assert_eq!(backspace("|[]|", NoteSource), None);
-        assert_eq!(backspace("```\nf(|)", NoteSource), None, "in code");
-    }
-
-    #[test]
-    fn enter_in_a_list_item_shown_as_it_looks_adds_an_item_until_one_is_left_empty() {
-        let enter = |before, place| typed_in(before, Enter, place);
-        assert_eq!(
-            enter("Connect it|", RenderedListItem).unwrap(),
-            "Connect it\n|"
-        );
-        assert_eq!(
-            enter("Connect it\n|", RenderedListItem).unwrap(),
-            "finished"
-        );
-        assert_eq!(enter("A paragraph|", RenderedBlock), None);
-        assert_eq!(typed_in("- a|", Tab, RenderedListItem), None);
+        let backspace = |before| typed_in_source(before, Backspace);
+        assert_eq!(backspace("See [|]").unwrap(), "See |");
+        assert_eq!(backspace("**|**").unwrap(), "*|*");
+        assert_eq!(backspace("`|`").unwrap(), "|");
+        assert_eq!(backspace("[a|]"), None);
+        assert_eq!(backspace("|[]|"), None);
+        assert_eq!(backspace("```\nf(|)"), None, "in code");
     }
 
     #[test]
     fn offsets_from_the_ui_are_kept_inside_the_text() {
         let inside_a_letter = TextWithSelection::new("- é", 3, 3);
-        let after = effect_of_markdown_key(&inside_a_letter, Enter, NoteSource);
-        let Some(EffectOfMarkdownKey::ChangeText(after)) = after else {
-            panic!("{after:?}");
-        };
+        let after = text_after_markdown_key(&inside_a_letter, Enter).expect("a new item");
         assert_eq!(shown(&after), "- \n- |é");
         let past_the_end = TextWithSelection::new("- a", 99, 99);
-        assert!(effect_of_markdown_key(&past_the_end, Enter, NoteSource).is_some());
+        assert!(text_after_markdown_key(&past_the_end, Enter).is_some());
     }
 }

@@ -9,3 +9,7 @@ title = "Try the editor"
 - [x] Refund to the same card
 
 Notes for the `checkout` page go here.
+
+## Shipping
+- [ ] Pick a carrier
+- Orders leave on weekdays

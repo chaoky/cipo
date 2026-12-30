@@ -53,14 +53,12 @@ pub enum Message {
     },
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
-    /// Edits this block of the selected note where it's shown.
-    EditBlock {
-        line: usize,
-        lines: usize,
+    /// The block of the selected note that starts on this line was dragged in front of the block that starts
+    /// on `before_line`, or to the end. A heading takes its section along.
+    MoveSection {
+        from_line: usize,
+        before_line: Option<usize>,
     },
-    /// The block says this now.
-    BlockDone(String),
-    BlockCancelled,
     /// A card was dragged this far on the map, in the map's own pixels.
     PlaceCard {
         node: String,
@@ -382,11 +380,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         } => return add_edge_after_card_dot_drop(from_node, to_node, kind),
         Message::Minute(now) => return auto_sleep::tick(model, now),
         Message::PlaceCard { node, dx, dy } => return place_card(model, node, dx, dy),
-        Message::EditBlock { line, lines } => {
-            return crate::editing::update::edit_block(model, line, lines);
-        }
-        Message::BlockDone(text) => return crate::editing::update::block_done(model, &text),
-        Message::BlockCancelled => model.typing.block = None,
+        Message::MoveSection {
+            from_line,
+            before_line,
+        } => return crate::editing::update::move_section(model, from_line, before_line),
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
@@ -433,7 +430,7 @@ impl Message {
             | Self::Rename { .. }
             | Self::EditText(_)
             | Self::Tick(_)
-            | Self::EditBlock { .. }
+            | Self::MoveSection { .. }
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -448,8 +445,6 @@ impl Message {
             | Self::Undo
             | Self::Minute(_)
             | Self::PlaceCard { .. }
-            | Self::BlockDone(_)
-            | Self::BlockCancelled
             | Self::SaveSettings(_)
             | Self::HideNotice
             | Self::Settled

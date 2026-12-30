@@ -10,7 +10,16 @@ use std::{
 
 pub(crate) fn blocks(markdown: &str) -> Vec<TextBlock> {
     let mut lines = markdown.lines().enumerate().peekable();
-    iter::from_fn(|| next_block(&mut lines)).collect()
+    let mut blocks: Vec<TextBlock> = iter::from_fn(|| next_block(&mut lines)).collect();
+    let all: Vec<&str> = markdown.lines().collect();
+    let line_of =
+        |blocks: &[TextBlock], block: usize| blocks.get(block).map_or(-1, |found| found.line);
+    for block in 0..blocks.len() {
+        let after_section = last_block_of_section(&blocks, &all, block) + 1;
+        blocks[block].next_block_line = line_of(&blocks, block + 1);
+        blocks[block].first_line_after_section = line_of(&blocks, after_section);
+    }
+    blocks
 }
 
 fn next_block(lines: &mut Peekable<Enumerate<Lines>>) -> Option<TextBlock> {
@@ -72,68 +81,97 @@ pub(crate) fn ticked(text: &str, line: usize) -> Option<String> {
     Some(format!("{before}{mark}{after}"))
 }
 
-/// What a block says, without the marks around it: a heading without its `#`, a task without its box. It's
-/// what the user edits in place, with what's within a line, such as bold, still written as markdown.
-pub(crate) fn inside(text: &str, line: usize, lines: usize) -> Option<String> {
-    let own: Vec<&str> = text.lines().skip(line).take(lines).collect();
-    let first = own.first()?;
-    if is_fence(first) {
-        return Some(own[1..own.len().saturating_sub(1)].join("\n"));
-    }
-    Some(match marked(first) {
-        Some((_, rest)) => rest.to_owned(),
-        None => own
+/// The text with the block that starts on `from_line` moved in front of the block that starts on
+/// `before_line`, or to the end. A heading takes its section along: what's under it, up to the next heading
+/// as big or bigger. A list item takes the items indented under it. The blank lines inside what moves stay as
+/// they were; blocks that only now meet get one between them, so that two paragraphs never run into one,
+/// unless both are list items. `None` when nothing would move.
+pub(crate) fn with_section_moved(
+    text: &str,
+    from_line: usize,
+    before_line: Option<usize>,
+) -> Option<String> {
+    let blocks = blocks(text);
+    let all: Vec<&str> = text.lines().collect();
+    let start_of = |block: usize| blocks[block].line as usize;
+    let end_of =
+        |block: usize| ((blocks[block].line + blocks[block].lines) as usize).min(all.len());
+    let first = blocks
+        .iter()
+        .position(|block| block.line as usize == from_line)?;
+    let last = last_block_of_section(&blocks, &all, first);
+    let target = match before_line {
+        Some(line) => blocks
             .iter()
-            .map(|line| line.trim())
-            .collect::<Vec<_>>()
-            .join("\n"),
-    })
+            .position(|block| block.line as usize == line)?,
+        None => blocks.len(),
+    };
+    if (first..=last + 1).contains(&target) {
+        return None;
+    }
+    let section = first..=last;
+    let mut order: Vec<usize> = (0..blocks.len())
+        .filter(|block| !section.contains(block))
+        .collect();
+    let place = order
+        .iter()
+        .position(|&block| block == target)
+        .unwrap_or(order.len());
+    order.splice(place..place, section);
+
+    let is_list_item = |block: usize| {
+        matches!(
+            blocks[block].kind,
+            BlockKind::Bullet | BlockKind::Task | BlockKind::Done
+        )
+    };
+    let mut lines: Vec<&str> = all[..start_of(0)].to_vec();
+    for (place, &block) in order.iter().enumerate() {
+        if let Some(&before) = place.checked_sub(1).and_then(|place| order.get(place)) {
+            if block == before + 1 {
+                lines.extend(&all[end_of(before)..start_of(block)]);
+            } else if !(is_list_item(before) && is_list_item(block)) {
+                lines.push("");
+            }
+        }
+        lines.extend(&all[start_of(block)..end_of(block)]);
+    }
+    lines.extend(&all[end_of(blocks.len() - 1)..]);
+    let end = if text.ends_with('\n') { "\n" } else { "" };
+    Some(lines.join("\n") + end)
 }
 
-/// The text with this block saying `new` instead, in its own marks. More lines in a list item make more
-/// items, with empty boxes for tasks, and a heading stays on one line.
-pub(crate) fn with_inside(text: &str, line: usize, lines: usize, new: &str) -> Option<String> {
-    let all: Vec<&str> = text.lines().collect();
-    let first = *all.get(line)?;
-    let indent = &first[..first.len() - first.trim_start().len()];
-    let mark = |kind| match kind {
-        BlockKind::Task | BlockKind::Done => "- [ ] ",
-        _ => "- ",
+/// The last block that goes along with this one when it moves.
+fn last_block_of_section(blocks: &[TextBlock], all: &[&str], first: usize) -> usize {
+    let line = |block: usize| {
+        all.get(blocks[block].line as usize)
+            .copied()
+            .unwrap_or_default()
     };
-    let new_lines: Vec<String> = match marked(first) {
-        _ if is_fence(first) => {
-            let fence = [first.to_owned()];
-            let close = [all.get(line + lines - 1)?.to_string()];
-            fence
-                .into_iter()
-                .chain(new.lines().map(str::to_owned))
-                .chain(close)
-                .collect()
-        }
-        Some((BlockKind::Heading, rest)) => {
-            let mark = &first.trim_start()[..first.trim_start().len() - rest.len()];
-            vec![format!(
-                "{indent}{mark}{}",
-                new.split_whitespace().collect::<Vec<_>>().join(" ")
-            )]
-        }
-        Some((kind, rest)) => {
-            let own = &first.trim_start()[..first.trim_start().len() - rest.len()];
-            let mut items = new.lines().filter(|item| !item.trim().is_empty());
-            let head = items.next().unwrap_or_default();
-            let head = format!("{indent}{own}{head}");
-            let more = items.map(|item| format!("{indent}{}{}", mark(kind), item.trim()));
-            std::iter::once(head).chain(more).collect()
-        }
-        None => new.lines().map(|line| format!("{indent}{line}")).collect(),
+    let indent = |block: usize| line(block).len() - line(block).trim_start().len();
+    let heading_size = |block: usize| {
+        (blocks[block].kind == BlockKind::Heading).then(|| {
+            line(block)
+                .trim_start()
+                .chars()
+                .take_while(|&c| c == '#')
+                .count()
+        })
     };
-    let before = all[..line].iter().map(|line| line.to_string());
-    let after = all[(line + lines).min(all.len())..]
-        .iter()
-        .map(|line| line.to_string());
-    let joined: Vec<String> = before.chain(new_lines).chain(after).collect();
-    let end = if text.ends_with('\n') { "\n" } else { "" };
-    Some(joined.join("\n") + end)
+    let goes_along = |block: usize| match (blocks[first].kind, heading_size(first)) {
+        (_, Some(size)) => heading_size(block).is_none_or(|other| other > size),
+        (BlockKind::Bullet | BlockKind::Task | BlockKind::Done, _) => {
+            matches!(
+                blocks[block].kind,
+                BlockKind::Bullet | BlockKind::Task | BlockKind::Done
+            ) && indent(block) > indent(first)
+        }
+        _ => false,
+    };
+    (first + 1..blocks.len())
+        .take_while(|&block| goes_along(block))
+        .last()
+        .unwrap_or(first)
 }
 
 fn is_fence(line: &str) -> bool {
@@ -190,33 +228,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_block_is_edited_without_its_marks_and_gets_them_back() {
-        let text =
-            "## Where it stopped\nThe **template** is\nready.\n\n- [ ] Connect it\n- Plain\n";
-        assert_eq!(inside(text, 0, 1).unwrap(), "Where it stopped");
-        assert_eq!(inside(text, 1, 2).unwrap(), "The **template** is\nready.");
-        assert_eq!(inside(text, 4, 1).unwrap(), "Connect it");
+    fn a_heading_moves_with_its_section_and_paragraphs_stay_apart() {
+        let text = "# Plan\nIntro\n\n## One\nFirst\n\n### Detail\nDeep\n\n## Two\nSecond\n";
+        assert_eq!(
+            with_section_moved(text, 9, Some(3)).unwrap(),
+            "# Plan\nIntro\n\n## Two\nSecond\n\n## One\nFirst\n\n### Detail\nDeep\n"
+        );
+        assert_eq!(
+            with_section_moved(text, 3, None).unwrap(),
+            "# Plan\nIntro\n\n## Two\nSecond\n\n## One\nFirst\n\n### Detail\nDeep\n"
+        );
+        // Into itself, or where it already is.
+        assert_eq!(with_section_moved(text, 3, Some(6)), None);
+        assert_eq!(with_section_moved(text, 3, Some(9)), None);
+        assert_eq!(with_section_moved(text, 3, Some(3)), None);
+        assert_eq!(with_section_moved(text, 9, None), None);
+        // Only a block that starts there moves.
+        assert_eq!(
+            with_section_moved(text, 4, Some(0)),
+            Some("First\n\n# Plan\nIntro\n\n## One\n\n### Detail\nDeep\n\n## Two\nSecond\n".into())
+        );
+        assert_eq!(with_section_moved(text, 5, Some(0)), None);
+        let sections: Vec<_> = blocks(text)
+            .iter()
+            .map(|block| {
+                (
+                    block.line,
+                    block.next_block_line,
+                    block.first_line_after_section,
+                )
+            })
+            .collect();
+        assert_eq!(
+            sections,
+            [
+                (0, 1, -1),
+                (1, 3, 3),
+                (3, 4, 9),
+                (4, 6, 6),
+                (6, 7, 9),
+                (7, 9, 9),
+                (9, 10, -1),
+                (10, -1, -1)
+            ]
+        );
+    }
 
-        let heading = with_inside(text, 0, 1, "Where it is\nnow").unwrap();
-        assert!(
-            heading.starts_with("## Where it is now\nThe **template**"),
-            "{heading}"
-        );
-        let task = with_inside(text, 4, 1, "Connect it\nSend it").unwrap();
-        assert!(
-            task.contains("- [ ] Connect it\n- [ ] Send it\n- Plain\n"),
-            "{task}"
-        );
-        let paragraph = with_inside(text, 1, 2, "All **done**.").unwrap();
+    #[test]
+    fn a_list_item_moves_with_the_items_under_it_and_stays_in_its_list() {
+        let text = "- [ ] One\n  - a\n  - b\n- [x] Two\n- Three\n\nAfter";
         assert_eq!(
-            paragraph,
-            "## Where it stopped\nAll **done**.\n\n- [ ] Connect it\n- Plain\n"
+            with_section_moved(text, 0, Some(4)).unwrap(),
+            "- [x] Two\n- [ ] One\n  - a\n  - b\n- Three\n\nAfter"
         );
-        let code = "```rust\nfn a() {}\n```\n";
-        assert_eq!(inside(code, 0, 3).unwrap(), "fn a() {}");
         assert_eq!(
-            with_inside(code, 0, 3, "fn b() {}").unwrap(),
-            "```rust\nfn b() {}\n```\n"
+            with_section_moved(text, 4, None).unwrap(),
+            "- [ ] One\n  - a\n  - b\n- [x] Two\n\nAfter\n\n- Three"
+        );
+        let code = "```\nfn a() {}\n```\n- Last\n";
+        assert_eq!(
+            with_section_moved(code, 3, Some(0)).unwrap(),
+            "- Last\n\n```\nfn a() {}\n```\n"
         );
     }
 

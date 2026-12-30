@@ -32,7 +32,7 @@ pub fn start() {
     let app = open(Path::new(PROJECT)).expect("the example can't be opened");
     #[cfg(target_arch = "wasm32")]
     if let Some(note) = demo_note_in_address(&address_query()) {
-        open_demo_note_for_editing(&app, Path::new(PROJECT), note)
+        open_demo_note_as_it_looks(&app, Path::new(PROJECT), note)
             .expect("the demo note can't be added");
     }
     app.window().run().expect("the window can't run");
@@ -50,15 +50,15 @@ pub fn demo_note_in_address(query: &str) -> Option<&'static str> {
     DEMO_NOTES.iter().map(|(id, _)| *id).find(|id| *id == asked)
 }
 
-/// Adds a demo note to the example and opens its text, as a page that shows off the editor wants.
-pub fn open_demo_note_for_editing(app: &App, folder: &Path, id: &str) -> Result<()> {
+/// Adds a demo note to the example and opens it as it looks, as a page that shows off the editor wants. A
+/// double click opens its source.
+pub fn open_demo_note_as_it_looks(app: &App, folder: &Path, id: &str) -> Result<()> {
     let Some((_, bytes)) = DEMO_NOTES.iter().find(|(note, _)| *note == id) else {
         return Ok(());
     };
     write_file(&folder.join(".cipo/nodes").join(format!("{id}.md")), bytes)?;
     app.reload();
     app.send(Message::Open(id.into()));
-    app.send(Message::EditText(None));
     Ok(())
 }
 
