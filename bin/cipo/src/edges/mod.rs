@@ -8,8 +8,8 @@ use crate::{
     model::Model, model::RenamedKind, search, update::Effect,
 };
 use cipo_core::{
-    AppliedChange, Command, Edge, EdgeDirection, EdgeLinePattern, EdgeStyle, Graph, Link, NewEdge,
-    Node, OtherEnd, Project, is_same_kind, label, offers, renamed,
+    AppliedChange, Command, Edge, EdgeColor, EdgeDirection, EdgeLinePattern, EdgeStyle, Graph,
+    Link, NewEdge, Node, OtherEnd, Project, is_same_kind, label, offers, renamed,
 };
 
 pub(crate) struct Table {
@@ -83,6 +83,11 @@ pub enum TableMessage {
         kind: String,
         line: EdgeLinePattern,
     },
+    /// Another colour for a kind in use, from the table or the settings.
+    Recolor {
+        kind: String,
+        color: EdgeColor,
+    },
     /// Removes the edge of the row with this key.
     Remove(String),
     /// Edits the name of a kind in the row with this key.
@@ -93,7 +98,11 @@ impl TableMessage {
     pub fn ends_typing(&self) -> bool {
         matches!(
             self,
-            Self::Enter | Self::Restyle { .. } | Self::Remove(_) | Self::Rename(_)
+            Self::Enter
+                | Self::Restyle { .. }
+                | Self::Recolor { .. }
+                | Self::Remove(_)
+                | Self::Rename(_)
         )
     }
 
@@ -124,6 +133,10 @@ impl TableMessage {
             Self::Restyle { kind, line } => Self::Restyle {
                 kind: now(kind),
                 line,
+            },
+            Self::Recolor { kind, color } => Self::Recolor {
+                kind: now(kind),
+                color,
             },
             Self::Remove(key) => Self::Remove(row(key)),
             Self::Rename(key) => Self::Rename(row(key)),
@@ -182,8 +195,24 @@ pub(crate) fn update(model: &mut Model, message: TableMessage) -> Vec<Effect> {
         TableMessage::Flip => flip(model),
         TableMessage::ChooseLine(line) => model.table.link.line = Some(line),
         TableMessage::Restyle { kind, line } => {
-            let (name, line) = (None, Some(line));
-            return vec![Effect::Apply(Command::EditKind { kind, name, line })];
+            let (name, line, color) = (None, Some(line), None);
+            let edit = Command::EditKind {
+                kind,
+                name,
+                line,
+                color,
+            };
+            return vec![Effect::Apply(edit)];
+        }
+        TableMessage::Recolor { kind, color } => {
+            let (name, line, color) = (None, None, Some(color));
+            let edit = Command::EditKind {
+                kind,
+                name,
+                line,
+                color,
+            };
+            return vec![Effect::Apply(edit)];
         }
         TableMessage::Remove(key) => {
             let remove = link_of(&key).map(Command::RemoveEdge);

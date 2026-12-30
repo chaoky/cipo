@@ -35,6 +35,12 @@ export enum Pattern { solid, dashes, dash-dot, short-dashes, long-dashes, dense-
 
 export enum Hue { rose, lavender, orange, green, yellow, pink, blue }
 
+// A colour that a kind of edge can be given, with the name that `cipo.toml` and the user know it by.
+export struct EdgeColorChoice {
+    hue: Hue,
+    label: string,
+}
+
 // A kind of edge. The name is what the files say.
 export struct EdgeKind {
     name: string,
@@ -295,6 +301,18 @@ export global Cipo {
     callback remove-edge(row: string);
     callback rename-kind(row: string);
     callback restyle(kind: string, line: Pattern);
+    // Another colour for a kind in use, from the edges table or the settings.
+    callback recolor(kind: string, color: Hue);
+    // Every colour that a kind of edge can have, in the order that new kinds are given them.
+    out property <[EdgeColorChoice]> edge-color-choices: [
+        { hue: Hue.rose, label: "Rose" },
+        { hue: Hue.lavender, label: "Lavender" },
+        { hue: Hue.orange, label: "Orange" },
+        { hue: Hue.green, label: "Green" },
+        { hue: Hue.yellow, label: "Yellow" },
+        { hue: Hue.pink, label: "Pink" },
+        { hue: Hue.blue, label: "Blue" },
+    ];
 
     // The edge that the last row of the table adds.
     in property <bool> link-out;
