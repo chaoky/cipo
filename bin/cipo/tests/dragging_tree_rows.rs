@@ -113,10 +113,13 @@ fn a_pinned_node_shows_flat_above_the_tree_and_nowhere_in_it() {
     // The pin shows only on hover, so press it the way its click does.
     shop.cipo().invoke_pin("a".into());
     mock_elapsed_time(FRAME);
-    assert_eq!(
-        shop.row_keys(),
-        ["a", "b"],
-        "Beta is a root now, not under Alpha"
+    assert_eq!(shop.row_keys(), ["a"], "Beta isn't under Alpha any more");
+    let loose = shop.cipo().get_loose();
+    let beta_is_under_no_edges =
+        (0..loose.row_count()).any(|at| loose.row_data(at).is_some_and(|row| row.node.id == "b"));
+    assert!(
+        beta_is_under_no_edges,
+        "only Alpha led to Beta, so without Alpha it has no edges in the tree"
     );
     assert_eq!(shop.cipo().get_pinned_rows(), 1);
     let alpha = shop.cipo().get_rows().row_data(0).unwrap();
