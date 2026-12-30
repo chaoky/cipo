@@ -8,6 +8,7 @@ mod links;
 mod queue;
 mod render;
 mod screen;
+mod search;
 mod selection;
 mod stream;
 mod worker;

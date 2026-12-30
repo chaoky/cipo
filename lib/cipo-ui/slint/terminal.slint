@@ -1,6 +1,24 @@
 import { Theme } from "theme.slint";
 import { Keyboard, Cipo } from "types.slint";
-import { Press } from "parts.slint";
+import { Icon, Press } from "parts.slint";
+
+// One of the two arrows beside the terminal's search. A click leaves the keyboard with the terminal, so
+// the search can still be typed in.
+component TerminalSearchMatchButton inherits Press {
+    in property <image> icon;
+    keeps-typing: true;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: self.hovered ? Theme.hover : transparent;
+
+    Icon {
+        width: 11px;
+        height: 11px;
+        source: root.icon;
+        color: Theme.text;
+    }
+}
 
 // The live terminal. Rex runs it; this shows its rows and passes on keys and the mouse.
 export component Terminal inherits Rectangle {
@@ -147,11 +165,12 @@ export component Terminal inherits Rectangle {
         }
     }
 
-    // Ctrl+Shift+F. The keys stay with the terminal, which passes them to the search.
+    // Ctrl+Shift+F. The keys stay with the terminal, which passes them to the search. Every match is
+    // marked on the screen, and the search stays when another node's terminal is shown.
     if Cipo.find-shown: Rectangle {
         x: parent.width - self.width - 16px;
         y: 16px;
-        width: 320px;
+        width: 380px;
         height: 36px;
         background: Theme.stage;
         border-radius: 10px;
@@ -179,6 +198,24 @@ export component Terminal inherits Rectangle {
                 vertical-alignment: center;
                 font-size: 12px;
                 color: Theme.resting;
+            }
+
+            TerminalSearchMatchButton {
+                label: "Older match";
+                more: "Enter";
+                icon: @image-url("icons/up.svg");
+                clicked => {
+                    Cipo.go-to-terminal-search-match(true);
+                }
+            }
+
+            TerminalSearchMatchButton {
+                label: "Newer match";
+                more: "Shift+Enter";
+                icon: @image-url("icons/open.svg");
+                clicked => {
+                    Cipo.go-to-terminal-search-match(false);
+                }
             }
         }
     }
