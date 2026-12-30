@@ -63,9 +63,10 @@ export component Press inherits Rectangle {
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
     // It can be dragged: it tells how far it has gone while it's held further than a slip of the hand, and when
-    // it's let go there. With the keys held down at that moment.
+    // it's let go there. With the keys held down at that moment, and, while it moves, where the pointer is in the
+    // window.
     in property <bool> draggable;
-    callback drag-moved(dx: length, dy: length, keys-held: KeyboardModifiers);
+    callback drag-moved(dx: length, dy: length, keys-held: KeyboardModifiers, pointer-window-x: length, pointer-window-y: length);
     callback dropped(dx: length, dy: length, keys-held: KeyboardModifiers);
     // It was let go back within a slip of the hand, or the drag was cancelled.
     callback drag-cancelled();
@@ -164,7 +165,7 @@ export component Press inherits Rectangle {
                 self.is-dragged-past-a-slip = false;
             } else if (event.kind == PointerEventKind.move && self.pressed && self.is-past-a-slip) {
                 self.is-dragged-past-a-slip = true;
-                root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers);
+                root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.is-past-a-slip) {
                 self.is-dragged-past-a-slip = false;
                 root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers);

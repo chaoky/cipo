@@ -192,6 +192,47 @@ export component Map inherits Rectangle {
         }
     }
 
+    // A card itself held near an edge scrolls the map the same way, so that it can be placed out of view. The map
+    // moves under the still hand, so the card has gone further over the map, and the landing outline follows.
+    private property <string> dragged-card-node;
+    private property <length> dragged-card-pointer-window-x;
+    private property <length> dragged-card-pointer-window-y;
+    // How far the card has gone over the map, in the map's own pixels, and whether Shift is held.
+    private property <float> dragged-card-dx;
+    private property <float> dragged-card-dy;
+    private property <bool> dragged-card-shift-held;
+    private property <length> dragged-card-edge-scroll-step-across: root.dragged-card-node != "" ? root.edge-scroll-step-toward-hidden-part-of-map(root.dragged-card-pointer-window-x - root.absolute-position.x, root.width, root.to-x, Cipo.map-width * root.zoom) : 0px;
+    private property <length> dragged-card-edge-scroll-step-down: root.dragged-card-node != "" ? root.edge-scroll-step-toward-hidden-part-of-map(root.dragged-card-pointer-window-y - root.absolute-position.y, root.height, root.to-y, Cipo.map-height * root.zoom) : 0px;
+
+    function move-dragged-card(card: Card, window-x: length, window-y: length, dx: float, dy: float, shift-held: bool) {
+        root.dragged-card-node = card.node.id;
+        root.dragged-card-pointer-window-x = window-x;
+        root.dragged-card-pointer-window-y = window-y;
+        root.dragged-card-dx = dx;
+        root.dragged-card-dy = dy;
+        root.dragged-card-shift-held = shift-held;
+        Cipo.card-dragged(card.node.id, dx, dy, shift-held);
+    }
+
+    function scroll-map-under-dragged-card() {
+        let step-across = root.dragged-card-edge-scroll-step-across;
+        let step-down = root.dragged-card-edge-scroll-step-down;
+        root.by-hand();
+        root.to-x += step-across;
+        root.to-y += step-down;
+        root.dragged-card-dx -= step-across / root.zoom / 1px;
+        root.dragged-card-dy -= step-down / root.zoom / 1px;
+        Cipo.card-dragged(root.dragged-card-node, root.dragged-card-dx, root.dragged-card-dy, root.dragged-card-shift-held);
+    }
+
+    dragged-card-edge-scroll-ticker := Timer {
+        interval: 16ms;
+        running: root.dragged-card-edge-scroll-step-across != 0px || root.dragged-card-edge-scroll-step-down != 0px;
+        triggered => {
+            root.scroll-map-under-dragged-card();
+        }
+    }
+
     function let-go-of-card-dot(card: Card, window-x: length, window-y: length) {
         root.move-drag-from-card-dot(card, window-x, window-y);
         let from-node = root.card-dot-drag-from-node;
@@ -470,6 +511,12 @@ export component Map inherits Rectangle {
                 aimed-by-card-dot-drag: root.card-dot-drag-aimed-node != "" && root.card-dot-drag-aimed-node == card.node.id;
                 card-dot-drag-moved(window-x, window-y) => {
                     root.move-drag-from-card-dot(card, window-x, window-y);
+                }
+                card-dragged(window-x, window-y, dx, dy, shift-held) => {
+                    root.move-dragged-card(card, window-x, window-y, dx, dy, shift-held);
+                }
+                card-drag-ended => {
+                    root.dragged-card-node = "";
                 }
                 card-dot-let-go(window-x, window-y) => {
                     root.let-go-of-card-dot(card, window-x, window-y);

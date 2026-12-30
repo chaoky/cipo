@@ -134,6 +134,10 @@ export component CardView inherits Rectangle {
     callback card-dot-drag-moved(window-x: length, window-y: length);
     callback card-dot-let-go(window-x: length, window-y: length);
     callback card-dot-clicked();
+    // The card itself is dragged this far, in the map's own pixels, with the pointer at a place in the window, so
+    // the map can scroll near its edge. It ends when the card is let go or the drag is cancelled.
+    callback card-dragged(pointer-window-x: length, pointer-window-y: length, dx: float, dy: float, shift-held: bool);
+    callback card-drag-ended();
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
     private property <bool> resting: root.card.node.status == Status.resting;
@@ -190,13 +194,15 @@ export component CardView inherits Rectangle {
         // Free placement: it stays where it's let go, lined up with a card nearby unless Shift is held, and off
         // the other cards. While it's dragged, the map shows where it would land.
         draggable: true;
-        drag-moved(dx, dy, keys-held) => {
-            Cipo.card-dragged(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
+        drag-moved(dx, dy, keys-held, pointer-window-x, pointer-window-y) => {
+            root.card-dragged(pointer-window-x, pointer-window-y, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
         }
         dropped(dx, dy, keys-held) => {
+            root.card-drag-ended();
             Cipo.place-card(root.card.node.id, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
         }
         drag-cancelled => {
+            root.card-drag-ended();
             Cipo.card-drag-cancelled();
         }
         key-pressed(event) => {
