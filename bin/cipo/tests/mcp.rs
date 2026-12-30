@@ -27,6 +27,8 @@ fn hook(folder: &Path, name: &str, socket: Option<&str>, input: &str) {
 #[test]
 fn a_cleared_conversation_is_followed_with_its_socket() {
     let folder = tempfile::tempdir().unwrap();
+    // An agent's hooks run for a node of a map, and a map with no node keeps nothing.
+    write_node(folder.path(), "root", "agent", "");
     // One without messages has none.
     for (id, socket) in [("first", Some("/tmp/1.sock")), ("after-clear", None)] {
         let input = json!({ "session_id": id, "source": "clear" });
@@ -68,6 +70,7 @@ fn a_new_conversation_stays_unused_until_the_first_prompt() {
 fn a_prompt_says_which_conversation_is_in_use() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();
+    write_node(folder, "root", "agent", "");
     let start = json!({ "session_id": "talk", "source": "clear" });
     hook(folder, "session", Some("/tmp/1.sock"), &start.to_string());
     let prompt = |session: &str| json!({ "session_id": session }).to_string();
