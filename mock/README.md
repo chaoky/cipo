@@ -9,7 +9,8 @@ model, view, rules, undo and files, with a stand-in for Rex and the programs it 
 - **Made up:** Rex and its programs (`src/rex.rs`, `src/screen.rs`, `src/script.rs`). It starts
   programs, says what they're doing, keeps `running.toml` and changes files through `store`, as the
   real Rex and Claude Code do. An agent answers anything typed to it with a line of its own, writes a
-  made-up recap, and sleeps. The nodes are `examples/bike-shop`, read at build time.
+  made-up recap, and sleeps. The nodes are `examples/bike-shop`, read at build time. Beside it, `src/projects_on_this_computer.rs`
+  writes two small projects and the list of projects that the sidebar's sections come from.
 
 ## Loop
 

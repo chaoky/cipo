@@ -60,6 +60,8 @@ pub(crate) struct Model {
     /// An edge that the user has just added, for the tree to show.
     pub born: Option<Link>,
     pub closing: Closing,
+    /// A section of the sidebar for each project on this computer.
+    pub projects_in_sidebar: crate::projects_in_sidebar::ProjectsInSidebar,
 }
 
 /// Whether the window may close.
@@ -166,6 +168,7 @@ impl Model {
             opening: None,
             typing: Typing::default(),
             closing: Closing::No,
+            projects_in_sidebar: Default::default(),
         }
     }
 

@@ -20,6 +20,7 @@ mod editing;
 mod map_above_notice;
 mod model;
 mod programs;
+mod projects_in_sidebar;
 mod search;
 #[cfg(feature = "native")]
 mod terminal;
@@ -37,7 +38,7 @@ use slint::ComponentHandle;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
 
-pub use app::{App, Outside, tell};
+pub use app::{App, Outside, current_app, tell};
 pub use backend::{Rex, Screen};
 pub use cipo_ui as ui;
 #[cfg(feature = "native")]
@@ -57,7 +58,10 @@ pub use view::Focus;
 #[cfg(feature = "native")]
 pub fn run(folder: PathBuf) -> Result<()> {
     let app = App::new(Config::new(folder)?)?;
-    let _watching = app.watch()?;
+    app.keep_watching()?;
+    if let Some(file) = config::projects_on_this_computer_file() {
+        app.remember_projects_in(file);
+    }
     app.window().run()?;
     Ok(())
 }

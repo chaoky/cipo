@@ -5,9 +5,24 @@ use crate::dragging::{
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
 use crate::{
-    backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
-    ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::TextClick, view::Focus, view::Map,
-    view::Name, view::NewLink, view::Table, view::WindowContents,
+    backend::Screen,
+    edges::Field,
+    edges::TableMessage,
+    editing::source,
+    projects_in_sidebar::{ProjectSectionShown, ProjectSectionsShown},
+    ui,
+    ui::AppWindow,
+    ui::Cipo,
+    ui::Keyboard,
+    ui::Theme,
+    update::Message,
+    update::TextClick,
+    view::Focus,
+    view::Map,
+    view::Name,
+    view::NewLink,
+    view::Table,
+    view::WindowContents,
 };
 use anyhow::Result;
 use cipo_core::{ColorThemeChoice, SettingsScreenValues};
@@ -33,6 +48,8 @@ pub(crate) struct Window {
     edges: Rc<VecModel<ui::EdgeRow>>,
     offers: Rc<VecModel<ui::Offer>>,
     new_edge_rules_for_card_dot_drop: Rc<RefCell<NewEdgeRulesForCardDotDrop>>,
+    /// What the sections of projects showed last, so that Slint makes their rows anew only when they change.
+    project_sections: RefCell<Option<ProjectSectionsShown>>,
 }
 
 impl Window {
@@ -49,8 +66,9 @@ impl Window {
             edges: Rc::default(),
             offers: Rc::default(),
             new_edge_rules_for_card_dot_drop: Rc::default(),
+            project_sections: RefCell::default(),
         };
-        window.ui.set_name(format!("{project} - Cipó").into());
+        window.name_after_project(project);
         #[cfg(feature = "native")]
         Theme::get(&window.ui).set_mono(terminal_renderer::installed_font("monospace").into());
         let cipo = window.cipo();
@@ -69,6 +87,33 @@ impl Window {
         window.answer_card_dot_drops();
         window.color_the_draft_again_when_the_theme_changes();
         Ok(window)
+    }
+
+    /// The window's title, which another project changes.
+    pub(crate) fn name_after_project(&self, project: &str) {
+        self.ui.set_name(format!("{project} - Cipó").into());
+    }
+
+    fn show_project_sections(&self, shown: ProjectSectionsShown) {
+        let mut last = self.project_sections.borrow_mut();
+        if last.as_ref() == Some(&shown) {
+            return;
+        }
+        let cipo = self.cipo();
+        let for_window = |sections: &[ProjectSectionShown]| {
+            let sections: Vec<_> = sections
+                .iter()
+                .map(ProjectSectionShown::for_window)
+                .collect();
+            ModelRc::from(Rc::new(VecModel::from(sections)))
+        };
+        cipo.set_project_sections_above(for_window(&shown.above));
+        cipo.set_open_project_section(shown.open_here.for_window());
+        cipo.set_project_sections_below(for_window(&shown.below));
+        cipo.set_remembers_projects(shown.remembers_projects);
+        cipo.set_folder_scanned_for_maps(shown.folder_scanned_for_maps.as_str().into());
+        cipo.set_scanned_folder_note(shown.scanned_folder_note.as_str().into());
+        *last = Some(shown);
     }
 
     /// The colours of a note's source come from the theme, so they're worked out again when it changes.
@@ -168,6 +213,7 @@ impl Window {
         cipo.set_conflict(shown.conflict.unwrap_or_default());
         cipo.set_toast(shown.toast.unwrap_or_default());
         self.show_focus(shown.focus);
+        self.show_project_sections(shown.project_sections);
     }
 
     /// Where the tree marks a new edge first, counted in rows.
@@ -386,6 +432,12 @@ impl Window {
         self.scroll_to(self.cipo().get_selected_at());
     }
 
+    /// The selected row, or the first one of the project open here when nothing is selected.
+    pub(crate) fn reveal_row_of_project_open_here(&self) {
+        let selected = self.cipo().get_selected_at();
+        self.scroll_to(selected.max(0));
+    }
+
     /// Counted through the whole tree.
     fn scroll_to(&self, row: i32) {
         let cipo = self.cipo();
@@ -433,6 +485,23 @@ impl Window {
                 }))
             }
         });
+        cipo.on_toggle_project_section({
+            let send = send.clone();
+            move |folder| send(Message::ToggleProjectSection(folder.as_str().into()))
+        });
+        cipo.on_open_other_project({
+            let send = send.clone();
+            move |folder, node| {
+                let node = Some(node.to_string()).filter(|node| !node.is_empty());
+                let folder = folder.as_str().into();
+                send(Message::OpenOtherProject { folder, node });
+            }
+        });
+        cipo.on_remove_project_from_sidebar({
+            let send = send.clone();
+            move |folder| send(Message::RemoveProjectFromSidebar(folder.as_str().into()))
+        });
+        cipo.on_choose_folder_scanned_for_maps(with_text(Message::ChooseFolderScannedForMaps));
         cipo.on_choose_color_theme({
             let send = send.clone();
             move |choice| send(Message::ChooseColorTheme(color_theme_from_window(choice)))

@@ -5,6 +5,7 @@
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
+mod projects_on_this_computer;
 mod rex;
 mod screen;
 mod script;
@@ -13,7 +14,12 @@ mod search;
 use anyhow::Result;
 use app::{App, Outside};
 use slint::ComponentHandle;
-use std::{path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 pub use app::Message;
 
@@ -35,15 +41,30 @@ pub fn start() {
     app.window().run().expect("the window can't run");
 }
 
-/// Writes the example into `folder` and opens it, with the stand-ins.
+/// Writes the example into `folder` and opens it, with the stand-ins. The folder that holds it gets the other
+/// projects of the made-up computer, which have sections in the sidebar.
 pub fn open(folder: &Path) -> Result<Rc<App>> {
     write_example(folder)?;
-    let rex = rex::Rex::new(folder);
-    let app = App::with(folder, |ui| Outside {
-        rex: Box::new(rex.clone()),
-        screen: Rc::new(screen::Screen::new(ui.as_weak(), rex.clone())),
+    let root = folder.parent().unwrap_or(folder);
+    projects_on_this_computer::write_projects_on_this_computer(root, folder)?;
+    // One stand-in for each project, kept while the window shows another, as Rex keeps its programs running.
+    let stand_ins: RefCell<BTreeMap<PathBuf, rex::Rex>> = RefCell::default();
+    let app = App::with(folder, move |ui, project| {
+        let mut stand_ins = stand_ins.borrow_mut();
+        stand_ins.values().for_each(rex::Rex::disconnect);
+        let rex = stand_ins
+            .entry(project.to_owned())
+            .or_insert_with(|| rex::Rex::new(project))
+            .clone();
+        rex.connect_soon();
+        Outside {
+            rex: Box::new(rex.clone()),
+            screen: Rc::new(screen::Screen::new(ui.as_weak(), rex)),
+        }
     })?;
-    rex.begin(&app);
+    app.remember_projects_in(projects_on_this_computer::projects_on_this_computer_file(
+        root,
+    ));
     Ok(app)
 }
 

@@ -1,4 +1,4 @@
-import { SpinBox, CheckBox, ScrollView } from "std-widgets.slint";
+import { SpinBox, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { ColorThemeChoice, Theme } from "theme.slint";
 import { Cipo, EdgeKind, Hue } from "types.slint";
 import { Press } from "parts.slint";
@@ -84,7 +84,16 @@ export component Settings inherits TouchArea {
     }
 
     clicked => {
+        root.use-folder-scanned-for-maps();
         root.dismissed();
+    }
+
+    // The folder that was typed is looked through as the user leaves the field or the card, or presses Enter, and
+    // not with every letter.
+    function use-folder-scanned-for-maps() {
+        if (folder-scanned-for-maps.text != Cipo.folder-scanned-for-maps) {
+            Cipo.choose-folder-scanned-for-maps(folder-scanned-for-maps.text);
+        }
     }
 
     // The keyboard starts in the card and stays there: Tab past the last control comes back to the first, and
@@ -232,6 +241,45 @@ export component Settings inherits TouchArea {
                     }
                 }
 
+                // Like the colours, this computer's own: it's kept in the user's config folder, for every project.
+                VerticalLayout {
+                    spacing: 4px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            text: "Scan for maps";
+                            width: 120px;
+                            vertical-alignment: center;
+                            color: Theme.text;
+                        }
+
+                        folder-scanned-for-maps := LineEdit {
+                            horizontal-stretch: 1;
+                            enabled: Cipo.remembers-projects;
+                            text: Cipo.folder-scanned-for-maps;
+                            placeholder-text: "A folder, such as ~/code";
+                            accessible-label: "Folder scanned for maps";
+                            accepted => {
+                                root.use-folder-scanned-for-maps();
+                            }
+                            changed has-focus => {
+                                if (!self.has-focus) {
+                                    root.use-folder-scanned-for-maps();
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: Cipo.scanned-folder-note;
+                        wrap: word-wrap;
+                        font-size: 13px;
+                        color: Theme.resting;
+                    }
+                }
+
                 Rectangle {
                     height: 1px;
                     background: Theme.line;
@@ -301,6 +349,7 @@ export component Settings inherits TouchArea {
                         border-radius: 8px;
                         background: self.hovered ? Theme.active : Theme.hover;
                         clicked => {
+                            root.use-folder-scanned-for-maps();
                             root.dismissed();
                         }
                         got-keyboard => {

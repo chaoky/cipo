@@ -32,6 +32,11 @@ struct State {
     sessions: BTreeSet<String>,
     next: u64,
     app: Weak<App>,
+    /// The window shows this project now, so it hears what happens. The programs of another one keep running,
+    /// as in Rex.
+    connected: bool,
+    /// What's running when the mock opens has been started, once.
+    has_begun: bool,
 }
 
 struct Running {
@@ -49,15 +54,51 @@ impl Rex {
             sessions: BTreeSet::new(),
             next: 1,
             app: Weak::new(),
+            connected: false,
+            has_begun: false,
         })))
     }
 
-    /// Connects, and starts what's running when the mock opens.
-    pub fn begin(&self, app: &Rc<App>) {
-        self.0.borrow_mut().app = Rc::downgrade(app);
-        tell(ConnectionNews::Online);
-        for (id, doing) in script::running() {
-            self.start(id, Some(doing));
+    /// Connects as soon as the window has taken this project, which happens after it asks for a connection.
+    pub fn connect_soon(&self) {
+        let rex = self.clone();
+        Timer::single_shot(Duration::ZERO, move || rex.connect());
+    }
+
+    /// Tells the window what runs. The first time, for the example, it starts what's running when the mock opens.
+    fn connect(&self) {
+        let Some(app) = app::current_app() else {
+            return;
+        };
+        {
+            let mut state = self.0.borrow_mut();
+            state.app = Rc::downgrade(&app);
+            state.connected = true;
+        }
+        self.tell(ConnectionNews::Online);
+        let has_begun = std::mem::replace(&mut self.0.borrow_mut().has_begun, true);
+        if has_begun {
+            self.publish();
+            return;
+        }
+        if self.0.borrow().project.file_name() == Path::new(crate::PROJECT).file_name() {
+            for (id, doing) in script::running() {
+                self.start(id, Some(doing));
+            }
+        }
+    }
+
+    /// The window has gone to another project.
+    pub fn disconnect(&self) {
+        let mut state = self.0.borrow_mut();
+        state.connected = false;
+        state.app = Weak::new();
+    }
+
+    /// Only the project that the window shows hears what its programs do.
+    fn tell(&self, news: ConnectionNews) {
+        if self.0.borrow().connected {
+            tell(news);
         }
     }
 
@@ -211,7 +252,7 @@ impl Rex {
             };
             (id.clone(), seen)
         });
-        tell(ConnectionNews::Doing(seen.collect()));
+        self.tell(ConnectionNews::Doing(seen.collect()));
     }
 
     fn programs(&self, ids: &[String]) -> ProgramStatuses {
@@ -302,9 +343,9 @@ impl Rex {
                     self.close(terminal);
                 }
             }
-            Ok(Err(refusal)) if refusals => tell(ConnectionNews::Refused(refusal.to_string())),
+            Ok(Err(refusal)) if refusals => self.tell(ConnectionNews::Refused(refusal.to_string())),
             Ok(Err(_)) => {}
-            Err(error) => tell(ConnectionNews::Refused(format!("{error:#}"))),
+            Err(error) => self.tell(ConnectionNews::Refused(format!("{error:#}"))),
         }
         let app = self.0.borrow().app.upgrade();
         if let Some(app) = app {
@@ -322,7 +363,7 @@ impl app::Rex for Rex {
             ConnectionRequest::Close(terminal) => self.close(&terminal),
             ConnectionRequest::LookFirst { command, nodes } => {
                 let programs = self.programs(&nodes);
-                tell(ConnectionNews::Looked { command, programs });
+                self.tell(ConnectionNews::Looked { command, programs });
             }
             ConnectionRequest::Recap(id) => self.recap(&id),
             ConnectionRequest::Leave
