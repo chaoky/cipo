@@ -161,6 +161,7 @@ fn a_broken_file_is_told_about_and_never_touched() {
                 kind: "needs".into(),
                 name: Some("waits for".into()),
                 line: None,
+                color: None,
             },
         )
         .unwrap();

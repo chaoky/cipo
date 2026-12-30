@@ -366,6 +366,7 @@ fn restyle(entry: &Entry) -> Option<Restyle> {
             kind: from.clone(),
             was: Some(to.clone()),
             line: None,
+            color: None,
         }),
         _ => None,
     }
@@ -521,9 +522,13 @@ fn settings(
     let nodes = draft.with(&earlier.nodes).cloned();
     let nodes = nodes.map(|node| (NodeFolder::Nodes, node)).collect();
     let after = with_looks(project.with_nodes(nodes));
-    let restyle = restyle(entry).map(|new| Restyle {
-        line: find_look(&earlier.looks, &new.kind).and_then(|look| look.line),
-        ..new
+    let restyle = restyle(entry).map(|new| {
+        let earlier_look = find_look(&earlier.looks, &new.kind);
+        Restyle {
+            line: earlier_look.and_then(|look| look.line),
+            color: earlier_look.and_then(|look| look.color),
+            ..new
+        }
     });
     let settings = settled(&with_looks(project.clone()), &after, restyle.as_ref());
     if settings == project.settings {

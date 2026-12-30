@@ -11,6 +11,7 @@ mod paint;
 
 pub use font::{CellSize, installed_font};
 
+use crate::search::SearchMatchOnScreenRow;
 use anyhow::Result;
 use canvas::Canvas;
 use font::Font;
@@ -31,6 +32,10 @@ pub struct Renderer {
     images: Vec<Vec<u8>>,
     /// Where the cursor was drawn last.
     cursor_row: Option<u16>,
+    /// Marked behind their text, all of them at once.
+    search_matches: Vec<SearchMatchOnScreenRow>,
+    /// Rows that gain or lose a mark of a match, to be drawn again.
+    rows_whose_search_matches_changed: Vec<u16>,
     state: RenderState,
     rows: RowIterator,
     cells: CellIterator,
@@ -45,6 +50,8 @@ impl Renderer {
             cols: 0,
             images: vec![],
             cursor_row: None,
+            search_matches: vec![],
+            rows_whose_search_matches_changed: vec![],
             state: RenderState::new()?,
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
@@ -72,15 +79,30 @@ impl Renderer {
         let mut lines = self.rows.update(&snapshot)?;
         for (y, image) in (0..).zip(&mut self.images) {
             let Some(line) = lines.next() else { break };
-            if everything || line.dirty()? || [left, entered].contains(&Some(y)) {
-                cells.read(line, &mut self.cells, &scene, y)?;
+            let marks_changed = self.rows_whose_search_matches_changed.contains(&y);
+            if everything || line.dirty()? || marks_changed || [left, entered].contains(&Some(y)) {
+                let matches_on_row = self.search_matches.iter().filter(|found| found.row == y);
+                let matches_on_row: Vec<_> = matches_on_row.copied().collect();
+                cells.read(line, &mut self.cells, &scene, y, &matches_on_row)?;
                 let mut canvas = Canvas::new(image, self.font.cell.height);
                 paint::row(&mut canvas, &cells, &scene, &mut self.font);
                 changed.push(y);
             }
         }
         snapshot.clean()?;
+        self.rows_whose_search_matches_changed.clear();
         Ok(changed)
+    }
+
+    /// Marks these matches of the search on the next draw, in place of the ones before.
+    pub(crate) fn show_search_matches(&mut self, matches: Vec<SearchMatchOnScreenRow>) {
+        if matches == self.search_matches {
+            return;
+        }
+        let rows_before_and_after = self.search_matches.iter().chain(&matches);
+        let rows = rows_before_and_after.map(|found| found.row);
+        self.rows_whose_search_matches_changed.extend(rows);
+        self.search_matches = matches;
     }
 
     pub fn set_size(&mut self, size: f32) -> Result<()> {

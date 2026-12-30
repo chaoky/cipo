@@ -36,7 +36,7 @@ component Lines inherits Rectangle {
         }
         return pattern == Pattern.solid ? 100000px : 10px;
     }
-    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : 0.3);
+    private property <color> ink: Cipo.hue(root.line.hue).with-alpha(root.line.strong ? 1 : Theme.faint-edge-opacity);
 
     PatternLine {
         pattern: root.crowded ? Pattern.solid : root.line.pattern;
@@ -138,8 +138,58 @@ export component Map inherits Rectangle {
             root.card-dot-drag-start-x = card.x + Cipo.card-width / 2;
             root.card-dot-drag-start-y = card.y + Cipo.card-height;
         }
+        root.card-dot-drag-pointer-window-x = window-x;
+        root.card-dot-drag-pointer-window-y = window-y;
         root.card-dot-drag-pointer-x = (window-x - world.absolute-position.x) / root.zoom;
         root.card-dot-drag-pointer-y = (window-y - world.absolute-position.y) / root.zoom;
+    }
+
+    // Held near an edge of the map, the drag scrolls it, so that a card out of view can still get an edge. The closer
+    // to the edge, or past it, the faster. It stops where the map ends, so a map that fits the view stays still.
+    private property <length> card-dot-drag-pointer-window-x;
+    private property <length> card-dot-drag-pointer-window-y;
+    private property <length> card-dot-drag-edge-scroll-band-width: 48px;
+    private property <length> card-dot-drag-edge-scroll-fastest-step-per-tick: 14px;
+    // How far the map's corner moves at each tick, across and down. Positive moves it right or down, which shows
+    // more of the map's left or top.
+    private property <length> card-dot-drag-edge-scroll-step-across: root.is-dragging-from-card-dot ? root.edge-scroll-step-toward-hidden-part-of-map(root.card-dot-drag-pointer-window-x - root.absolute-position.x, root.width, root.to-x, Cipo.map-width * root.zoom) : 0px;
+    private property <length> card-dot-drag-edge-scroll-step-down: root.is-dragging-from-card-dot ? root.edge-scroll-step-toward-hidden-part-of-map(root.card-dot-drag-pointer-window-y - root.absolute-position.y, root.height, root.to-y, Cipo.map-height * root.zoom) : 0px;
+
+    // Along one direction: where the pointer is in the view, how long the view is, where the map's start is in it,
+    // and how long the map is on screen.
+    pure function edge-scroll-step-toward-hidden-part-of-map(pointer-in-view: length, view-length: length, map-start-in-view: length, map-length-on-screen: length) -> length {
+        let band = root.card-dot-drag-edge-scroll-band-width;
+        let fastest = root.card-dot-drag-edge-scroll-fastest-step-per-tick;
+        let hidden-before-view-start = max(0px, -map-start-in-view);
+        let hidden-after-view-end = max(0px, map-start-in-view + map-length-on-screen - view-length);
+        if (pointer-in-view < band) {
+            let depth-into-band = min(1, (band - pointer-in-view) / band);
+            return min(fastest * depth-into-band, hidden-before-view-start);
+        }
+        if (pointer-in-view > view-length - band) {
+            let depth-into-band = min(1, (pointer-in-view - (view-length - band)) / band);
+            return -min(fastest * depth-into-band, hidden-after-view-end);
+        }
+        return 0px;
+    }
+
+    function scroll-map-under-held-card-dot() {
+        let step-across = root.card-dot-drag-edge-scroll-step-across;
+        let step-down = root.card-dot-drag-edge-scroll-step-down;
+        root.by-hand();
+        root.to-x += step-across;
+        root.to-y += step-down;
+        // The hand stays still in the window, so it's over another place on the map now.
+        root.card-dot-drag-pointer-x -= step-across / root.zoom;
+        root.card-dot-drag-pointer-y -= step-down / root.zoom;
+    }
+
+    card-dot-drag-edge-scroll-ticker := Timer {
+        interval: 16ms;
+        running: root.card-dot-drag-edge-scroll-step-across != 0px || root.card-dot-drag-edge-scroll-step-down != 0px;
+        triggered => {
+            root.scroll-map-under-held-card-dot();
+        }
     }
 
     function let-go-of-card-dot(card: Card, window-x: length, window-y: length) {

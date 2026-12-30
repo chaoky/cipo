@@ -372,6 +372,7 @@ fn a_kind_counts_and_changes_in_the_archive_too() {
         kind: kind.into(),
         name: Some(name.into()),
         line: None,
+        color: None,
     };
     let kinds = || -> Vec<String> {
         let project = Project::load(folder).unwrap();
