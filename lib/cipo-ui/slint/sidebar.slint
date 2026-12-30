@@ -42,9 +42,10 @@ component Row inherits Rectangle {
 
     // Two thirds of the row's width, in its middle, on its top edge, so the rows keep their places.
     if root.shows-pinned-separator-above: Rectangle {
-        x: root.width / 6;
+        // Almost the tree's whole width, with a small gap at each side.
+        x: 12px;
         y: 0;
-        width: root.width * 2 / 3;
+        width: root.width - 24px;
         height: 1px;
         background: Theme.outline;
     }

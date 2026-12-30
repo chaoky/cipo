@@ -224,7 +224,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
   - The New node menu and hiding the sidebar end the search. A note made in the edges table keeps it on, and isn't dim until the text changes.
 - **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked. Selected anywhere else, it's the row that lists what's inside it, and the tree scrolls there.
 - **The archive toggle** swaps the tree for the archived nodes. Opening one there shows its text or recap in Focus, to read. Its menu has Restore and Delete.
-- **Pinned nodes** lead the tree for every kind, newest first, flat: one row each, showing nothing inside them. A line two thirds of the tree's width sets them apart from the rest. The pin is at the right of the row and shows on hover, so any node can be pinned. A pinned node shows nowhere else in the tree: the rest is worked out without it, so a node that only a pinned one leads to is a root, or under `No edges`.
+- **Pinned nodes** lead the tree for every kind, newest first, flat: one row each, showing nothing inside them. A line almost the tree's whole width sets them apart from the rest. The pin is at the right of the row and shows on hover, so any node can be pinned. A pinned node shows nowhere else in the tree: the rest is worked out without it, so a node that only a pinned one leads to is a root, or under `No edges`.
 
 ### New nodes
 
