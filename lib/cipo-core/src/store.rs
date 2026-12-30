@@ -8,10 +8,10 @@ use crate::{
     Actor, Command, Edge, Effect, LocalRunningState, Node, ProgramStatuses, Project, Refusal,
     RexTerminalAddress, RuleContext, Settings, Verb, clock, command::Change,
     command::NO_CONVERSATION_STATES, command::Write, command::apply, edges::kinds::settled, files,
-    files::cipo_folder, files::local_folder, files::read_bytes, files::sync_folder, fs, fs::File,
-    label, project::Texts, undo, undo::UndoableChange, undo::entry::ChangeableFile,
-    undo::entry::Entry, undo::entry::FileChange, undo::entry::Move, undo::entry::NodeFolder,
-    undo::entry::State, undo::log, undo::undoables,
+    files::cipo_folder, files::local_folder, files::map_has_started, files::read_bytes,
+    files::sync_folder, fs, fs::File, label, project::Texts, undo, undo::UndoableChange,
+    undo::entry::ChangeableFile, undo::entry::Entry, undo::entry::FileChange, undo::entry::Move,
+    undo::entry::NodeFolder, undo::entry::State, undo::log, undo::undoables,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
@@ -156,6 +156,10 @@ fn plan_undo(
 
 /// Everything as it is. The terminals of nodes that are back are no longer to be closed.
 pub fn settle(folder: &Path) -> Result<LoadedProject> {
+    // A map without its first node has nothing to close, and taking the lock would start it.
+    if !map_has_started(folder) {
+        return load(folder);
+    }
     let _lock = lock(folder)?;
     let project = Project::read(folder)?;
     let local = settle_locked(folder, &project)?;

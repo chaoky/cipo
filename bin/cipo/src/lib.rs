@@ -17,6 +17,7 @@ mod config;
 mod dragging;
 mod edges;
 mod editing;
+mod map_above_notice;
 mod model;
 mod programs;
 mod search;
@@ -42,6 +43,7 @@ pub use cipo_ui as ui;
 #[cfg(feature = "native")]
 pub use config::Config;
 pub use edges::TableMessage;
+pub use map_above_notice::MapAboveNotice;
 pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use programs::{

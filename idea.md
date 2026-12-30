@@ -301,6 +301,10 @@ Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
 
+**A new map writes nothing until its first node.** Opening a folder without `.cipo/` shows an empty map, and the first change, such as a new node or a setting, makes `.cipo/` with its `nodes` folder. Until then nothing about this computer is saved either, so opening a folder by mistake leaves nothing behind. A folder with `.cipo/` but no `nodes` folder is still refused, because git may be halfway through a checkout, and an empty map would close every terminal.
+
+**Opening a folder inside a project.** The folder the user named wins: it opens as a new map, like any folder without one. Like git looking for a repository's root, Cipó looks upward for the nearest folder with `.cipo/`, and if there is one it prints where, with the command that opens it.
+
 ## Stack
 
 **Decided** on 2026-12-23, after the minimal version worked with real shells and with Claude Code: Rust, Slint 1.19 and Nix, following `../gymini-slint`: its devenv setup, generated-UI crate, network worker thread, headless tests and memory caps. Its patched `i-slint-core` isn't needed here.
