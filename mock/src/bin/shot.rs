@@ -54,6 +54,8 @@ mod shot {
         Send(Box<Message>),
         /// Each character pressed and let go, holding the keys before it.
         Press(Vec<Key>, &'static str),
+        /// Adds a note from `mock/demo-notes` and opens it as it looks.
+        OpenDemoNote(&'static str),
     }
 
     /// A name, and what happens before the picture.
@@ -98,6 +100,14 @@ mod shot {
             ),
             ("11-search-older-match", vec![enter]),
             ("12-search-kept-in-another-terminal", vec![open("card")]),
+            (
+                "13-note-blocks-that-drag-by-their-dots",
+                vec![Act::OpenDemoNote("try-the-editor")],
+            ),
+            (
+                "14-note-source-after-a-double-click",
+                vec![Act::Send(Box::new(Message::EditText(None)))],
+            ),
         ]
     }
 
@@ -145,7 +155,8 @@ mod shot {
         };
         slint::platform::set_platform(Box::new(platform)).unwrap();
         let folder = tempfile::tempdir().unwrap();
-        let app = cipo_mock::open(&folder.path().join("bike-shop")).unwrap();
+        let project = folder.path().join("bike-shop");
+        let app = cipo_mock::open(&project).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps() {
@@ -153,6 +164,9 @@ mod shot {
                 match act {
                     Act::Send(message) => app.send(*message),
                     Act::Press(held, text) => press(&window, &held, text),
+                    Act::OpenDemoNote(id) => {
+                        cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
+                    }
                 }
                 settle(&queue, 10);
             }
