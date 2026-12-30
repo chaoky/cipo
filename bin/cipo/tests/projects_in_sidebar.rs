@@ -2,7 +2,7 @@
 
 use cipo::{App, Config, Message, ui::AppWindow, ui::Cipo};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -106,7 +106,8 @@ fn a_project_opened_before_has_a_section_and_a_row_there_opens_it_in_this_window
     assert_eq!(open_here(&app), "shop");
     // A long tree of the project open here closes, to get to the others below it.
     press(window, "Hide the tree of shop, open in this window");
-    assert!(!is_there(window, "Pay"));
+    // Its card is still on the map.
+    assert_eq!(window.global::<Cipo>().get_rows().row_count(), 0);
     assert!(is_there(
         window,
         "Show the tree of shop, open in this window"
@@ -129,7 +130,9 @@ fn the_folder_in_the_settings_brings_in_the_maps_inside_it() {
     assert_eq!(cipo.get_scanned_folder_note(), "2 maps found.");
     let list = fs::read_to_string(&computer.list).unwrap();
     assert!(list.contains(&*code.to_string_lossy()), "{list}");
-    press(window, "Take garden out of the sidebar");
+    // Its button shows on hover, as a row's buttons do.
+    app.send(Message::RemoveProjectFromSidebar(computer.folder("garden")));
+    mock_elapsed_time(FRAME);
     assert!(!is_there(window, "Show the tree of garden"));
     assert!(
         Path::new(&computer.folder("garden"))
