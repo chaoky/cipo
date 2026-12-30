@@ -12,6 +12,8 @@ import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
+    // The first row after the pinned ones, which draws the line that sets them apart.
+    in property <bool> shows-pinned-separator-above;
     callback add(x: length, y: length);
     // While it's dragged, where the pointer is, from the window's top, how far it has moved sideways, and whether Ctrl
     // is held. The tree works out where that is among its rows, because it scrolls.
@@ -36,6 +38,15 @@ component Row inherits Rectangle {
         width: 3px;
         height: parent.height;
         background: root.item.born ? Theme.yellow : Theme.pink;
+    }
+
+    // Two thirds of the row's width, in its middle, on its top edge, so the rows keep their places.
+    if root.shows-pinned-separator-above: Rectangle {
+        x: root.width / 6;
+        y: 0;
+        width: root.width * 2 / 3;
+        height: 1px;
+        background: Theme.outline;
     }
 
     // Where a dragged row would land: a line between rows, indented to the level it would take.
@@ -641,8 +652,9 @@ export component Sidebar inherits Rectangle {
             tree-content := VerticalLayout {
                 alignment: start;
 
-                for item in Cipo.rows: Row {
+                for item[at] in Cipo.rows: Row {
                     item: item;
+                    shows-pinned-separator-above: Cipo.pinned-rows > 0 && at == Cipo.pinned-rows;
                     add(x, y) => {
                         root.add(item.node.id, x, y);
                     }

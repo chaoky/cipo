@@ -199,6 +199,8 @@ export global Cipo {
     in property <[EdgeKind]> kinds;
     in property <EdgeKind> followed;
     in property <[TreeRow]> rows;
+    // How many of the rows are pinned ones, flat at the top. A line sets them apart from the rest.
+    in property <int> pinned-rows;
     // Nodes without an edge of that kind.
     in property <[TreeRow]> loose;
     // They're the archived ones. The map never shows those.

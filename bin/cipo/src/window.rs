@@ -147,6 +147,7 @@ impl Window {
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
         *self.tree_row_drop_rules.borrow_mut() = shown.tree_row_drop_rules;
+        self.cipo().set_pinned_rows(shown.pinned_row_count as i32);
         let mut rows = self.rows.iter().chain(self.loose.iter()).enumerate();
         let selected = rows.find(|(_, row)| row.selected);
         cipo.set_selected_at(selected.as_ref().map_or(-1, |(at, _)| *at as i32));

@@ -223,7 +223,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
   - The New node menu and hiding the sidebar end the search. A note made in the edges table keeps it on, and isn't dim until the text changes.
 - **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked. Selected anywhere else, it's the row that lists what's inside it, and the tree scrolls there.
 - **The archive toggle** swaps the tree for the archived nodes. Opening one there shows its text or recap in Focus, to read. Its menu has Restore and Delete.
-- **Pinned nodes** lead the tree for every kind, newest first. The pin is at the right of the row and shows on hover, so any node can be pinned. A top-level node moves up with everything inside it. One inside another also keeps its place, so nothing looks incomplete. Pins only affect the order of rows.
+- **Pinned nodes** lead the tree for every kind, newest first, flat: one row each, showing nothing inside them. A line two thirds of the tree's width sets them apart from the rest. The pin is at the right of the row and shows on hover, so any node can be pinned. A pinned node shows nowhere else in the tree: the rest is worked out without it, so a node that only a pinned one leads to is a root, or under `No edges`.
 
 ### New nodes
 
@@ -260,7 +260,8 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | Drag | Onto | Result |
 |---|---|---|
 | A row | Between rows | Moves its edge to that place. Up and down pick the line; moving sideways picks the level, from the row below the line's to one deeper than the row above it. Without an edge, or with Ctrl held, adds an edge there |
-| | The top level | Moved all the way left: its edge goes, and it's pinned at the top of the tree, as `New node` pins a new node |
+| | The top level | Moved all the way left: its edge goes, and it's pinned, as `New node` pins a new node |
+| A pinned row | Between rows in the tree | Unpinned, with an edge there. With Ctrl, it stays pinned too |
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
 

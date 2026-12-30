@@ -64,7 +64,12 @@ impl Shop {
     }
 
     fn first_row_key(&self) -> String {
-        self.cipo().get_rows().row_data(0).unwrap().key.into()
+        self.row_keys()[0].clone()
+    }
+
+    fn row_keys(&self) -> Vec<String> {
+        let rows = self.cipo().get_rows();
+        rows.iter().map(|row| row.key.into()).collect()
     }
 }
 
@@ -99,6 +104,23 @@ fn a_row_moved_left_to_the_top_level_loses_its_edge_and_is_pinned_at_the_top() {
     shop.let_go(above_alpha);
     assert!(shop.targets_of("a").is_empty());
     assert_eq!(shop.first_row_key(), "b", "pinned, it leads the tree");
+    assert_eq!(shop.cipo().get_pinned_rows(), 1);
+}
+
+#[test]
+fn a_pinned_node_shows_flat_above_the_tree_and_nowhere_in_it() {
+    let shop = open();
+    let pin = shop.find("Pin Alpha").expect("the pin of Alpha's row");
+    pin.invoke_accessible_default_action();
+    mock_elapsed_time(FRAME);
+    assert_eq!(
+        shop.row_keys(),
+        ["a", "b"],
+        "Beta is a root now, not under Alpha"
+    );
+    assert_eq!(shop.cipo().get_pinned_rows(), 1);
+    let alpha = shop.cipo().get_rows().row_data(0).unwrap();
+    assert_eq!(alpha.inside, 0, "flat: nothing shows inside it");
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! Dragging rows in the tree, and Alt with the arrow keys, which do the same. While a row is dragged, the tree shows
 //! where it would land as a line between rows, indented to the level it would take. Up and down pick the line, and
 //! moving sideways picks the level, as in an outline. At the left, the top level: the row's edge goes, and its node is
-//! pinned at the top of the tree, as `New node` pins a new one. A row's key is the way from its root, so it tells which
+//! pinned, flat among the pinned rows above the tree, as `New node` pins a new one. A pinned row dragged into the
+//! tree is unpinned, and gets an edge there. A row's key is the way from its root, so it tells which
 //! edge the row stands for: from the node before it in the key. Dragging from the dot under a card on the map is in
 //! `from_card_dot`.
 
@@ -70,9 +71,14 @@ pub(crate) fn dropped(model: &mut Model, key: &str, drop: Drop) -> Vec<Effect> {
         return vec![];
     };
     let mut effects = vec![];
-    if let Some(node) = landing.pins_node_at_the_top {
+    if let Some(node) = &landing.pins_node_at_the_top {
         // As `New node` pins a node that has no edge into it, so that it isn't lost among the loose ones.
-        model.local.pin(&node, clock::seconds(), true);
+        model.local.pin(node, clock::seconds(), true);
+    }
+    if let Some(node) = &landing.unpins_node {
+        model.local.unpin(node);
+    }
+    if landing.pins_node_at_the_top.is_some() || landing.unpins_node.is_some() {
         effects.push(Effect::SavePins);
     }
     effects.extend(landing.command.map(Effect::Apply));
@@ -96,8 +102,10 @@ pub(crate) struct LandingOfDraggedTreeRow {
     pub line: TreeRowDropLine,
     /// Nothing for a row that only goes up to the top level: it has no edge to change.
     pub command: Option<Command>,
-    /// The node, when it goes to the top level with no edge of the followed kind into it.
+    /// The node, when it goes to the top level: up among the pinned rows.
     pub pins_node_at_the_top: Option<String>,
+    /// The node of a pinned row dragged into the tree, so that the tree shows it there.
+    pub unpins_node: Option<String>,
 }
 
 /// How far the pointer moves sideways, in the window's pixels, for one level of the tree.
@@ -118,6 +126,8 @@ pub(crate) struct TreeRowDropRules {
 struct RowPlaceInTree {
     key: String,
     depth: usize,
+    /// Among the pinned rows, which are flat and show nothing inside them.
+    is_in_pinned_section: bool,
 }
 
 /// The line between two rows, with the rows on each side of it, if any.
@@ -132,6 +142,7 @@ impl TreeRowDropRules {
         let rows_from_top = rows.iter().map(|row| RowPlaceInTree {
             key: row.key.clone(),
             depth: row.depth,
+            is_in_pinned_section: row.is_in_pinned_section,
         });
         let nodes = model.project.nodes.iter().chain(&model.project.archived);
         let followed_targets_by_source = nodes.map(|node| {
@@ -149,7 +160,7 @@ impl TreeRowDropRules {
     }
 
     /// `None` when a drop there would change nothing: past the tree, inside the row itself, where its node already
-    /// is, or at the top level for a node that would still have an edge into it there.
+    /// is, or among the pinned rows for a pinned row.
     pub(crate) fn landing_of_dragged_row(
         &self,
         dragged_row_key: &str,
@@ -158,6 +169,7 @@ impl TreeRowDropRules {
         let dragged_way = ids(dragged_row_key);
         let dragged_node = *dragged_way.last()?;
         let old_source = dragged_way.len().checked_sub(2).map(|at| dragged_way[at]);
+        let is_pinned_row = dragged_way.len() == 1 && self.pinned_nodes.contains(dragged_node);
         let line_between_rows = self.nearest_line_between_rows(drop.at)?;
         let depth = self.depth_on_line(&line_between_rows, dragged_row_key, drop)?;
         if depth == 0 {
@@ -182,36 +194,44 @@ impl TreeRowDropRules {
                 .position(|id| id == sibling_above)?;
             place_of_sibling + 1
         };
-        let command = match old_source {
+        let unpins_node = (is_pinned_row && !drop.ctrl).then(|| dragged_node.to_owned());
+        // A pinned row isn't shown under its sources, so it can go to its own source's edges too.
+        let source_already_there = old_source.or(unpins_node
+            .as_ref()
+            .filter(|_| self.leads_to(new_source, dragged_node))
+            .map(|_| new_source));
+        let command = match source_already_there {
             Some(old_source) if !drop.ctrl && old_source == new_source => {
                 let siblings = self.followed_targets(old_source);
                 let from = siblings.iter().position(|id| id == dragged_node)?;
                 // Taken out first, the ones after it move up by one.
                 let to = if from < place { place - 1 } else { place };
-                if to == from {
+                if to == from && unpins_node.is_none() {
                     return None;
                 }
-                self.edge_move(old_source, dragged_node, Moved::At(to))
+                (to != from).then(|| self.edge_move(old_source, dragged_node, Moved::At(to)))
             }
             _ if self.leads_to(new_source, dragged_node) => return None,
-            Some(old_source) if !drop.ctrl => self.edge_move(
+            Some(old_source) if !drop.ctrl => Some(self.edge_move(
                 old_source,
                 dragged_node,
                 Moved::UnderAtPlace {
                     new_source: new_source.into(),
                     place,
                 },
-            ),
-            _ => self.new_edge_at_place(new_source, dragged_node, place),
+            )),
+            _ => Some(self.new_edge_at_place(new_source, dragged_node, place)),
         };
         Some(LandingOfDraggedTreeRow {
             line,
-            command: Some(command),
+            command,
             pins_node_at_the_top: None,
+            unpins_node,
         })
     }
 
-    /// The top level keeps no order: pinned nodes lead the tree, newest first, so that's where the row goes.
+    /// The top level keeps no order: pinned nodes lead the tree, newest first, so that's where the row goes. With
+    /// Ctrl, its edge stays too.
     fn landing_at_the_top(
         &self,
         dragged_node: &str,
@@ -224,31 +244,13 @@ impl TreeRowDropRules {
             depth: 0,
             is_below_last_row: false,
         };
-        let sources_left = |without: Option<&str>| {
-            let sources = self.followed_targets_by_source.iter();
-            let leading_there =
-                sources.filter(|(_, targets)| targets.iter().any(|id| id == dragged_node));
-            leading_there
-                .filter(|(source, _)| Some(source.as_str()) != without)
-                .count()
-        };
-        let (command, has_edge_into_it) = match old_source {
-            // There's nothing to add at the top level.
-            _ if ctrl => return None,
-            Some(old_source) => {
-                let removed = Command::RemoveEdge(Link {
-                    from: old_source.into(),
-                    to: dragged_node.into(),
-                    kind: self.followed_kind.clone(),
-                });
-                (Some(removed), sources_left(Some(old_source)) > 0)
-            }
-            None => (None, sources_left(None) > 0),
-        };
-        // Still under another node, so it wouldn't be at the top.
-        if has_edge_into_it {
-            return None;
-        }
+        let command = old_source.filter(|_| !ctrl).map(|old_source| {
+            Command::RemoveEdge(Link {
+                from: old_source.into(),
+                to: dragged_node.into(),
+                kind: self.followed_kind.clone(),
+            })
+        });
         let is_there_already = command.is_none() && self.pinned_nodes.contains(dragged_node);
         if is_there_already {
             return None;
@@ -257,6 +259,7 @@ impl TreeRowDropRules {
             line: line_at_the_top,
             command,
             pins_node_at_the_top: Some(dragged_node.into()),
+            unpins_node: None,
         })
     }
 
@@ -294,7 +297,13 @@ impl TreeRowDropRules {
         if below_is_inside {
             return None;
         }
-        let mut deepest = line.above.map_or(0, |above| above.depth + 1);
+        // Pinned rows show nothing inside them, so nothing goes in under one.
+        let mut deepest = line
+            .above
+            .map_or(0, |above| match above.is_in_pinned_section {
+                true => 0,
+                false => above.depth + 1,
+            });
         if line.above.is_some_and(is_inside_dragged) {
             deepest = deepest.min(dragged_depth);
         }
@@ -398,12 +407,13 @@ fn refused(model: &mut Model, why: &str) -> Vec<Effect> {
 mod tests {
     use super::*;
 
-    /// `r` leads to `a`, `b` and `c`, and `a` to `a1`. `x` is under No edges, and `p` is a pinned node there.
+    /// `p` is pinned, above the tree. `r` leads to `a`, `b` and `c`, and `a` to `a1`. `x` is under No edges.
     fn tree_with_one_root() -> TreeRowDropRules {
         let rows = ["p", "r", "r/a", "r/a/a1", "r/b", "r/c"];
         let rows_from_top = rows.iter().map(|key| RowPlaceInTree {
             key: (*key).into(),
             depth: key.matches('/').count(),
+            is_in_pinned_section: *key == "p",
         });
         let edges = [("r", vec!["a", "b", "c"]), ("a", vec!["a1"])];
         let followed_targets_by_source = edges.into_iter().map(|(source, targets)| {
@@ -520,14 +530,40 @@ mod tests {
         assert!(loose.command.is_none());
         assert_eq!(loose.pins_node_at_the_top.as_deref(), Some("x"));
         assert!(landing("p", 1.0, 0, false).is_none(), "pinned already");
+        let pinned_with_its_edge = landing("r/b", 1.0, -1, true).unwrap();
         assert!(
-            landing("r/b", 1.0, -1, true).is_none(),
-            "Ctrl has nothing to add there"
+            pinned_with_its_edge.command.is_none(),
+            "with Ctrl, the edge stays"
+        );
+        assert_eq!(
+            pinned_with_its_edge.pins_node_at_the_top.as_deref(),
+            Some("b")
         );
         assert_eq!(
             landing("r/c", 4.0, -1, false).unwrap().line,
             line("r/b", 1),
             "the row below the line sets the shallowest level"
+        );
+    }
+
+    #[test]
+    fn nothing_goes_in_under_a_pinned_row() {
+        // Below `p`, moved right: still the top level.
+        let below_p = landing("r/c", 1.0, 3, false).unwrap();
+        assert_eq!(below_p.line, line("p", 0));
+        assert_eq!(below_p.pins_node_at_the_top.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn a_pinned_row_dragged_into_the_tree_is_unpinned_and_gets_an_edge_there() {
+        let under_a = landing("p", 4.0, 2, false).unwrap();
+        assert_eq!(under_a.line, line("r/b", 2));
+        assert_eq!(added(&under_a), ("a", &OtherEnd::Node("p".into()), 1));
+        assert_eq!(under_a.unpins_node.as_deref(), Some("p"));
+        let with_ctrl = landing("p", 4.0, 2, true).unwrap();
+        assert!(
+            with_ctrl.unpins_node.is_none(),
+            "with Ctrl it stays pinned too"
         );
     }
 

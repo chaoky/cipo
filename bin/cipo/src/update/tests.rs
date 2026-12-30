@@ -852,8 +852,12 @@ fn nobody_needs_the_user_while_rex_is_away() {
 
 #[test]
 fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
+    let pinned_ids = |model: &Model| -> Vec<String> {
+        let tree = model.tree();
+        tree.pinned.iter().map(|node| node.id.clone()).collect()
+    };
     let mut model = sample();
-    let first = |model: &Model| model.tree().roots[0].id.clone();
+    let first = |model: &Model| model.tree().pinned[0].id.clone();
     let mut made = model.project.clone();
     let mut node = made.nodes[0].clone();
     node.id = "fresh".into();
@@ -868,8 +872,14 @@ fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
     let effects = update(&mut model, Message::Pin("root".into()));
     assert!(matches!(effects[..], [Effect::SavePins]));
     assert_eq!(first(&model), "root", "the newest pin first");
+    let rows = layout::rows(&model.tree(), &model.collapsed);
+    assert_eq!(
+        rows.iter().filter(|row| row.node.id == "root").count(),
+        1,
+        "a pinned node is only in the pinned rows"
+    );
     update(&mut model, Message::Pin("root".into()));
-    assert_eq!(first(&model), "fresh");
+    assert_eq!(pinned_ids(&model), ["fresh"]);
     assert!(!model.local.is_pinned("root"));
 }
 

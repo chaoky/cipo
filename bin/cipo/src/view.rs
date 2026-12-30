@@ -51,6 +51,8 @@ pub(crate) struct WindowContents {
     /// The selected node is archived.
     pub read_only: bool,
     pub rows: Vec<TreeRow>,
+    /// How many of the rows are pinned ones, flat at the top, apart from the rest of the tree.
+    pub pinned_row_count: usize,
     /// Nodes without an edge of that kind.
     pub loose: Vec<TreeRow>,
     /// Where a dragged row would land, for the line the tree shows while it moves.
@@ -187,6 +189,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
             .iter()
             .map(|row| tree_row(model, &inside, &rows, row, selected))
             .collect(),
+        pinned_row_count: rows.iter().filter(|row| row.is_in_pinned_section).count(),
         loose: loose
             .iter()
             .map(|row| tree_row(model, &inside, &[], row, selected))

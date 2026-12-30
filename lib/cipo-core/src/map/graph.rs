@@ -12,6 +12,9 @@ pub struct Graph<'a> {
     pub roots: Vec<&'a Node>,
     /// Nodes without an edge of this kind.
     pub loose: Vec<&'a Node>,
+    /// Pinned nodes, newest first, which the tree shows flat above everything else. They're left out of the
+    /// roots, the loose nodes and every other node's targets, so nothing else shows them.
+    pub pinned: Vec<&'a Node>,
 }
 
 /// A node with the nodes placed under it.
@@ -54,9 +57,26 @@ impl<'a> Graph<'a> {
             targets,
             roots: vec![],
             loose,
+            pinned: vec![],
         };
         graph.roots = graph.starts(tied, &entered);
         graph
+    }
+
+    /// The same nodes without some of them, and without the edges that lead to those.
+    pub(crate) fn without_nodes(self, left_out: &HashSet<&str>) -> Self {
+        let kept = self
+            .in_order()
+            .into_iter()
+            .filter(|node| !left_out.contains(&node.id[..]));
+        let all_targets = self.targets;
+        let targets = |node: &'a Node| {
+            let own = all_targets.get(&node.id[..]).into_iter().flatten();
+            own.copied()
+                .filter(|target| !left_out.contains(&target.id[..]))
+                .collect()
+        };
+        Self::of(kept.collect(), targets)
     }
 
     /// The nodes that no edge leads to. Where edges only go round, the first node of the loop.
@@ -137,13 +157,17 @@ impl<'a> Graph<'a> {
     /// Every node once, from top to bottom.
     pub fn in_order(&self) -> Vec<&'a Node> {
         let trees = self.trees(&Collapsed::new());
-        let mut nodes = trees.iter().flat_map(Tree::nodes).collect::<Vec<_>>();
+        let mut nodes = self.pinned.clone();
+        nodes.extend(trees.iter().flat_map(Tree::nodes));
         nodes.extend(&self.loose);
         nodes
     }
 
     /// The nodes on the shortest way from a root to a node, without going through collapsed ones.
     pub fn way_to(&self, id: &str, collapsed: &Collapsed) -> Option<Vec<&'a Node>> {
+        if let Some(pinned) = self.pinned.iter().find(|node| node.id == id) {
+            return Some(vec![*pinned]);
+        }
         let mut ways: VecDeque<_> = self.roots.iter().map(|root| vec![*root]).collect();
         let mut seen: HashSet<_> = self.roots.iter().map(|root| &root.id[..]).collect();
         while let Some(way) = ways.pop_front() {
