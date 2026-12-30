@@ -65,6 +65,7 @@ pub(crate) struct WindowContents {
     pub max_working: usize,
     /// Minutes, or none.
     pub sleep_after: Option<u32>,
+    pub color_theme: cipo_core::ColorThemeChoice,
     /// The first line of the worst one, and all of them in full.
     pub problem: String,
     pub problems: String,
@@ -202,6 +203,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
         sleep_after: model.project.settings.sleep_after_minutes,
+        color_theme: model.local.color_theme,
         problem: summary(&problems),
         problems: problems.join("\n\n"),
         conflict: conflict(model),

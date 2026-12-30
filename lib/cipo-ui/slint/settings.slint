@@ -1,25 +1,116 @@
-import { SpinBox, CheckBox } from "std-widgets.slint";
-import { Theme } from "theme.slint";
-import { Cipo } from "types.slint";
+import { SpinBox, CheckBox, ScrollView } from "std-widgets.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
+import { Cipo, EdgeKind, Hue } from "types.slint";
 import { Press } from "parts.slint";
+import { Sample } from "lines.slint";
 
-// The settings of the project, from Ctrl+comma: what `cipo.toml` says, but for the looks of edges.
-// Escape or a click beside it closes it without saving.
+// One of the colour themes to pick from, marked while it's the one in use. A click uses it at once.
+component ColorThemeOption inherits Press {
+    in property <ColorThemeChoice> choice;
+    private property <bool> is-picked: Cipo.color-theme == root.choice;
+    // Names it while it has the keyboard, as the colours of edges do.
+    part-key: "settings-color-theme\n" + root.label;
+    height: 30px;
+    horizontal-stretch: 1;
+    border-radius: 7px;
+    border-width: 1.5px;
+    border-color: root.is-picked ? Theme.accent : Theme.outline;
+    background: root.is-picked ? Theme.active : root.hovered ? Theme.hover : transparent;
+    accessible-checkable: true;
+    accessible-checked: root.is-picked;
+    clicked => {
+        Cipo.choose-color-theme(root.choice);
+    }
+
+    Text {
+        text: root.label;
+        font-weight: root.is-picked ? 700 : 400;
+        color: Theme.text;
+    }
+}
+
+// One spot to press for each colour that a kind of edge can have. The kind's own colour is ringed.
+component EdgeColorSwatchesForKind inherits HorizontalLayout {
+    in property <EdgeKind> kind;
+    // A dot has the keyboard, between these heights in the window, so that the card can scroll it into view.
+    callback got-keyboard-between(top: length, bottom: length);
+    spacing: 3px;
+
+    for choice in Cipo.edge-color-choices: swatch := Press {
+        property <bool> is-kind-color: choice.hue == root.kind.hue;
+        width: 26px;
+        height: 26px;
+        border-radius: self.width / 2;
+        border-width: self.is-kind-color ? 2px : 0px;
+        border-color: Theme.text;
+        enabled: !Cipo.read-only;
+        label: choice.label + " for " + root.kind.label;
+        // Names it while it has the keyboard, which the tests read.
+        part-key: "settings-color\n" + root.kind.name + "\n" + choice.label;
+        tip: choice.label;
+        tip-more: "";
+        clicked => {
+            if (!self.is-kind-color) {
+                Cipo.recolor(root.kind.name, choice.hue);
+            }
+        }
+        got-keyboard => {
+            root.got-keyboard-between(self.absolute-position.y, self.absolute-position.y + self.height);
+        }
+
+        Rectangle {
+            width: swatch.is-kind-color ? 16px : 19px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Cipo.hue(choice.hue);
+        }
+    }
+}
+
+// The settings of the project, from the gear at the foot of the sidebar or Ctrl+comma: what `cipo.toml` says, and
+// the colours of the window, which are this computer's own and kept in `.local`.
+// Every change applies as it's made, as in Obsidian, so there's no Save. A colour is saved at once and can be
+// undone from the toast. The numbers are handed to `AppWindow`, which saves them after a pause in typing, or as the
+// card closes, so that typing 45 never sets 4 minutes on the way.
 export component Settings inherits TouchArea {
     callback dismissed();
+    callback numbers-changed(max-working: int, sleep-after: int);
     private property <int> max: Cipo.max-working;
     private property <bool> sleeps: Cipo.sleep-after > 0;
     private property <int> minutes: Cipo.sleep-after > 0 ? Cipo.sleep-after : 30;
+
+    function tell-numbers() {
+        root.numbers-changed(root.max, root.sleeps ? root.minutes : 0);
+    }
 
     clicked => {
         root.dismissed();
     }
 
-    Rectangle {
+    // The keyboard starts in the card and stays there: Tab past the last control comes back to the first, and
+    // Shift+Tab past the first goes to the last, so nothing behind the card can be reached while it's open.
+    init => {
+        working-agents.focus();
+    }
+
+    // Scrolls the card so that what has the keyboard, between these heights in the window, can be seen.
+    function reveal-between(top: length, bottom: length) {
+        let visible-top = card-scroll.absolute-position.y;
+        let visible-bottom = visible-top + card-scroll.visible-height;
+        if (top < visible-top) {
+            card-scroll.content-y += visible-top - top;
+        } else if (bottom > visible-bottom) {
+            card-scroll.content-y -= bottom - visible-bottom;
+        }
+    }
+
+    // Always inside the window: high up when there's room, and scrolling inside itself when the window is too
+    // short for all of it.
+    card := Rectangle {
         x: (root.width - self.width) / 2;
-        y: 80px;
-        width: 380px;
-        height: column.preferred-height;
+        y: Math.max(12px, Math.min(80px, (root.height - self.height) / 2));
+        width: min(420px, root.width - 24px);
+        height: min(column.preferred-height, root.height - 24px);
         background: Theme.side;
         border-radius: 12px;
         border-width: 1.5px;
@@ -27,89 +118,215 @@ export component Settings inherits TouchArea {
         drop-shadow-blur: 34px;
         drop-shadow-offset-y: 10px;
         drop-shadow-color: Theme.shadow;
+        accessible-role: groupbox;
+        accessible-label: "Settings card";
 
         TouchArea { }
 
-        column := VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
-
-            Text {
-                text: "Settings";
-                font-size: 17px;
-                font-weight: 700;
-                color: Theme.text;
+        // Reached only by Shift+Tab from the first control.
+        FocusScope {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: 1px;
+            focus-on-click: false;
+            focus-gained => {
+                close.take-keyboard();
             }
+        }
 
-            HorizontalLayout {
-                spacing: 12px;
+        card-scroll := ScrollView {
+            width: 100%;
+            height: 100%;
+            horizontal-scrollbar-policy: always-off;
+
+            column := VerticalLayout {
+                width: card-scroll.visible-width;
+                padding: 20px;
+                spacing: 14px;
 
                 Text {
-                    text: "Working agents, at most";
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
+                    text: "Settings";
+                    font-size: 17px;
+                    font-weight: 700;
                     color: Theme.text;
                 }
 
-                SpinBox {
-                    width: 110px;
-                    minimum: 1;
-                    maximum: 99;
-                    value <=> root.max;
-                    accessible-label: "Working agents, at most";
-                }
-            }
+                HorizontalLayout {
+                    spacing: 12px;
 
-            HorizontalLayout {
-                spacing: 12px;
-
-                CheckBox {
-                    text: "Idle agents sleep after";
-                    checked <=> root.sleeps;
-                    horizontal-stretch: 1;
-                }
-
-                SpinBox {
-                    width: 110px;
-                    enabled: root.sleeps;
-                    minimum: 1;
-                    maximum: 1440;
-                    value <=> root.minutes;
-                    accessible-label: "Minutes before an idle agent sleeps";
-                }
-
-                Text {
-                    text: "min";
-                    vertical-alignment: center;
-                    color: Theme.resting;
-                }
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-
-                Press {
-                    width: 90px;
-                    height: 34px;
-                    label: "Save";
-                    border-radius: 8px;
-                    clicked => {
-                        Cipo.save-settings(root.max, root.sleeps ? root.minutes : 0);
-                        root.dismissed();
+                    Text {
+                        text: "Working agents, at most";
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        color: Theme.text;
                     }
 
-                    Rectangle {
-                        background: Theme.accent;
-                        border-radius: 8px;
-
-                        Text {
-                            text: "Save";
-                            font-weight: 700;
-                            color: Theme.ink;
+                    working-agents := SpinBox {
+                        width: 110px;
+                        minimum: 1;
+                        maximum: 99;
+                        value <=> root.max;
+                        accessible-label: "Working agents, at most";
+                        edited => {
+                            root.tell-numbers();
                         }
                     }
                 }
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    CheckBox {
+                        text: "Idle agents sleep after";
+                        checked <=> root.sleeps;
+                        horizontal-stretch: 1;
+                        toggled => {
+                            root.tell-numbers();
+                        }
+                    }
+
+                    SpinBox {
+                        width: 110px;
+                        enabled: root.sleeps;
+                        minimum: 1;
+                        maximum: 1440;
+                        value <=> root.minutes;
+                        accessible-label: "Minutes before an idle agent sleeps";
+                        edited => {
+                            root.tell-numbers();
+                        }
+                    }
+
+                    Text {
+                        text: "min";
+                        vertical-alignment: center;
+                        color: Theme.resting;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Colours";
+                        width: 120px;
+                        vertical-alignment: center;
+                        color: Theme.text;
+                    }
+
+                    ColorThemeOption {
+                        label: "System";
+                        more: "Light or dark, as this computer is set";
+                        choice: ColorThemeChoice.follow-system;
+                    }
+
+                    ColorThemeOption {
+                        label: "Light";
+                        choice: ColorThemeChoice.light;
+                    }
+
+                    ColorThemeOption {
+                        label: "Dark";
+                        choice: ColorThemeChoice.dark;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                Text {
+                    text: "Edge colours";
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+
+                if Cipo.kinds.length == 0: Text {
+                    text: "No edges yet.";
+                    color: Theme.resting;
+                }
+
+                if Cipo.kinds.length > 0: VerticalLayout {
+                    spacing: 4px;
+
+                    for kind in Cipo.kinds: HorizontalLayout {
+                        spacing: 10px;
+                        height: 30px;
+
+                        Text {
+                            text: kind.label;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Sample {
+                                pattern: kind.pattern;
+                                ink: Cipo.hue(kind.hue);
+                            }
+                        }
+
+                        EdgeColorSwatchesForKind {
+                            kind: kind;
+                            got-keyboard-between(top, bottom) => {
+                                root.reveal-between(top, bottom);
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Changes apply as you make them. A colour can be undone from the toast, and patterns are changed in the edges table.";
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    color: Theme.resting;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+
+                    close := Press {
+                        width: 90px;
+                        height: 34px;
+                        label: "Close";
+                        more: "Escape";
+                        tip-more: "";
+                        part-key: "settings-close";
+                        border-radius: 8px;
+                        background: self.hovered ? Theme.active : Theme.hover;
+                        clicked => {
+                            root.dismissed();
+                        }
+                        got-keyboard => {
+                            root.reveal-between(self.absolute-position.y, self.absolute-position.y + self.height);
+                        }
+
+                        Text {
+                            text: "Close";
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reached only by Tab from the last control.
+        FocusScope {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: 1px;
+            focus-on-click: false;
+            focus-gained => {
+                card-scroll.content-y = 0;
+                working-agents.focus();
             }
         }
     }

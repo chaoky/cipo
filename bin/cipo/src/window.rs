@@ -10,11 +10,11 @@ use crate::{
     view::Name, view::NewLink, view::Table, view::WindowContents,
 };
 use anyhow::Result;
-use cipo_core::SettingsScreenValues;
-use cipo_core::{EdgeLinePattern, Kind, Verb, layout};
+use cipo_core::{ColorThemeChoice, SettingsScreenValues};
+use cipo_core::{EdgeColor, EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
-use slint::{Global, Model, ModelExt, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
@@ -70,7 +70,22 @@ impl Window {
         window.tell_what_is_there();
         window.answer_card_dot_drops();
         window.answer_tree_row_drags();
+        window.color_the_draft_again_when_the_theme_changes();
         Ok(window)
+    }
+
+    /// The colours of a note's source come from the theme, so they're worked out again when it changes.
+    fn color_the_draft_again_when_the_theme_changes(&self) {
+        let ui = self.ui.as_weak();
+        self.cipo().on_theme_colors_changed(move || {
+            let Some(ui) = ui.upgrade() else {
+                return;
+            };
+            let cipo = Cipo::get(&ui);
+            if cipo.get_draft_colored() {
+                cipo.set_draft_colors(source::styled(&cipo.get_draft(), &Theme::get(&ui)));
+            }
+        });
     }
 
     /// Where a card's dot was let go, and which kinds of edge the menu that opens there greys out.
@@ -169,6 +184,7 @@ impl Window {
         cipo.set_working(shown.working as i32);
         cipo.set_max_working(shown.max_working as i32);
         cipo.set_sleep_after(shown.sleep_after.map_or(0, |minutes| minutes as i32));
+        cipo.set_color_theme(color_theme_for_window(shown.color_theme));
         cipo.set_problem(shown.problem.into());
         cipo.set_problems(shown.problems.into());
         cipo.set_has_selection(shown.selected.is_some());
@@ -443,6 +459,10 @@ impl Window {
                 }))
             }
         });
+        cipo.on_choose_color_theme({
+            let send = send.clone();
+            move |choice| send(Message::ChooseColorTheme(color_theme_from_window(choice)))
+        });
         cipo.on_move_row({
             let send = send.clone();
             move |key, way| {
@@ -572,6 +592,10 @@ impl Window {
             let with = with.clone();
             move |event, x, y| with(&|pane| pane.wheel(&event, (x, y)))
         });
+        cipo.on_go_to_terminal_search_match({
+            let with = with.clone();
+            move |older| with(&|pane| pane.go_to_terminal_search_match(older))
+        });
         cipo.on_open_link(move |number| with(&|pane| pane.open_link(number as usize)));
     }
 }
@@ -621,10 +645,29 @@ fn on_table(cipo: &Cipo, send: impl Fn(Message) + Clone + 'static) {
         let send = send.clone();
         move |line| send(TableMessage::ChooseLine(pattern(line)))
     });
-    cipo.on_restyle(move |kind, line| {
-        let (kind, line) = (kind.into(), pattern(line));
-        send(TableMessage::Restyle { kind, line });
+    cipo.on_restyle({
+        let send = send.clone();
+        move |kind, line| {
+            let (kind, line) = (kind.into(), pattern(line));
+            send(TableMessage::Restyle { kind, line });
+        }
     });
+    cipo.on_recolor(move |kind, color| {
+        let (kind, color) = (kind.into(), edge_color_from_hue(color));
+        send(TableMessage::Recolor { kind, color });
+    });
+}
+
+fn edge_color_from_hue(hue: ui::Hue) -> EdgeColor {
+    match hue {
+        ui::Hue::Rose => EdgeColor::Rose,
+        ui::Hue::Lavender => EdgeColor::Lavender,
+        ui::Hue::Orange => EdgeColor::Orange,
+        ui::Hue::Green => EdgeColor::Green,
+        ui::Hue::Yellow => EdgeColor::Yellow,
+        ui::Hue::Pink => EdgeColor::Pink,
+        ui::Hue::Blue => EdgeColor::Blue,
+    }
 }
 
 fn pattern(pattern: ui::Pattern) -> EdgeLinePattern {
@@ -637,6 +680,22 @@ fn pattern(pattern: ui::Pattern) -> EdgeLinePattern {
         ui::Pattern::DenseDots => EdgeLinePattern::DenseDots,
         ui::Pattern::DashTwoDots => EdgeLinePattern::DashTwoDots,
         ui::Pattern::Dots => EdgeLinePattern::Dots,
+    }
+}
+
+fn color_theme_for_window(choice: ColorThemeChoice) -> ui::ColorThemeChoice {
+    match choice {
+        ColorThemeChoice::FollowSystem => ui::ColorThemeChoice::FollowSystem,
+        ColorThemeChoice::Light => ui::ColorThemeChoice::Light,
+        ColorThemeChoice::Dark => ui::ColorThemeChoice::Dark,
+    }
+}
+
+fn color_theme_from_window(choice: ui::ColorThemeChoice) -> ColorThemeChoice {
+    match choice {
+        ui::ColorThemeChoice::FollowSystem => ColorThemeChoice::FollowSystem,
+        ui::ColorThemeChoice::Light => ColorThemeChoice::Light,
+        ui::ColorThemeChoice::Dark => ColorThemeChoice::Dark,
     }
 }
 

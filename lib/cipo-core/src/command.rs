@@ -2,9 +2,9 @@
 //! a tool's answer and the change itself always agree. Nothing here reads files or a clock, or knows Rex.
 
 use crate::{
-    ConversationState, ConversationStates, Edge, EdgeLinePattern, Kind, LocalRunningState, Node,
-    NodeRunState, Project, RexTerminalAddress, Version, edges, edges::kinds::Restyle,
-    undo::entry::Move, undo::entry::NodeFolder,
+    ConversationState, ConversationStates, Edge, EdgeColor, EdgeLinePattern, Kind,
+    LocalRunningState, Node, NodeRunState, Project, RexTerminalAddress, Version, edges,
+    edges::kinds::Restyle, undo::entry::Move, undo::entry::NodeFolder,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -42,6 +42,7 @@ pub enum Command {
         kind: String,
         name: Option<String>,
         line: Option<EdgeLinePattern>,
+        color: Option<EdgeColor>,
     },
     /// Ends a node's program.
     Sleep {
@@ -496,9 +497,12 @@ pub(crate) fn apply(now: &RuleContext, command: Command, actor: &Actor) -> Resul
         } => edges::add_at_place(now, new_edge, place_among_its_kind, actor),
         Command::RemoveEdge(link) => edges::remove(now, &link, actor),
         Command::MoveEdge(moving) => edges::moves::move_edge(now, &moving, actor),
-        Command::EditKind { kind, name, line } => {
-            edges::edit_kind(now, &kind, name.as_deref(), line)
-        }
+        Command::EditKind {
+            kind,
+            name,
+            line,
+            color,
+        } => edges::edit_kind(now, &kind, name.as_deref(), line, color),
         Command::Sleep { node } => sleep(now, &node, actor),
         Command::Archive { node, kind } => put_away(now, Verb::Archive, &node, &kind, actor),
         Command::Restore { node, kind } => put_away(now, Verb::Restore, &node, &kind, actor),

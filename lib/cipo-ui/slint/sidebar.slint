@@ -419,6 +419,8 @@ export component Sidebar inherits Rectangle {
     // it's empty.
     callback add(from: string, x: length, y: length);
     callback choose-kind(x: length, y: length);
+    // The gear at the foot, as Ctrl+comma.
+    callback open-settings();
 
     background: Theme.side;
 
@@ -498,8 +500,10 @@ export component Sidebar inherits Rectangle {
             color: Theme.resting;
         }
 
+        // A little apart from the search above it, so that the two read as separate controls.
         HorizontalLayout {
-            height: 40px;
+            height: 46px;
+            padding-top: 6px;
             spacing: 6px;
 
             kind := Press {
@@ -731,6 +735,49 @@ export component Sidebar inherits Rectangle {
                     vertical-alignment: center;
                     font-size: 15px;
                     color: Theme.text;
+                }
+            }
+        }
+
+        // At the foot, where Obsidian keeps its gear, so that the settings can be found without the shortcut.
+        settings := Press {
+            height: 36px;
+            part: Keyboard.sidebar;
+            part-key: "settings";
+            label: "Settings";
+            more: "Ctrl+comma";
+            tip-more: "";
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.open-settings();
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 9px;
+
+                Icon {
+                    width: 16px;
+                    source: @image-url("icons/settings.svg");
+                }
+
+                Text {
+                    text: settings.label;
+                    accessible-role: none;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: Theme.text;
+                }
+
+                Text {
+                    text: "Ctrl+,";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.resting;
                 }
             }
         }

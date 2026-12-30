@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
 import {
     BlockKind,
     Card,
@@ -38,6 +38,7 @@ import { ToastButton, ToastView } from "toast.slint";
 export {
     BlockKind,
     Card,
+    ColorThemeChoice,
     Conflict,
     EdgeKind,
     EdgeRow,
@@ -60,14 +61,25 @@ export {
     Verb,
 }
 // `kinds-for-dot-edge`: the kinds of edge to choose from after a card's dot was let go on another card.
-enum Open { nothing, new-node, edge-kinds, kinds-for-dot-edge, actions, problems, patterns, settings }
+enum Open {
+    nothing,
+    new-node,
+    edge-kinds,
+    kinds-for-dot-edge,
+    actions,
+    problems,
+    patterns,
+    edge-colors,
+    settings,
+}
 
 export component AppWindow inherits Window {
     in property <string> name: "cipo";
     title: root.name;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 560px;
+    // As small as a phone, or a page's demo frame on one: below 560 px wide the tree takes turns with the rest.
+    min-width: 300px;
     min-height: 320px;
     background: Theme.stage;
     default-font-family: Theme.font;
@@ -102,11 +114,18 @@ export component AppWindow inherits Window {
     }
 
     // In a narrow window the tree is above everything else, as in the mock-up, unless the window is too low for
-    // both. Then it stays beside it.
+    // both. Then it stays beside it, where there's room for the map next to it.
     private property <bool> stacked: root.width <= 700px && root.height >= 600px;
-    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked ? root.width : 264px;
-    private property <length> tree-height: root.stacked ? 260px : root.height;
-    private property <length> main-x: root.stacked ? 0px : root.tree-width;
+    // A window too narrow for the tree beside the map and too low for it above, like a phone's: the tree and the
+    // rest take turns below the bar, and the tree's button in the bar switches between them.
+    private property <bool> tree-takes-turns-with-the-rest: !root.stacked && root.width < 560px;
+    // The tree's turn: it has all the room below the bar, and the map, Focus and the table of edges are hidden.
+    // The toast stays over it, for Undo after a drag in the tree.
+    private property <bool> tree-has-all-the-room-below-the-bar: root.tree-takes-turns-with-the-rest && Cipo.sidebar;
+    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked || root.tree-takes-turns-with-the-rest ? root.width : 264px;
+    private property <length> tree-y: root.tree-takes-turns-with-the-rest ? bar.height : 0px;
+    private property <length> tree-height: root.stacked ? 260px : root.height - root.tree-y;
+    private property <length> main-x: root.stacked || root.tree-takes-turns-with-the-rest ? 0px : root.tree-width;
     private property <length> main-y: Cipo.sidebar && root.stacked ? root.tree-height : 0px;
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
@@ -124,9 +143,13 @@ export component AppWindow inherits Window {
     function open(menu: Open, x: length, y: length) {
         root.menu-x = x;
         root.menu-y = y;
+        root.save-waiting-settings-numbers();
         root.menu = menu;
         root.before-menu = Cipo.keyboard;
-        shortcuts.focus();
+        // The settings take the keyboard themselves, into their first control.
+        if (menu != Open.settings) {
+            shortcuts.focus();
+        }
     }
 
     // From inside the table, it closes it.
@@ -156,11 +179,15 @@ export component AppWindow inherits Window {
         }
     }
 
-    // What the user has just opened gets the keyboard from the search.
+    // What the user has just opened gets the keyboard from the search. Where the tree takes turns with the rest,
+    // it makes way for it.
     private property <string> opened: Cipo.focus ? Cipo.selected.id : "";
     changed opened => {
         if (root.opened != "" && Cipo.keyboard == Keyboard.search) {
             Cipo.give-keyboard(Keyboard.content);
+        }
+        if (root.opened != "" && root.tree-has-all-the-room-below-the-bar) {
+            Cipo.sidebar = false;
         }
     }
 
@@ -172,7 +199,30 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Numbers from the settings that wait for a pause in typing before they're saved.
+    private property <bool> settings-numbers-waiting;
+    private property <int> waiting-max-working;
+    private property <int> waiting-sleep-after;
+
+    function save-waiting-settings-numbers() {
+        if (root.settings-numbers-waiting) {
+            root.settings-numbers-waiting = false;
+            Cipo.save-settings(root.waiting-max-working, root.waiting-sleep-after);
+        }
+    }
+
+    save-settings-numbers-after-pause := Timer {
+        interval: 700ms;
+        running: root.settings-numbers-waiting;
+        triggered => {
+            root.save-waiting-settings-numbers();
+        }
+    }
+
     function close-menu() {
+        if (root.menu == Open.settings) {
+            root.save-waiting-settings-numbers();
+        }
         root.menu = Open.nothing;
         shortcuts.focus();
         Cipo.give-keyboard(root.before-menu);
@@ -204,8 +254,56 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Light or dark, from the user's pick and the system's setting. Slint gives the widgets (spin boxes, check
+    // boxes, scroll bars) the system's scheme in `Palette.color-scheme` until something sets it; setting it is
+    // the only way to give them another, and then it no longer follows the system. So it's set only when it
+    // must be, and `unknown` hands the widgets back to the system after a pick is undone.
+    private property <bool> widget-color-scheme-was-set;
+    // Many Linux desktops say nothing about light or dark. Cipó was always dark, so it stays dark there, once
+    // the system has had time to answer.
+    private property <bool> system-gives-no-color-scheme;
+    private property <ColorScheme> color-scheme-for-widgets: {
+        if (Cipo.color-theme == ColorThemeChoice.light) {
+            return ColorScheme.light;
+        }
+        if (Cipo.color-theme == ColorThemeChoice.dark || root.system-gives-no-color-scheme) {
+            return ColorScheme.dark;
+        }
+        return ColorScheme.unknown;
+    }
+    changed color-scheme-for-widgets => {
+        Palette.color-scheme = root.color-scheme-for-widgets;
+        root.widget-color-scheme-was-set = true;
+    }
+    // Once a scheme was set, the widgets' background is the only sign of what the system says.
+    private property <color> widget-background: Palette.background;
+    private property <bool> theme-is-light: {
+        if (Cipo.color-theme != ColorThemeChoice.follow-system) {
+            return Cipo.color-theme == ColorThemeChoice.light;
+        }
+        if (root.system-gives-no-color-scheme) {
+            return false;
+        }
+        if (!root.widget-color-scheme-was-set) {
+            return Palette.color-scheme == ColorScheme.light;
+        }
+        return root.widget-background.to-oklch().lightness > 0.5;
+    }
     init => {
-        Palette.color-scheme = ColorScheme.dark;
+        Theme.is-light = root.theme-is-light;
+    }
+    changed theme-is-light => {
+        Theme.is-light = root.theme-is-light;
+        Cipo.theme-colors-changed();
+    }
+
+    // On Linux the system's answer comes a moment after the window starts.
+    Timer {
+        interval: 2s;
+        running: Cipo.color-theme == ColorThemeChoice.follow-system && !root.widget-color-scheme-was-set && !root.system-gives-no-color-scheme && Palette.color-scheme == ColorScheme.unknown;
+        triggered => {
+            root.system-gives-no-color-scheme = true;
+        }
     }
 
     clipboard := TextInput {
@@ -234,7 +332,11 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (event.modifiers.control && !event.modifiers.shift && event.text == ",") {
-                root.menu = root.menu == Open.settings ? Open.nothing : Open.settings;
+                if (root.menu == Open.settings) {
+                    root.close-menu();
+                } else {
+                    root.open(Open.settings, 0, 0);
+                }
                 return accept;
             }
             // The row goes back where it was. The drag ignores the pointer until it's let go.
@@ -285,7 +387,7 @@ export component AppWindow inherits Window {
 
             if Cipo.sidebar: Sidebar {
                 x: 0;
-                y: 0;
+                y: root.tree-y;
                 width: root.tree-width;
                 height: root.tree-height;
                 add(from, x, y) => {
@@ -294,6 +396,9 @@ export component AppWindow inherits Window {
                 }
                 choose-kind(x, y) => {
                     root.open(Open.edge-kinds, x, y);
+                }
+                open-settings => {
+                    root.open(Open.settings, 0, 0);
                 }
             }
 
@@ -318,7 +423,7 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
 
                     map := Map {
-                        visible: !Cipo.focus;
+                        visible: !Cipo.focus && !root.tree-has-all-the-room-below-the-bar;
                         room: root.height - root.main-y - bar.height;
                         card-dot-dropped-on-card(from-node, to-node, window-x, window-y) => {
                             root.menu-node = from-node;
@@ -335,6 +440,7 @@ export component AppWindow inherits Window {
                     // It makes room for a question, but not for what soon goes away: programs in a terminal
                     // draw everything anew for each size.
                     if Cipo.focus: Focus {
+                        visible: !root.tree-has-all-the-room-below-the-bar;
                         y: 0;
                         height: parent.height - (toast.choice ? toast.height + 12px : 0px);
                     }
@@ -380,6 +486,7 @@ export component AppWindow inherits Window {
                 }
 
                 table := EdgeTable {
+                    visible: Cipo.table && !root.tree-has-all-the-room-below-the-bar;
                     narrow: self.width < 480px;
                     room: root.height - root.main-y - bar.height;
                     restyle(kind, is-new, x, y) => {
@@ -389,6 +496,14 @@ export component AppWindow inherits Window {
                         }
                         root.menu-edge-is-new = is-new;
                         root.open(Open.patterns, x, y);
+                    }
+                    recolor(kind, x, y) => {
+                        root.menu-edge = kind;
+                        if (kind.name == Cipo.renamed-from) {
+                            root.menu-edge.name = Cipo.renamed-to;
+                        }
+                        root.menu-edge-is-new = false;
+                        root.open(Open.edge-colors, x, y);
                     }
                 }
             }
@@ -437,6 +552,35 @@ export component AppWindow inherits Window {
                 } else if (Cipo.link-is-new && Cipo.link-look.name == root.menu-edge.name) {
                     Cipo.choose-line(line);
                 }
+            }
+        }
+
+        // The kind's own pattern in each colour, so that the choice is seen as it will look.
+        if root.menu == Open.edge-colors: Menu {
+            place-x: root.menu-x;
+            place-y: root.menu-y;
+            count: Cipo.edge-color-choices.length;
+            patterns: true;
+            pattern-inks: true;
+            label(index) => {
+                return Cipo.edge-color-choices[index].label;
+            }
+            pattern(index) => {
+                return root.menu-edge.pattern;
+            }
+            pattern-ink(index) => {
+                return Cipo.hue(Cipo.edge-color-choices[index].hue);
+            }
+            icon(index) => {
+                return Cipo.edge-color-choices[index].hue == root.menu-edge.hue ? @image-url("icons/check.svg") : @image-url("");
+            }
+            dismissed => {
+                root.close-menu();
+            }
+            chosen(index) => {
+                let color = Cipo.edge-color-choices[index].hue;
+                root.close-menu();
+                Cipo.recolor(root.menu-edge.name, color);
             }
         }
 
@@ -518,6 +662,12 @@ export component AppWindow inherits Window {
         if root.menu == Open.settings: Settings {
             dismissed => {
                 root.close-menu();
+            }
+            numbers-changed(max-working, sleep-after) => {
+                root.waiting-max-working = max-working;
+                root.waiting-sleep-after = sleep-after;
+                root.settings-numbers-waiting = true;
+                save-settings-numbers-after-pause.restart();
             }
         }
 

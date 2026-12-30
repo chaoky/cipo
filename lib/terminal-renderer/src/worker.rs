@@ -4,13 +4,13 @@ use crate::{
     queue::{Queue, SnapshotReader},
     render::Renderer,
     screen::{Command, Event, Frame},
+    search::{MatchCount, TerminalSearch},
     selection::{Selector, selected_text},
     stream::{Marker, Splitter, Step},
 };
 use anyhow::{Context, Error, Result, bail};
 use ghostty_vt::{
-    Terminal, screen::Screen as ActiveScreen, search::Search, snapshot::Decoder,
-    terminal::ScrollViewport,
+    Terminal, screen::Screen as ActiveScreen, snapshot::Decoder, terminal::ScrollViewport,
 };
 use std::{
     cell::RefCell,
@@ -30,8 +30,8 @@ pub(crate) struct Worker<'a> {
     terminal: Option<Terminal>,
     splitter: Splitter,
     selector: Selector,
-    /// While somebody searches. It belongs to the terminal it was made for.
-    search: Option<Search>,
+    /// Ctrl+Shift+F's search, which goes on in the next terminal shown.
+    search: TerminalSearch,
     view: u64,
 }
 
@@ -49,7 +49,7 @@ impl<'a> Worker<'a> {
             terminal: None,
             splitter: Splitter::new(0),
             selector: Selector::new()?,
-            search: None,
+            search: TerminalSearch::new(),
             view: 0,
         };
         worker.report_cell();
@@ -82,10 +82,15 @@ impl<'a> Worker<'a> {
     }
 
     fn draw(&mut self) -> Result<()> {
-        match &self.terminal {
-            Some(terminal) => send_frame(self.view, &mut self.renderer, terminal, self.events),
-            None => Ok(()),
+        let Some(terminal) = &self.terminal else {
+            return Ok(());
+        };
+        if let Some(count) = self.search.catch_up_with_terminal(terminal)? {
+            (self.events)(found_event(count));
         }
+        let matches = self.search.matches_on_screen(terminal)?;
+        self.renderer.show_search_matches(matches);
+        send_frame(self.view, &mut self.renderer, terminal, self.events)
     }
 
     /// Leaves out the rest of this stream, and waits for a new one.
@@ -135,8 +140,8 @@ impl<'a> Worker<'a> {
                 (self.events)(Event::Links(links));
                 false
             }
-            Done::Found { total, at } => {
-                (self.events)(Event::Found { total, at });
+            Done::Found(count) => {
+                (self.events)(found_event(count));
                 true
             }
         }
@@ -150,6 +155,7 @@ impl<'a> Worker<'a> {
         let complete = self.read_snapshot()?;
         if complete {
             self.take_output()?;
+            self.search_the_new_terminal_too()?;
         }
         Ok(complete)
     }
@@ -165,7 +171,8 @@ impl<'a> Worker<'a> {
             };
         }
         self.selector = Selector::new()?;
-        self.search = None;
+        self.search.forget_shown_terminal();
+        self.renderer.show_search_matches(vec![]);
         self.renderer.invalidate();
         let terminal = decoder.terminal_mut().context("no terminal")?;
         send_frame(self.view, &mut self.renderer, terminal, self.events)?;
@@ -175,6 +182,18 @@ impl<'a> Worker<'a> {
         self.terminal = decoder.into_terminal();
         self.renderer.invalidate();
         Ok(true)
+    }
+
+    /// A search that was on in the last terminal goes on in this one, so its matches are marked here
+    /// too.
+    fn search_the_new_terminal_too(&mut self) -> Result<()> {
+        let Some(terminal) = &self.terminal else {
+            return Ok(());
+        };
+        if let Some(count) = self.search.search_newly_shown_terminal(terminal)? {
+            (self.events)(found_event(count));
+        }
+        Ok(())
     }
 
     /// Gives the terminal the bytes that have arrived, as far as they're complete.
@@ -219,14 +238,21 @@ enum Done {
     Nothing,
     Copied(String),
     Links(Vec<crate::Link>),
-    Found { total: usize, at: Option<usize> },
+    Found(MatchCount),
+}
+
+fn found_event(count: MatchCount) -> Event {
+    Event::Found {
+        total: count.total,
+        at: count.selected_counted_from_newest,
+    }
 }
 
 /// The commands that need a terminal.
 fn use_terminal(
     command: Command,
     terminal: &mut Terminal,
-    (renderer, selector, search): (&Renderer, &mut Selector, &mut Option<Search>),
+    (renderer, selector, search): (&Renderer, &mut Selector, &mut TerminalSearch),
 ) -> Result<Done> {
     let cell = renderer.cell();
     match command {
@@ -244,43 +270,16 @@ fn use_terminal(
             return Ok(selected_text(terminal)?.map_or(Done::Nothing, Done::Copied));
         }
         Command::Links => return Ok(Done::Links(crate::links::links(terminal)?)),
-        Command::Find(None) => {
-            *search = None;
-            terminal.set_selection(None)?;
-        }
-        Command::Find(Some(needle)) => {
-            let search = match search {
-                Some(search) => search,
-                None => search.insert(Search::new(terminal)?),
-            };
-            search.set_needle(terminal, Some(&needle))?;
-            search.run(terminal)?;
-            return found(terminal, search, true);
-        }
+        Command::Find(None) => search.stop(terminal)?,
+        Command::Find(Some(needle)) => return Ok(Done::Found(search.look_for(terminal, needle)?)),
         Command::FindNext { older } => {
-            if let Some(search) = search {
-                search.run(terminal)?;
-                return found(terminal, search, older);
+            if let Some(count) = search.go_to_next_match(terminal, older)? {
+                return Ok(Done::Found(count));
             }
         }
         _ => {}
     }
     Ok(Done::Changed)
-}
-
-/// Goes on to the next match, selects it and says where it is. The search scrolls to it.
-fn found(terminal: &mut Terminal, search: &mut Search, older: bool) -> Result<Done> {
-    let moved = if older {
-        search.select_next(terminal)?
-    } else {
-        search.select_prev(terminal)?
-    };
-    let selected = search.selected_match(terminal)?;
-    terminal.set_selection(selected.filter(|_| moved).as_ref())?;
-    Ok(Done::Found {
-        total: search.total_matches()?,
-        at: search.selected_index()?.map(|at| at + 1),
-    })
 }
 
 fn obey(terminal: &mut Terminal, marker: Marker) -> Result<()> {

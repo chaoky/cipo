@@ -4,7 +4,7 @@ mod shop;
 
 use cipo::{
     Message, TableMessage,
-    ui::{Keyboard, LinkList, Pattern},
+    ui::{Hue, Keyboard, LinkList, Pattern},
 };
 use cipo_core::{
     Actor, Command, EdgeDirection, Kind, Link, NewEdge, OtherEnd, ProgramStatuses, store,
@@ -117,6 +117,7 @@ fn rename_kind(from: &str, to: &str) -> Command {
         kind: from.into(),
         name: Some(to.into()),
         line: None,
+        color: None,
     }
 }
 
@@ -433,9 +434,126 @@ fn another_pattern_for_a_kind_shows_everywhere() {
             .all(|line| line.pattern == Pattern::DashDot)
     );
     assert_eq!(cipo.get_followed().pattern, Pattern::DashDot);
-    assert_eq!(shop.toast(), "Changed the line of \"Branches\"");
+    assert_eq!(shop.toast(), "Changed the look of \"Branches\"");
     shop.undo_keys();
     assert_eq!(cipo.get_followed().pattern, Pattern::Solid);
+}
+
+#[test]
+fn another_colour_for_a_kind_shows_everywhere_and_keeps_its_pattern() {
+    let shop = open();
+    shop.select("a");
+    shop.click_on("Show edges");
+    mock_elapsed_time(PAUSE);
+    let cipo = shop.cipo();
+    assert_eq!(cipo.get_followed().hue, Hue::Rose);
+    shop.click_on("Change colour of Branches");
+    shop.click_on("Green");
+    let settings = shop.settings();
+    assert!(settings.contains("color = \"green\""), "{settings}");
+    assert!(settings.contains("line = \"solid\""), "{settings}");
+    assert_eq!(cipo.get_edges().row_data(0).unwrap().kind.hue, Hue::Green);
+    assert!(cipo.get_lines().iter().all(|line| line.hue == Hue::Green));
+    assert_eq!(cipo.get_followed().hue, Hue::Green);
+    assert_eq!(cipo.get_followed().pattern, Pattern::Solid);
+    assert_eq!(shop.toast(), "Changed the look of \"Branches\"");
+    shop.undo_keys();
+    assert_eq!(cipo.get_followed().hue, Hue::Rose);
+}
+
+#[test]
+fn tab_stays_in_the_settings_and_reaches_every_colour() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    let mut reached = Vec::new();
+    for _ in 0..60 {
+        shop.keys(&[Key::Tab]);
+        let (keyboard, key) = shop.at();
+        assert_ne!(keyboard, Keyboard::Sidebar, "Tab left the card for {key:?}");
+        reached.push(key);
+    }
+    for key in [
+        "settings-color\ngroups\nBlue",
+        "settings-color\nbranches\nRose",
+        "settings-close",
+    ] {
+        assert!(
+            reached.iter().any(|reached| reached == key),
+            "{key:?} in {reached:?}"
+        );
+    }
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    shop.keys(&[Key::Backtab]);
+    assert_eq!(
+        shop.at().1,
+        "settings-close",
+        "Shift+Tab from the first control"
+    );
+}
+
+#[test]
+fn the_settings_card_stays_inside_a_short_window() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    let (width, height) = (700., 360.);
+    shop.app
+        .window()
+        .window()
+        .set_size(LogicalSize::new(width, height));
+    mock_elapsed_time(FRAME);
+    shop.send(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
+    shop.write(",");
+    shop.send(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
+    mock_elapsed_time(FRAME);
+    let card = shop.find("Settings card").expect("the settings are open");
+    let card_top = card.absolute_position().y;
+    let card_bottom = card_top + card.size().height;
+    assert!(
+        card_top >= 0. && card_bottom <= height,
+        "{card_top} to {card_bottom}"
+    );
+    shop.keys(&[Key::Backtab]);
+    mock_elapsed_time(FRAME);
+    let close = shop.find("Close").unwrap();
+    let close_bottom = close.absolute_position().y + close.size().height;
+    assert!(
+        close_bottom <= card_bottom + 0.5,
+        "Close is scrolled into view: {close_bottom} below {card_bottom}"
+    );
+}
+
+#[test]
+fn the_settings_screen_recolours_every_kind_in_use() {
+    let shop = open_with_two_kinds();
+    shop.keys(&[Key::Escape]);
+    shop.click_on("Settings");
+    mock_elapsed_time(FRAME);
+    assert!(
+        shop.find("Working agents, at most").is_some(),
+        "the gear opens it"
+    );
+    shop.click_on("Blue for Groups");
+    let settings = shop.settings();
+    assert!(settings.contains("[edges.groups]"), "{settings}");
+    assert!(settings.contains("color = \"blue\""), "{settings}");
+    let groups = shop
+        .cipo()
+        .get_kinds()
+        .iter()
+        .find(|kind| kind.name == "groups");
+    assert_eq!(groups.unwrap().hue, Hue::Blue);
+    assert!(
+        shop.find("Working agents, at most").is_some(),
+        "the settings stay open"
+    );
 }
 
 #[test]
@@ -550,6 +668,7 @@ fn everything_in_the_table_fits_the_smallest_window() {
     shop.keys(&[Key::Return]);
     for label in [
         "Change pattern of Branches",
+        "Change colour of Branches",
         "Remove edge to Beta",
         "To the other node",
         "Change pattern of New",

@@ -6,8 +6,8 @@ pub(crate) mod offers;
 pub(crate) mod sections;
 
 use crate::{
-    Actor, Detail, Edge, EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode, Node,
-    OtherEnd, Refusal, RuleContext, Verb, command::Change, command::Write, command::allowed,
+    Actor, Detail, Edge, EdgeColor, EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode,
+    Node, OtherEnd, Refusal, RuleContext, Verb, command::Change, command::Write, command::allowed,
     command::edge_kind, command::one_line, command::plan, command::with_edge,
     edges::kinds::Restyle, is_same_kind, label,
 };
@@ -21,6 +21,7 @@ pub(crate) fn add(now: &RuleContext, new: NewEdge, actor: &Actor) -> Result<Chan
         kind: kind.clone(),
         was: None,
         line: Some(line),
+        color: None,
     });
     let (writes, detail) = match new.other {
         OtherEnd::Node(other) => between(node, new.way, find(&other)?, kind)?,
@@ -138,16 +139,17 @@ pub(crate) fn remove(now: &RuleContext, link: &Link, actor: &Actor) -> Result<Ch
     })
 }
 
-/// Gives a kind another name or line, for every edge that has it. Without a difference, there's nothing
-/// to write.
+/// Gives a kind another name, line or colour, for every edge that has it. Without a difference, there's
+/// nothing to write.
 pub(crate) fn edit_kind(
     now: &RuleContext,
     kind: &str,
     name: Option<&str>,
     line: Option<EdgeLinePattern>,
+    color: Option<EdgeColor>,
 ) -> Result<Change, Refusal> {
-    if name.is_none() && line.is_none() {
-        let reason = "Give a name or a line pattern to change.";
+    if name.is_none() && line.is_none() && color.is_none() {
+        let reason = "Give a name, a line pattern or a colour to change.";
         return Err(Refusal::Wrong(reason.into()));
     }
     let known = now.project.find_kind(kind);
@@ -169,7 +171,9 @@ pub(crate) fn edit_kind(
     if let Some(problem) = &now.project.settings_problem {
         return Err(Refusal::Settings(problem.clone()));
     }
-    let line = line.filter(|line| now.project.looks([]).of(was).line != *line);
+    let look_now = now.project.looks([]).of(was);
+    let line = line.filter(|line| look_now.line != *line);
+    let color = color.filter(|color| look_now.color != *color);
     let renamed = (name != was).then(|| was.to_owned());
     let detail = renamed.as_ref().map(|was| Detail::Renamed {
         from: was.clone(),
@@ -183,10 +187,11 @@ pub(crate) fn edit_kind(
             .map(|node| Write::Save(with_kind(node, was, &name)))
             .collect(),
         detail,
-        restyle: (renamed.is_some() || line.is_some()).then_some(Restyle {
+        restyle: (renamed.is_some() || line.is_some() || color.is_some()).then_some(Restyle {
             kind: name,
             was: renamed,
             line,
+            color,
         }),
         ..Change::new(Verb::EditKind)
     })
@@ -408,7 +413,16 @@ mod tests {
     fn a_kind_changes_for_all_its_edges() {
         let edit = |project: &Project, kind: &str, name: Option<&str>, line| {
             let (kind, name) = (kind.into(), name.map(Into::into));
-            try_in(project, Command::EditKind { kind, name, line })
+            let color = None;
+            try_in(
+                project,
+                Command::EditKind {
+                    kind,
+                    name,
+                    line,
+                    color,
+                },
+            )
         };
         let mut project = sample();
         project.nodes[2].edges.push(Edge {
@@ -424,6 +438,7 @@ mod tests {
             kind: "waits for".into(),
             was: Some("needs".into()),
             line: None,
+            color: None,
         };
         assert_eq!(renamed.restyle, Some(restyle));
         let capitals = edit(&project, "needs", Some("NEEDS"), None).unwrap();
@@ -434,6 +449,26 @@ mod tests {
         let same = project.looks([]).of("needs").line;
         let nothing = edit(&project, "needs", Some("needs"), Some(same)).unwrap();
         assert!(nothing.writes.is_empty() && nothing.restyle.is_none());
+
+        let recolor = |color| {
+            let (kind, name, line) = ("needs".into(), None, None);
+            try_in(
+                &project,
+                Command::EditKind {
+                    kind,
+                    name,
+                    line,
+                    color,
+                },
+            )
+        };
+        let green = recolor(Some(EdgeColor::Green)).unwrap();
+        let wanted = (None, Some(EdgeColor::Green));
+        let restyle = green.restyle.unwrap();
+        assert!(green.writes.is_empty());
+        assert_eq!((restyle.line, restyle.color), wanted);
+        let same_color = project.looks([]).of("needs").color;
+        assert!(recolor(Some(same_color)).unwrap().restyle.is_none());
 
         let refused = |kind, name, line| edit(&project, kind, name, line).unwrap_err().to_string();
         assert_eq!(
@@ -446,7 +481,7 @@ mod tests {
         );
         assert_eq!(
             refused("needs", None, None),
-            "Give a name or a line pattern to change."
+            "Give a name, a line pattern or a colour to change."
         );
         project.settings_problem = Some("cipo.toml, line 3: what?".into());
         let broken = edit(&project, "needs", None, Some(EdgeLinePattern::Dots)).unwrap_err();

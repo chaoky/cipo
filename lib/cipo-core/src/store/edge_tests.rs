@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode, OtherEnd, Source,
+    EdgeColor, EdgeDirection, EdgeLinePattern, Kind, Link, NewEdge, NewNode, OtherEnd, Source,
     project::tests::sample,
 };
 use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
@@ -55,6 +55,7 @@ fn rename(kind: &str, name: &str) -> Command {
         kind: kind.into(),
         name: Some(name.into()),
         line: None,
+        color: None,
     }
 }
 
@@ -63,6 +64,16 @@ fn restyle(kind: &str) -> Command {
         kind: kind.into(),
         name: None,
         line: Some(EdgeLinePattern::Dots),
+        color: None,
+    }
+}
+
+fn recolor(kind: &str) -> Command {
+    Command::EditKind {
+        kind: kind.into(),
+        name: None,
+        line: None,
+        color: Some(EdgeColor::Green),
     }
 }
 
@@ -150,6 +161,7 @@ fn comments_and_other_settings_survive() {
     for command in [
         add("blocks", to("a")),
         restyle("groups"),
+        recolor("groups"),
         rename("needs", "waits for"),
     ] {
         by_user(folder, command).unwrap();
@@ -170,6 +182,21 @@ fn comments_and_other_settings_survive() {
 }
 
 #[test]
+fn another_colour_for_a_kind_is_written_down_and_keeps_its_pattern() {
+    let folder = shop(Some(LOOKS));
+    let folder = folder.path();
+    let before = Project::load(folder).unwrap().looks([]).of("groups");
+    by_user(folder, recolor("groups")).unwrap();
+    let after = Project::load(folder).unwrap().looks([]).of("groups");
+    assert_eq!((after.line, after.color), (before.line, EdgeColor::Green));
+    let text = settings(folder).unwrap();
+    assert!(text.contains("color = \"green\""), "{text}");
+    assert!(text.contains("] # ask Ana\nline = \"dots\"\n"), "{text}");
+    let needs = Project::load(folder).unwrap().looks([]).of("needs");
+    assert_ne!(needs.color, EdgeColor::Green, "only that kind changes");
+}
+
+#[test]
 fn a_change_to_a_kind_that_changes_nothing_leaves_no_trace() {
     let folder = shop(None);
     let folder = folder.path();
@@ -178,8 +205,17 @@ fn a_change_to_a_kind_that_changes_nothing_leaves_no_trace() {
         kind: "needs".into(),
         name: Some("needs".into()),
         line: Some(look.line),
+        color: None,
     };
     by_user(folder, same).unwrap();
+    assert_eq!(settings(folder), None);
+    let same_color = Command::EditKind {
+        kind: "needs".into(),
+        name: None,
+        line: None,
+        color: Some(look.color),
+    };
+    by_user(folder, same_color).unwrap();
     assert_eq!(settings(folder), None);
     assert!(!folder.join(".cipo/.local/log.jsonl").exists());
 }
@@ -195,6 +231,7 @@ fn everything() -> Vec<Command> {
         rename("needs", "waits for"),
         rename("needs", "NEEDS"),
         restyle("groups"),
+        recolor("groups"),
         delete("b"),
     ]
 }

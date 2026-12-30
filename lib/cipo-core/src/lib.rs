@@ -2,6 +2,7 @@
 //! Claude or the UI.
 
 pub mod clock;
+mod color_theme;
 mod command;
 mod edges;
 mod files;
@@ -16,6 +17,7 @@ pub mod store;
 mod toml_errors;
 mod undo;
 
+pub use color_theme::ColorThemeChoice;
 pub use command::{
     Action, Actor, Command, Detail, EdgeDirection, Edit, Effect, Link, NewEdge, NewNode, OtherEnd,
     ProgramStatus, ProgramStatuses, Refusal, RuleContext, Source, Verb, available, fork,

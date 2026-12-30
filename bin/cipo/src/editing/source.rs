@@ -31,7 +31,7 @@ pub(crate) fn styled(text: &str, theme: &Theme) -> StyledText {
 
 fn color(ink: Ink, theme: &Theme) -> Color {
     match ink {
-        Ink::Plain => theme.get_terminal_text(),
+        Ink::Plain => theme.get_note_text(),
         Ink::Mark => theme.get_mark(),
         Ink::Heading => theme.get_yellow(),
         Ink::Bold => theme.get_bright(),
