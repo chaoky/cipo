@@ -13,6 +13,7 @@ fn main() {
 #[cfg(not(target_arch = "wasm32"))]
 mod shot {
     use cipo_core::Verb;
+    use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
     use cipo_mock::Message;
     use slint::{
         ComponentHandle, EventLoopError, PhysicalSize,
@@ -54,6 +55,16 @@ mod shot {
         Send(Box<Message>),
         /// Each character pressed and let go, holding the keys before it.
         Press(Vec<Key>, &'static str),
+    }
+
+    /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
+    fn dragging_dev_server(dx: f32, dy: f32) -> Act {
+        Act::Send(Box::new(Message::CardDragged {
+            node: "dev".into(),
+            dx,
+            dy,
+            how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+        }))
     }
 
     /// A name, and what happens before the picture.
@@ -98,6 +109,34 @@ mod shot {
             ),
             ("11-search-older-match", vec![enter]),
             ("12-search-kept-in-another-terminal", vec![open("card")]),
+            // Dragging "Dev server" on the map: where it would land, then let go, then back in the layout.
+            (
+                "13-card-dragged-lines-up-with-checkout",
+                vec![
+                    Act::Send(Box::new(Message::SwitchView)),
+                    Act::Send(Box::new(Message::Select("dev".into()))),
+                    dragging_dev_server(-310., -268.),
+                ],
+            ),
+            (
+                "14-card-dragged-over-photo-gallery",
+                vec![dragging_dev_server(330., 194.)],
+            ),
+            (
+                "15-card-let-go-beside-photo-gallery",
+                vec![Act::Send(Box::new(Message::PlaceCard {
+                    node: "dev".into(),
+                    dx: 330.,
+                    dy: 194.,
+                    how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+                }))],
+            ),
+            (
+                "16-card-back-in-layout",
+                vec![Act::Send(Box::new(Message::PutCardBackInLayout(
+                    "dev".into(),
+                )))],
+            ),
         ]
     }
 
