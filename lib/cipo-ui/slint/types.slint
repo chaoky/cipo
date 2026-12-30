@@ -576,6 +576,8 @@ export global Cipo {
     in property <bool> find-shown;
     in property <string> find-text;
     in property <string> find-count;
+    // The buttons beside the search, as Enter and Shift+Enter: to the next older or newer match.
+    callback go-to-terminal-search-match(older: bool);
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);
