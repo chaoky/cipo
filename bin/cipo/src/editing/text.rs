@@ -17,6 +17,26 @@ pub(crate) fn blocks(markdown: &str) -> Vec<TextBlock> {
     for block in 0..blocks.len() {
         let after_section = last_block_of_section(&blocks, &all, block) + 1;
         blocks[block].next_block_line = line_of(&blocks, block + 1);
+        if matches!(
+            blocks[block].kind,
+            BlockKind::Bullet | BlockKind::Task | BlockKind::Done
+        ) {
+            let line = all
+                .get(blocks[block].line as usize)
+                .copied()
+                .unwrap_or_default();
+            let indent = line.len() - line.trim_start().len();
+            let tabs = line[..indent].matches('\t').count();
+            blocks[block].list_nesting_depth = (tabs + (indent - tabs) / 2) as i32;
+        }
+        if blocks[block].kind == BlockKind::Heading {
+            let line = all
+                .get(blocks[block].line as usize)
+                .copied()
+                .unwrap_or_default();
+            blocks[block].heading_size =
+                line.trim_start().chars().take_while(|&c| c == '#').count() as i32;
+        }
         blocks[block].first_line_after_section = line_of(&blocks, after_section);
     }
     blocks
@@ -441,6 +461,11 @@ mod tests {
             "- [ ] One\n  - Three\n- [x] Two"
         );
         assert!(!moved_section_can_nest(text, 0, Some(0)), "nothing above");
+        let depths: Vec<_> = blocks("- a\n  - b\n\t- c\n    - d")
+            .iter()
+            .map(|block| block.list_nesting_depth)
+            .collect();
+        assert_eq!(depths, [0, 1, 1, 2]);
         assert!(
             !moved_section_can_nest("Para\n\nOther", 2, Some(0)),
             "a paragraph"

@@ -161,6 +161,10 @@ export struct TextBlock {
     lines: int,
     // The first line of the block after it, or -1 at the end.
     next-block-line: int,
+    // A heading's number of #, from 1 for the biggest; 0 for any other block.
+    heading-size: int,
+    // How far a list item is nested under others, from 0: two spaces or a tab of indent a level.
+    list-nesting-depth: int,
     // The first line of the block after what goes along when it's dragged, or -1 at the end. A heading takes
     // its section, and a list item the items indented under it.
     first-line-after-section: int,

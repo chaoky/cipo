@@ -265,12 +265,15 @@ component Block inherits Rectangle {
     in property <TextBlock> block;
     private property <bool> hovered;
     private property <length> space-above: root.block.kind == BlockKind.heading ? 14px : 0px;
+    // Smaller for each #, so that a heading nested under another one looks it.
+    private property <length> text-size: root.block.heading-size == 1 ? 22px : root.block.heading-size == 2 ? 19px : root.block.heading-size == 3 ? 17px : 16px;
     private property <int> from: Cipo.section-dragged-from-line;
     private property <int> until: Cipo.section-dragged-until-line;
     private property <bool> something-dragged: root.from >= 0;
     private property <bool> inside-what-is-dragged: root.something-dragged && root.block.line >= root.from && (root.until == -1 || root.block.line < root.until);
-    // Blocks are 7px apart, and each takes half of that.
-    private property <length> top: self.absolute-position.y + root.space-above - 3.5px;
+    // Blocks are 7px apart, and each takes half of that. A heading also takes the space above it, so that
+    // there's no gap where the pointer is over nothing.
+    private property <length> top: self.absolute-position.y - 3.5px;
     private property <length> bottom: self.absolute-position.y + root.height + 3.5px;
     private property <bool> pointer-over: root.something-dragged && Cipo.section-drag-pointer-y >= root.top && Cipo.section-drag-pointer-y < root.bottom;
     private property <int> pointed-line: Cipo.section-drag-pointer-y < (root.top + root.bottom) / 2 ? root.block.line : root.block.next-block-line;
@@ -293,64 +296,70 @@ component Block inherits Rectangle {
         }
     }
     private property <length> drop-line-indent: root.nests ? 44px : 0px;
-    opacity: root.inside-what-is-dragged ? 0.4 : 1;
 
     function edit(share: float) {
         Cipo.edit-text-at(root.block.line, root.block.lines, share);
     }
 
-    HorizontalLayout {
-        padding-top: root.space-above;
-        padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
-        spacing: 4px;
+    // What's being dragged is faint, but not the line that shows where it goes.
+    Rectangle {
+        opacity: root.inside-what-is-dragged ? 0.4 : 1;
 
-        if Cipo.editable: SectionHandle {
-            width: 16px;
-            block: root.block;
-            shown: root.hovered || self.hovered;
-        }
+        HorizontalLayout {
+            padding-top: root.space-above;
+            padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
+            spacing: 4px;
 
-        if root.block.kind == BlockKind.code: Twice {
-            horizontal-stretch: 1;
-            changed has-hover => {
-                root.hovered = self.has-hover;
-            }
-            twice(share) => {
-                root.edit(share);
-            }
-
-            Code {
-                code: root.block.code;
-            }
-        }
-
-        if root.block.kind != BlockKind.code: HorizontalLayout {
-            horizontal-stretch: 1;
-            spacing: 10px;
-
-            if root.block.kind == BlockKind.bullet: Bullet { }
-
-            if root.block.kind == BlockKind.task || root.block.kind == BlockKind.done: Checkbox {
+            if Cipo.editable: SectionHandle {
+                width: 16px;
                 block: root.block;
+                shown: root.hovered || self.hovered;
             }
 
-            Twice {
+            if root.block.kind == BlockKind.code: Twice {
                 horizontal-stretch: 1;
                 changed has-hover => {
                     root.hovered = self.has-hover;
                 }
-                // The source, with its marks, from the line that was clicked.
                 twice(share) => {
                     root.edit(share);
                 }
 
-                StyledText {
-                    text: root.block.text;
-                    default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-                    default-color: Theme.note-text;
-                    link-color: Theme.accent;
-                    link-clicked(link) => {
-                        Cipo.go-to(link);
+                Code {
+                    code: root.block.code;
+                }
+            }
+
+            if root.block.kind != BlockKind.code: HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                // A nested list item sits further in, under the item it belongs to.
+                padding-left: root.block.list-nesting-depth * 22px;
+
+                if root.block.kind == BlockKind.bullet: Bullet { }
+
+                if root.block.kind == BlockKind.task || root.block.kind == BlockKind.done: Checkbox {
+                    block: root.block;
+                }
+
+                Twice {
+                    horizontal-stretch: 1;
+                    changed has-hover => {
+                        root.hovered = self.has-hover;
+                    }
+                    // The source, with its marks, from the line that was clicked.
+                    twice(share) => {
+                        root.edit(share);
+                    }
+
+                    StyledText {
+                        text: root.block.text;
+                        default-font-size: root.text-size;
+                        default-color: Theme.note-text;
+                        link-color: Theme.accent;
+                        link-clicked(link) => {
+                            Cipo.go-to(link);
+                        }
                     }
                 }
             }
