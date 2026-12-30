@@ -1,16 +1,19 @@
 //! A browser has no `config.lua`, and can't run Lua. So a page that shows the mock can give it keys in its
-//! address, as `?demo-keybinds=everywhere,ctrl%2Bp,search.focus_field;tree_row,alt%2Bk,tree.move_row_up`: each
-//! keybind is a scope, keys and a command, as `cipo.keymap.set` takes them, and `-` in place of a command
-//! takes the keys away, as `cipo.keymap.del` does. A mistake is shown in the bar, as one in `config.lua` is.
+//! address, as `#demo-keybinds=everywhere,ctrl%2Bp,search.focus_field;tree_row,alt%2Bk,tree.move_row_up`, or
+//! the same after `?`: each keybind is a scope, keys and a command, as `cipo.keymap.set` takes them, and `-` in
+//! place of a command takes the keys away, as `cipo.keymap.del` does. `+` is written `%2B`, and a comma key
+//! `comma`. A mistake is shown in the bar, as one in `config.lua` is.
 
 use app::KeybindsForWindow;
 use cipo_keybinds::Keybinds;
 use std::rc::Rc;
 
-/// Read from `location.search`.
+/// Read from the address after `#`, which a page's frame always keeps, or after `?`.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn keybinds_in_browser_address() -> KeybindsForWindow {
-    let asked = js_sys::eval("new URLSearchParams(location.search).get('demo-keybinds') || ''")
+    const READ: &str = "new URLSearchParams(location.hash.slice(1)).get('demo-keybinds') \
+        || new URLSearchParams(location.search).get('demo-keybinds') || ''";
+    let asked = js_sys::eval(READ)
         .ok()
         .and_then(|value| value.as_string())
         .unwrap_or_default();
