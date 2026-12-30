@@ -24,6 +24,12 @@ pub fn map_above(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// A map starts with its `.cipo` folder, which the first change makes, such as a new node. Until then
+/// nothing is written, so opening a folder by mistake, or a folder inside a project, leaves nothing behind.
+pub fn map_has_started(project: &Path) -> bool {
+    fs::exists(cipo_folder(project))
+}
+
 /// A path inside Cipó's folder. A link on the way could lead out of the project, and a project from
 /// somebody else can bring one, so it's refused.
 pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
@@ -41,6 +47,7 @@ pub(crate) fn inside(project: &Path, name: &str) -> Result<PathBuf> {
 
 /// Held while changing the project's files. Released when dropped.
 pub(crate) fn lock(project: &Path) -> Result<File> {
+    start_map_with_first_write(project)?;
     local_folder(project)?;
     let path = inside(project, ".local/lock")?;
     let mut options = OpenOptions::new();
@@ -51,6 +58,15 @@ pub(crate) fn lock(project: &Path) -> Result<File> {
         .open(path)?;
     file.lock()?;
     Ok(file)
+}
+
+/// Every change takes the lock first, so the first one starts the map: with an empty `nodes` folder, which is
+/// what makes a folder read as a map.
+fn start_map_with_first_write(project: &Path) -> Result<()> {
+    if !map_has_started(project) {
+        fs::create_dir_all(cipo_folder(project).join("nodes"))?;
+    }
+    Ok(())
 }
 
 /// Waits for a change that's being made, and holds off the next one. Without a lock file, nothing has

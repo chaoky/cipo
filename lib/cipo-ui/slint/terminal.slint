@@ -170,7 +170,7 @@ export component Terminal inherits Rectangle {
     if Cipo.find-shown: Rectangle {
         x: parent.width - self.width - 16px;
         y: 16px;
-        width: 380px;
+        width: min(380px, parent.width - 32px);
         height: 36px;
         background: Theme.stage;
         border-radius: 10px;
@@ -224,7 +224,7 @@ export component Terminal inherits Rectangle {
     if Cipo.terminal-links.length > 0: Rectangle {
         x: parent.width - self.width - 16px;
         y: 16px;
-        width: 360px;
+        width: min(360px, parent.width - 32px);
         height: list.preferred-height;
         background: Theme.stage;
         border-radius: 10px;
