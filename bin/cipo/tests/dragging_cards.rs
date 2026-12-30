@@ -94,31 +94,37 @@ fn a_dragged_card_shows_where_it_would_land_until_it_is_let_go() {
 #[test]
 fn holding_a_dragged_card_at_the_edge_of_a_map_wider_than_its_view_scrolls_the_map() {
     let shop = Shop::open_zoomed_in_past_the_view();
+    // Held at the right edge, below the cards' row, where nothing is in the way: where it would land is only a
+    // matter of how far it has gone over the map.
+    let alpha = shop.card_centre("Alpha");
     let right_edge = shop.right_edge_of_map_beside("Alpha");
-    let beta_before = shop.card_centre("Beta");
-    shop.drag_card("Alpha", right_edge);
+    let below_the_cards_at_the_right_edge = LogicalPosition::new(right_edge.x, alpha.y + 200.);
+    let empty_before = shop.card_centre("Empty");
+    shop.drag_card("Alpha", below_the_cards_at_the_right_edge);
     let landing_before_scrolling = shop.cipo().get_card_drag_landing();
     // The hand stays still: the map moves under it by itself.
-    shop.wait_frames(10);
-    let beta_scrolled = shop.card_centre("Beta");
+    shop.wait_frames(30);
+    let empty_scrolled = shop.card_centre("Empty");
     assert!(
-        beta_scrolled.x < beta_before.x - 20.,
-        "the map scrolls left, from {beta_before:?} to {beta_scrolled:?}"
+        empty_scrolled.x < empty_before.x - 20.,
+        "the map scrolls left, from {empty_before:?} to {empty_scrolled:?}"
     );
     let landing_after_scrolling = shop.cipo().get_card_drag_landing();
     assert!(
         landing_after_scrolling.x > landing_before_scrolling.x,
-        "the card has gone further over the map, and its outline with it"
+        "the card has gone further over the map, and its outline with it: from {} to {}",
+        landing_before_scrolling.x,
+        landing_after_scrolling.x
     );
 
     // Let go there, it lands under the hand, not where the map was before it scrolled.
     shop.wait_frames(200);
-    shop.let_go(right_edge);
+    shop.let_go(below_the_cards_at_the_right_edge);
     shop.wait_frames(10);
     let alpha_after = shop.card_centre("Alpha");
     assert!(
-        (alpha_after.x - right_edge.x).abs() < 120.,
-        "it lands near the hand: {alpha_after:?} by {right_edge:?}"
+        (alpha_after.x - right_edge.x).abs() < 60.,
+        "it lands under the hand: {alpha_after:?} by {right_edge:?}"
     );
 }
 
