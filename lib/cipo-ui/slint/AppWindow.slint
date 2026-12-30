@@ -77,7 +77,8 @@ export component AppWindow inherits Window {
     title: root.name;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 560px;
+    // As small as a phone, or a page's demo frame on one: below 560 px wide the tree takes turns with the rest.
+    min-width: 300px;
     min-height: 320px;
     background: Theme.stage;
     default-font-family: Theme.font;
@@ -112,11 +113,18 @@ export component AppWindow inherits Window {
     }
 
     // In a narrow window the tree is above everything else, as in the mock-up, unless the window is too low for
-    // both. Then it stays beside it.
+    // both. Then it stays beside it, where there's room for the map next to it.
     private property <bool> stacked: root.width <= 700px && root.height >= 600px;
-    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked ? root.width : 264px;
-    private property <length> tree-height: root.stacked ? 260px : root.height;
-    private property <length> main-x: root.stacked ? 0px : root.tree-width;
+    // A window too narrow for the tree beside the map and too low for it above, like a phone's: the tree and the
+    // rest take turns below the bar, and the tree's button in the bar switches between them.
+    private property <bool> tree-takes-turns-with-the-rest: !root.stacked && root.width < 560px;
+    // The tree's turn: it has all the room below the bar, and the map, Focus and the table of edges are hidden.
+    // The toast stays over it, for Undo after a drag in the tree.
+    private property <bool> tree-has-all-the-room-below-the-bar: root.tree-takes-turns-with-the-rest && Cipo.sidebar;
+    private property <length> tree-width: !Cipo.sidebar ? 0px : root.stacked || root.tree-takes-turns-with-the-rest ? root.width : 264px;
+    private property <length> tree-y: root.tree-takes-turns-with-the-rest ? bar.height : 0px;
+    private property <length> tree-height: root.stacked ? 260px : root.height - root.tree-y;
+    private property <length> main-x: root.stacked || root.tree-takes-turns-with-the-rest ? 0px : root.tree-width;
     private property <length> main-y: Cipo.sidebar && root.stacked ? root.tree-height : 0px;
     private property <Open> menu: Open.nothing;
     // The node it was opened for: the one whose edge will lead to the new one, or the one to do something with.
@@ -170,11 +178,15 @@ export component AppWindow inherits Window {
         }
     }
 
-    // What the user has just opened gets the keyboard from the search.
+    // What the user has just opened gets the keyboard from the search. Where the tree takes turns with the rest,
+    // it makes way for it.
     private property <string> opened: Cipo.focus ? Cipo.selected.id : "";
     changed opened => {
         if (root.opened != "" && Cipo.keyboard == Keyboard.search) {
             Cipo.give-keyboard(Keyboard.content);
+        }
+        if (root.opened != "" && root.tree-has-all-the-room-below-the-bar) {
+            Cipo.sidebar = false;
         }
     }
 
@@ -363,7 +375,7 @@ export component AppWindow inherits Window {
 
             if Cipo.sidebar: Sidebar {
                 x: 0;
-                y: 0;
+                y: root.tree-y;
                 width: root.tree-width;
                 height: root.tree-height;
                 add(from, x, y) => {
@@ -399,7 +411,7 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
 
                     map := Map {
-                        visible: !Cipo.focus;
+                        visible: !Cipo.focus && !root.tree-has-all-the-room-below-the-bar;
                         room: root.height - root.main-y - bar.height;
                         card-dot-dropped-on-card(from-node, to-node, window-x, window-y) => {
                             root.menu-node = from-node;
@@ -416,6 +428,7 @@ export component AppWindow inherits Window {
                     // It makes room for a question, but not for what soon goes away: programs in a terminal
                     // draw everything anew for each size.
                     if Cipo.focus: Focus {
+                        visible: !root.tree-has-all-the-room-below-the-bar;
                         y: 0;
                         height: parent.height - (toast.choice ? toast.height + 12px : 0px);
                     }
@@ -461,6 +474,7 @@ export component AppWindow inherits Window {
                 }
 
                 table := EdgeTable {
+                    visible: Cipo.table && !root.tree-has-all-the-room-below-the-bar;
                     narrow: self.width < 480px;
                     room: root.height - root.main-y - bar.height;
                     restyle(kind, is-new, x, y) => {
