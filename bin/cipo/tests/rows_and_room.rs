@@ -5,7 +5,7 @@ mod shop;
 
 use cipo::{
     Message,
-    ui::{Keyboard, Theme},
+    ui::{Cipo, ColorThemeChoice, Keyboard, Theme},
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use shop::*;
@@ -540,9 +540,18 @@ fn title_place(shop: &Shop) -> Place {
 #[test]
 fn the_marks_in_a_notes_source_can_be_read() {
     let shop = open();
-    let theme = shop.app.window().global::<Theme>();
-    let ratio = contrast(theme.get_mark(), theme.get_card_asleep());
-    assert!(ratio >= 4.5, "{ratio}");
+    let window = shop.app.window();
+    let theme = window.global::<Theme>();
+    for (choice, light) in [
+        (ColorThemeChoice::Light, true),
+        (ColorThemeChoice::Dark, false),
+    ] {
+        window.global::<Cipo>().set_color_theme(choice);
+        mock_elapsed_time(Duration::from_millis(16));
+        assert_eq!(theme.get_is_light(), light, "{choice:?}");
+        let ratio = contrast(theme.get_mark(), theme.get_card_asleep());
+        assert!(ratio >= 4.5, "{choice:?}: {ratio}");
+    }
 }
 
 /// As WCAG defines it.

@@ -1,59 +1,80 @@
 import "fonts/SchibstedGrotesk.ttf";
 
-// Every colour and shared size, from the mock-up. Nothing else in the UI names a colour.
+// What the user picked in settings, kept for this computer. Like Obsidian, Cipó follows the light or dark
+// setting of the system unless the user picks one of them.
+export enum ColorThemeChoice { follow-system, light, dark }
+
+// Every colour and shared size, from the mock-up. Nothing else in the UI names a colour. Each colour has a dark
+// value, Cipó's own look, and a light one. A colour that's both a surface and the ink on another surface, such
+// as `yellow` or `accent`, is in the middle in light, so it can be read both ways.
 export global Theme {
     out property <string> font: "Schibsted Grotesk";
     // The font the user has chosen for their terminal. The app looks up its name.
     in property <string> mono: "monospace";
 
-    // Surfaces, darkest first.
+    // Set by the window, which works it out from the user's pick and the system's setting. Dark until then,
+    // so a window never starts light and turns dark.
+    in-out property <bool> is-light: false;
+
+    // Terminals stay dark in both themes. A program in one, such as Claude Code, picks colours for a dark
+    // background, and Rex gives a terminal its colours as it starts.
     out property <color> terminal: #210612;
     out property <color> terminal-text: #ffe3e9;
-    out property <color> side: #330819;
-    out property <color> stage: #3d0c22;
-    out property <color> hover: #54193a;
-    out property <color> active: #64253f;
-    out property <color> line: #8a4460;
-    out property <color> outline: #b4748c;
-    out property <color> edge: #dba0b4;
 
-    // Kinds of edge. All of them can be read on every dark surface.
-    out property <color> lavender: #cdbbff;
-    out property <color> orange: #ffb36b;
-    out property <color> green: #8fe3b0;
-    out property <color> lemon: #e6e07a;
+    // Surfaces, darkest first in the dark theme.
+    out property <color> side: Theme.is-light ? #f6e3e9 : #330819;
+    out property <color> stage: Theme.is-light ? #fdf4f7 : #3d0c22;
+    out property <color> hover: Theme.is-light ? #efd3dc : #54193a;
+    out property <color> active: Theme.is-light ? #e6c0cd : #64253f;
+    out property <color> line: Theme.is-light ? #c98ea3 : #8a4460;
+    out property <color> outline: Theme.is-light ? #a8657e : #b4748c;
+    out property <color> edge: Theme.is-light ? #9b4f6c : #dba0b4;
+
+    // Kinds of edge, by the names in `cipo.toml`. All of them can be read on every surface of their theme.
+    out property <color> lavender: Theme.is-light ? #6a4fc4 : #cdbbff;
+    out property <color> orange: Theme.is-light ? #b35500 : #ffb36b;
+    out property <color> green: Theme.is-light ? #1f8a4f : #8fe3b0;
+    out property <color> lemon: Theme.is-light ? #7f7000 : #e6e07a;
     // Pink is a strong magenta and blue a deep sky blue, so that neither passes for rose or lavender.
-    out property <color> rose-pink: #ff6fd6;
-    out property <color> blue: #6cb6ff;
+    out property <color> rose-pink: Theme.is-light ? #a8128a : #ff6fd6;
+    out property <color> blue: Theme.is-light ? #1668b8 : #6cb6ff;
 
-    // Text on dark, and the light surface with its own text.
-    out property <color> text: #ffdfe5;
-    out property <color> bright: #ffffff;
-    out property <color> accent: #ff8fb5;
-    out property <color> pink: #ffdfe5;
-    out property <color> paper: #fff3f5;
-    out property <color> paper-hover: #f7d5da;
+    // Text on the surfaces above, and the paper of menus and toasts with its own ink, which stays light.
+    out property <color> text: Theme.is-light ? #3a1022 : #ffdfe5;
+    out property <color> bright: Theme.is-light ? #1c0510 : #ffffff;
+    out property <color> accent: Theme.is-light ? #c9518a : #ff8fb5;
+    // What's selected, under `ink`.
+    out property <color> pink: Theme.is-light ? #f2bfd0 : #ffdfe5;
+    out property <color> paper: Theme.is-light ? #ffffff : #fff3f5;
+    out property <color> paper-hover: Theme.is-light ? #f6dde5 : #f7d5da;
     out property <color> ink: #2c0b1a;
     out property <color> ink-soft: #6b2541;
-    out property <color> shadow: #00000088;
-    out property <color> yellow: #ffd84a;
+    // Icons and small marks on `paper` or `pink`, such as a menu's icons and the − on a card that collapses.
+    out property <color> icon-ink: #4a1029;
+    out property <color> shadow: Theme.is-light ? #2c0b1a40 : #00000088;
+    out property <color> yellow: Theme.is-light ? #ad7300 : #ffd84a;
 
-    // The source of a note: its marks, dimmed but at least 4.5:1 against the text's surface, and a task
-    // that's done.
-    out property <color> mark: #c28aa2;
-    out property <color> done: #a9efc5;
+    // A note's page: its text, its code blocks, the marks of its source, dimmed but at least 4.5:1 against
+    // the page, and a task that's done.
+    out property <color> note-text: Theme.is-light ? #2c0b1a : #ffe3e9;
+    out property <color> code-block: Theme.is-light ? #f0e3e8 : #210612;
+    out property <color> mark: Theme.is-light ? #7d4f65 : #c28aa2;
+    out property <color> done: Theme.is-light ? #1d7f48 : #a9efc5;
 
     // What a search leaves out.
     out property <float> dim: 0.35;
+    // An edge on the map that's behind the selected node's edges. Pale lines fade faster into a light map.
+    out property <float> faint-edge-opacity: Theme.is-light ? 0.45 : 0.3;
 
     // Cards.
-    out property <color> card: #641b3b;
-    out property <color> card-asleep: #4a1029;
-    out property <color> card-note: #6d4a3a;
-    out property <color> card-terminal: #1c040f;
+    out property <color> card: Theme.is-light ? #f3d6e0 : #641b3b;
+    out property <color> card-asleep: Theme.is-light ? #ecdde2 : #4a1029;
+    out property <color> card-note: Theme.is-light ? #f3e2d4 : #6d4a3a;
+    out property <color> card-terminal: Theme.is-light ? #e4d5db : #1c040f;
 
     // Status, as the colour of a node's icon.
-    out property <color> resting: #d99fb1;
-    out property <color> working: #83dcf0;
-    out property <color> note: #f1c9a0;
+    out property <color> resting: Theme.is-light ? #85566a : #d99fb1;
+    out property <color> idle: Theme.is-light ? #ad3468 : #ffdfe5;
+    out property <color> working: Theme.is-light ? #1b8199 : #83dcf0;
+    out property <color> note: Theme.is-light ? #99582a : #f1c9a0;
 }

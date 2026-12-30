@@ -1,8 +1,33 @@
 import { SpinBox, CheckBox, ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
 import { Cipo, EdgeKind, Hue } from "types.slint";
 import { Press } from "parts.slint";
 import { Sample } from "lines.slint";
+
+// One of the colour themes to pick from, marked while it's the one in use. A click uses it at once.
+component ColorThemeOption inherits Press {
+    in property <ColorThemeChoice> choice;
+    private property <bool> is-picked: Cipo.color-theme == root.choice;
+    // Names it while it has the keyboard, as the colours of edges do.
+    part-key: "settings-color-theme\n" + root.label;
+    height: 30px;
+    horizontal-stretch: 1;
+    border-radius: 7px;
+    border-width: 1.5px;
+    border-color: root.is-picked ? Theme.accent : Theme.outline;
+    background: root.is-picked ? Theme.active : root.hovered ? Theme.hover : transparent;
+    accessible-checkable: true;
+    accessible-checked: root.is-picked;
+    clicked => {
+        Cipo.choose-color-theme(root.choice);
+    }
+
+    Text {
+        text: root.label;
+        font-weight: root.is-picked ? 700 : 400;
+        color: Theme.text;
+    }
+}
 
 // One spot to press for each colour that a kind of edge can have. The kind's own colour is ringed.
 component EdgeColorSwatchesForKind inherits HorizontalLayout {
@@ -42,7 +67,8 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
     }
 }
 
-// The settings of the project, from the gear at the foot of the sidebar or Ctrl+comma: what `cipo.toml` says.
+// The settings of the project, from the gear at the foot of the sidebar or Ctrl+comma: what `cipo.toml` says, and
+// the colours of the window, which are this computer's own and kept in `.local`.
 // Every change applies as it's made, as in Obsidian, so there's no Save. A colour is saved at once and can be
 // undone from the toast. The numbers are handed to `AppWindow`, which saves them after a pause in typing, or as the
 // card closes, so that typing 45 never sets 4 minutes on the way.
@@ -176,6 +202,33 @@ export component Settings inherits TouchArea {
                         text: "min";
                         vertical-alignment: center;
                         color: Theme.resting;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Colours";
+                        width: 120px;
+                        vertical-alignment: center;
+                        color: Theme.text;
+                    }
+
+                    ColorThemeOption {
+                        label: "System";
+                        more: "Light or dark, as this computer is set";
+                        choice: ColorThemeChoice.follow-system;
+                    }
+
+                    ColorThemeOption {
+                        label: "Light";
+                        choice: ColorThemeChoice.light;
+                    }
+
+                    ColorThemeOption {
+                        label: "Dark";
+                        choice: ColorThemeChoice.dark;
                     }
                 }
 

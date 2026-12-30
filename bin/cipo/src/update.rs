@@ -69,6 +69,8 @@ pub enum Message {
     },
     /// What the settings screen chose.
     SaveSettings(cipo_core::SettingsScreenValues),
+    /// Light, dark or the system's colours, picked in settings. It takes effect at once, on this computer.
+    ChooseColorTheme(cipo_core::ColorThemeChoice),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -197,6 +199,8 @@ pub(crate) enum Effect {
     SavePins,
     /// The same for the places of cards.
     SavePlaces,
+    /// The same for the colour theme.
+    SaveColorTheme,
     /// Write these into `cipo.toml`.
     SaveSettings(cipo_core::SettingsScreenValues),
     /// Make a git worktree for the node, and move its folder there.
@@ -385,6 +389,10 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::BlockDone(text) => return crate::editing::update::block_done(model, &text),
         Message::BlockCancelled => model.typing.block = None,
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
+        Message::ChooseColorTheme(choice) => {
+            model.local.color_theme = choice;
+            return vec![Effect::SaveColorTheme];
+        }
         Message::Transcripts(transcripts) => model.transcripts = transcripts,
         Message::Applied(Ok(done)) => return applied(model, done),
         Message::Undone(change, Ok(done)) => return undone(model, change, done),
@@ -447,6 +455,7 @@ impl Message {
             | Self::BlockDone(_)
             | Self::BlockCancelled
             | Self::SaveSettings(_)
+            | Self::ChooseColorTheme(_)
             | Self::HideNotice
             | Self::Settled
             | Self::FilesSettled
