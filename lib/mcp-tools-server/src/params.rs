@@ -1,6 +1,6 @@
 //! What each tool takes, as Claude Code sends it.
 
-use cipo_core::{EdgeLinePattern, Kind};
+use cipo_core::{EdgeColor, EdgeLinePattern, Kind};
 use rmcp::schemars;
 use serde::Deserialize;
 
@@ -130,6 +130,33 @@ impl From<LinePattern> for EdgeLinePattern {
     }
 }
 
+/// The colours that every line can be read in, on Cipó's background.
+#[derive(Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum LineColor {
+    Rose,
+    Lavender,
+    Orange,
+    Green,
+    Yellow,
+    Pink,
+    Blue,
+}
+
+impl From<LineColor> for EdgeColor {
+    fn from(color: LineColor) -> Self {
+        match color {
+            LineColor::Rose => Self::Rose,
+            LineColor::Lavender => Self::Lavender,
+            LineColor::Orange => Self::Orange,
+            LineColor::Green => Self::Green,
+            LineColor::Yellow => Self::Yellow,
+            LineColor::Pink => Self::Pink,
+            LineColor::Blue => Self::Blue,
+        }
+    }
+}
+
 #[derive(Deserialize, schemars::JsonSchema)]
 pub(crate) struct ChangeKind {
     /// The kind of edge, by its name now.
@@ -138,4 +165,6 @@ pub(crate) struct ChangeKind {
     pub(crate) name: Option<String>,
     /// How its lines are drawn on the map.
     pub(crate) line: Option<LinePattern>,
+    /// The colour of its lines on the map.
+    pub(crate) color: Option<LineColor>,
 }

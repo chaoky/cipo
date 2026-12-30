@@ -179,7 +179,7 @@ pub(crate) fn what_changed(change: &UndoableChange) -> String {
         (Some(Detail::Inside(count)), _) => format!("archived \"{title}\" with {count} inside"),
         (_, Verb::Archive) => format!("archived \"{title}\""),
         (_, Verb::Delete) => format!("deleted \"{title}\""),
-        (_, Verb::EditKind) => format!("changed the line of \"{title}\""),
+        (_, Verb::EditKind) => format!("changed the look of \"{title}\""),
         _ => format!("changed \"{title}\""),
     }
 }

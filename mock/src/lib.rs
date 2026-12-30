@@ -28,6 +28,7 @@ pub fn start() {
         cipo_core::clock::set_source(browser_clock);
         // A panic in WebAssembly says nothing by itself. The page shows what reaches the console.
         std::panic::set_hook(Box::new(|info| console::error(&info.to_string())));
+        use_software_renderer_when_browser_has_no_webgl2();
     }
     let app = open(Path::new(PROJECT)).expect("the example can't be opened");
     app.window().run().expect("the window can't run");
@@ -53,6 +54,33 @@ mod console {
     extern "C" {
         #[wasm_bindgen(js_namespace = console)]
         pub fn error(message: &str);
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn warn(message: &str);
+    }
+}
+
+/// Slint draws with WebGL 2 in a browser. Without it, as in headless browsers and some virtual
+/// machines, the window can't open, so Slint's software renderer draws into the canvas instead:
+/// slower, but everything works.
+#[cfg(target_arch = "wasm32")]
+fn use_software_renderer_when_browser_has_no_webgl2() {
+    let browser_has_webgl2 =
+        js_sys::eval("!!document.createElement('canvas').getContext('webgl2')")
+            .ok()
+            .and_then(|answer| answer.as_bool())
+            .unwrap_or(true);
+    if browser_has_webgl2 {
+        return;
+    }
+    console::warn("No WebGL 2 in this browser: the mock draws with Slint's software renderer.");
+    if let Err(error) = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()
+    {
+        console::error(&format!(
+            "The software renderer couldn't be selected: {error}"
+        ));
     }
 }
 

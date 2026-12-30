@@ -8,6 +8,7 @@ component MenuItem inherits Press {
     in property <bool> has-icon;
     in property <Pattern> pattern;
     in property <bool> has-pattern;
+    in property <color> pattern-ink;
     in property <string> refused;
     in property <bool> current;
     border-radius: 8px;
@@ -33,7 +34,7 @@ component MenuItem inherits Press {
 
             Sample {
                 pattern: root.pattern;
-                ink: Theme.card-asleep;
+                ink: root.pattern-ink;
             }
         }
 
@@ -60,6 +61,9 @@ export component Menu inherits TouchArea {
     // Whether each item is about a pattern, and which.
     in property <bool> patterns;
     pure callback pattern(index: int) -> Pattern;
+    // Whether each item draws its pattern in a colour of its own, and which. Otherwise they share one.
+    in property <bool> pattern-inks;
+    pure callback pattern-ink(index: int) -> color;
     // Why an item can't be chosen now. Empty when it can.
     pure callback refused(index: int) -> string;
     callback chosen(index: int);
@@ -133,6 +137,7 @@ export component Menu inherits TouchArea {
                 has-icon: root.icons;
                 pattern: root.pattern(index);
                 has-pattern: root.patterns;
+                pattern-ink: root.pattern-inks ? root.pattern-ink(index) : Theme.card-asleep;
                 // All of them fit in a low window.
                 height: clamp((root.height - 28px) / max(1, root.count), 24px, 42px);
                 refused: root.refused(index);
