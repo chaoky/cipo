@@ -110,8 +110,8 @@ fn a_row_moved_left_to_the_top_level_loses_its_edge_and_is_pinned_at_the_top() {
 #[test]
 fn a_pinned_node_shows_flat_above_the_tree_and_nowhere_in_it() {
     let shop = open();
-    let pin = shop.find("Pin Alpha").expect("the pin of Alpha's row");
-    pin.invoke_accessible_default_action();
+    // The pin shows only on hover, so press it the way its click does.
+    shop.cipo().invoke_pin("a".into());
     mock_elapsed_time(FRAME);
     assert_eq!(
         shop.row_keys(),
