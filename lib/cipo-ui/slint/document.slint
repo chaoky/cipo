@@ -139,7 +139,8 @@ component Twice inherits TouchArea {
 }
 
 // Six dots at the left of a block of a note, shown while the pointer is on the block. Dragging them moves the
-// block, or a heading with its section, in front of the block where it's let go. Escape leaves it where it was.
+// block, or a heading with its section, in front of the block where it's let go. Dragged further right, it goes
+// a level under the section above. Escape leaves it where it was.
 component SectionHandle inherits Rectangle {
     in property <TextBlock> block;
     in property <bool> shown;
@@ -152,6 +153,7 @@ component SectionHandle inherits Rectangle {
     function stop-dragging() {
         Cipo.section-dragged-from-line = -1;
         Cipo.section-drop-before-line = -2;
+        Cipo.section-drop-nests = false;
     }
 
     scope := FocusScope {
@@ -175,18 +177,21 @@ component SectionHandle inherits Rectangle {
             }
             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging) {
                 let before = Cipo.section-drop-before-line;
+                let nested = Cipo.section-drop-nests;
                 let from = root.block.line;
                 root.stop-dragging();
                 if (before != -2) {
-                    Cipo.move-section(from, before);
+                    Cipo.move-section(from, before, nested);
                 }
             }
         }
         moved => {
+            Cipo.section-drag-pointer-x = self.absolute-position.x + self.mouse-x;
             Cipo.section-drag-pointer-y = self.absolute-position.y + self.mouse-y;
             // Further than a slip of the hand.
             if (!root.dragging && !root.cancelled && self.pressed && abs(self.mouse-y - self.pressed-y) > 4px) {
                 Cipo.section-drop-before-line = -2;
+                Cipo.section-drop-nests = false;
                 Cipo.section-dragged-until-line = root.block.first-line-after-section;
                 Cipo.section-dragged-from-line = root.block.line;
                 scope.focus();
@@ -252,8 +257,10 @@ component SectionHandle inherits Rectangle {
 }
 
 // A block of the text. In a note, it has a handle to drag it by, and shows a line where a block that's being
-// dragged would go: above it in its top half, below it in its bottom half. What's being dragged is faint, and
-// a block can't go into itself.
+// dragged would go: above it in its top half, below it in its bottom half. The line moves in when the block
+// would go a level under the section above, which the pointer asks for by going right of where the text
+// starts. What's being dragged is faint, and a block can't go into itself, nor stay where it is unless it
+// goes a level deeper.
 component Block inherits Rectangle {
     in property <TextBlock> block;
     private property <bool> hovered;
@@ -267,13 +274,25 @@ component Block inherits Rectangle {
     private property <length> bottom: self.absolute-position.y + root.height + 3.5px;
     private property <bool> pointer-over: root.something-dragged && Cipo.section-drag-pointer-y >= root.top && Cipo.section-drag-pointer-y < root.bottom;
     private property <int> pointed-line: Cipo.section-drag-pointer-y < (root.top + root.bottom) / 2 ? root.block.line : root.block.next-block-line;
+    private property <bool> stays-in-place: root.pointed-line == root.from || root.pointed-line == root.until;
+    private property <bool> into-itself: root.inside-what-is-dragged && !root.stays-in-place;
+    // Past the handle and a little more.
+    private property <length> nesting-starts-at: self.absolute-position.x + 60px;
+    private property <bool> nests: root.pointer-over && !root.into-itself && Cipo.section-drag-pointer-x > root.nesting-starts-at && Cipo.moved-section-can-nest(root.from, root.pointed-line);
     // -4 when the pointer isn't here, -2 when it's here and the block can't go there.
-    private property <int> drop-before-line: !root.pointer-over ? -4 : root.inside-what-is-dragged || root.pointed-line == root.from || root.pointed-line == root.until ? -2 : root.pointed-line;
+    private property <int> drop-before-line: !root.pointer-over ? -4 : root.into-itself || (root.stays-in-place && !root.nests) ? -2 : root.pointed-line;
     changed drop-before-line => {
         if (root.drop-before-line != -4) {
             Cipo.section-drop-before-line = root.drop-before-line;
+            Cipo.section-drop-nests = root.nests;
         }
     }
+    changed nests => {
+        if (root.pointer-over) {
+            Cipo.section-drop-nests = root.nests;
+        }
+    }
+    private property <length> drop-line-indent: root.nests ? 44px : 0px;
     opacity: root.inside-what-is-dragged ? 0.4 : 1;
 
     function edit(share: float) {
@@ -339,17 +358,17 @@ component Block inherits Rectangle {
     }
 
     if root.pointer-over && root.drop-before-line >= -1 && root.drop-before-line == root.block.line: Rectangle {
-        x: 0;
+        x: root.drop-line-indent;
         y: root.space-above - 4.5px;
-        width: root.width;
+        width: root.width - root.drop-line-indent;
         height: 2px;
         background: Theme.accent;
     }
 
     if root.pointer-over && root.drop-before-line >= -1 && root.drop-before-line == root.block.next-block-line: Rectangle {
-        x: 0;
+        x: root.drop-line-indent;
         y: root.height + 2.5px;
-        width: root.width;
+        width: root.width - root.drop-line-indent;
         height: 2px;
         background: Theme.accent;
     }

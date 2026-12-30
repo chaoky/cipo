@@ -988,6 +988,49 @@ fn a_block_dragged_by_its_handle_goes_where_it_is_let_go_and_escape_leaves_it() 
 }
 
 #[test]
+fn a_block_dragged_further_right_goes_a_level_under_the_one_above() {
+    let shop = open();
+    shop.app.send(Message::Open("t".into()));
+    mock_elapsed_time(FRAME);
+    let handles =
+        || ElementHandle::find_by_accessible_label(shop.app.window(), "Drag to move this block");
+    let second_handle = centre(&handles().nth(1).unwrap());
+    let right_of_the_first_item = {
+        let mut texts = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText");
+        let first = texts.next().unwrap();
+        let (at, size) = (first.absolute_position(), first.size());
+        LogicalPosition::new(second_handle.x + 90., at.y + size.height * 0.8)
+    };
+    let button = PointerEventButton::Left;
+    shop.send(WindowEvent::PointerMoved {
+        position: second_handle,
+    });
+    shop.send(WindowEvent::PointerPressed {
+        position: second_handle,
+        button,
+    });
+    for step in 1..=4 {
+        let share = step as f32 / 4.;
+        let position = LogicalPosition::new(
+            second_handle.x + (right_of_the_first_item.x - second_handle.x) * share,
+            second_handle.y + (right_of_the_first_item.y - second_handle.y) * share,
+        );
+        shop.send(WindowEvent::PointerMoved { position });
+        mock_elapsed_time(FRAME);
+    }
+    assert!(
+        shop.cipo().get_section_drop_nests(),
+        "the drop line moves in"
+    );
+    shop.send(WindowEvent::PointerReleased {
+        position: right_of_the_first_item,
+        button,
+    });
+    mock_elapsed_time(FRAME);
+    assert_eq!(shop.body("t"), "- [ ] One\n  - [x] Two");
+}
+
+#[test]
 fn ctrl_z_takes_back_a_list_that_went_on_and_a_pair_as_it_does_typing() {
     let shop = open();
     shop.edit("t");

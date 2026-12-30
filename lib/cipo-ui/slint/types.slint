@@ -579,12 +579,17 @@ export global Cipo {
     in-out property <int> section-dragged-from-line: -1;
     // The first line after what's dragged along with it, or -1 at the end.
     in-out property <int> section-dragged-until-line: -1;
-    // The pointer while it drags, from the top of the window.
+    // The pointer while it drags, from the top left of the window.
+    in-out property <length> section-drag-pointer-x;
     in-out property <length> section-drag-pointer-y;
     // The block that it would go in front of, by its first line: -1 for the end, -2 for nowhere yet.
     in-out property <int> section-drop-before-line: -2;
+    // Dropped further right, it goes a level under the section above: a heading one size smaller than the
+    // heading above, a list item into the item above.
+    in-out property <bool> section-drop-nests;
+    pure callback moved-section-can-nest(from-line: int, before-line: int) -> bool;
     // It was let go there.
-    callback move-section(from-line: int, before-line: int);
+    callback move-section(from-line: int, before-line: int, nested: bool);
     callback tick(line: int);
     // The source of a note is open for editing.
     in property <bool> writing;

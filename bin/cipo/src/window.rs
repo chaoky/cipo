@@ -4,7 +4,10 @@ use crate::dragging::{
     Drop, Step,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
-use crate::editing::{smart_typing, text::line_number_at_byte_offset};
+use crate::editing::{
+    smart_typing,
+    text::{line_number_at_byte_offset, moved_section_can_nest},
+};
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, ui, ui::AppWindow,
     ui::Cipo, ui::Keyboard, ui::Theme, update::Message, update::TextClick, view::Focus, view::Map,
@@ -39,6 +42,8 @@ pub(crate) struct Window {
     new_edge_rules_for_card_dot_drop: Rc<RefCell<NewEdgeRulesForCardDotDrop>>,
     /// The line of the note's source with the cursor, whose marks show fully when it's coloured again.
     draft_cursor_line: Rc<Cell<usize>>,
+    /// The markdown of the text in Focus, which a block dragged there would change.
+    markdown_in_focus: Rc<RefCell<String>>,
 }
 
 impl Window {
@@ -56,6 +61,7 @@ impl Window {
             offers: Rc::default(),
             new_edge_rules_for_card_dot_drop: Rc::default(),
             draft_cursor_line: Rc::default(),
+            markdown_in_focus: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
@@ -343,9 +349,11 @@ impl Window {
         let text = match focus {
             Some(Focus::Text {
                 blocks,
+                markdown,
                 editable,
                 about,
             }) => {
+                *self.markdown_in_focus.borrow_mut() = markdown;
                 cipo.set_editable(editable);
                 cipo.set_about_text(about.into());
                 blocks
@@ -523,14 +531,21 @@ impl Window {
         });
         cipo.on_move_section({
             let send = send.clone();
-            move |from_line, before_line| {
+            move |from_line, before_line, nest_under_section_above| {
                 let from_line = from_line.max(0) as usize;
                 let before_line = usize::try_from(before_line).ok();
                 send(Message::MoveSection {
                     from_line,
                     before_line,
+                    nest_under_section_above,
                 });
             }
+        });
+        let markdown_in_focus = self.markdown_in_focus.clone();
+        cipo.on_moved_section_can_nest(move |from_line, before_line| {
+            let from_line = from_line.max(0) as usize;
+            let before_line = usize::try_from(before_line).ok();
+            moved_section_can_nest(&markdown_in_focus.borrow(), from_line, before_line)
         });
         cipo.on_edit_text_at({
             let send = send.clone();

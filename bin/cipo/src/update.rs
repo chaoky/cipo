@@ -54,10 +54,12 @@ pub enum Message {
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
     /// The block of the selected note that starts on this line was dragged in front of the block that starts
-    /// on `before_line`, or to the end. A heading takes its section along.
+    /// on `before_line`, or to the end, keeping its level or a level under the section above. A heading takes
+    /// its section along.
     MoveSection {
         from_line: usize,
         before_line: Option<usize>,
+        nest_under_section_above: bool,
     },
     /// A card was dragged this far on the map, in the map's own pixels.
     PlaceCard {
@@ -387,7 +389,15 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::MoveSection {
             from_line,
             before_line,
-        } => return crate::editing::update::move_section(model, from_line, before_line),
+            nest_under_section_above,
+        } => {
+            use crate::editing::text::NestingOfMovedSection::*;
+            let nesting = match nest_under_section_above {
+                true => NestUnderSectionAbove,
+                false => KeepLevel,
+            };
+            return crate::editing::update::move_section(model, from_line, before_line, nesting);
+        }
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::ChooseColorTheme(choice) => {
             model.local.color_theme = choice;

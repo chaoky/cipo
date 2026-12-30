@@ -81,15 +81,26 @@ pub(crate) fn ticked(text: &str, line: usize) -> Option<String> {
     Some(format!("{before}{mark}{after}"))
 }
 
+/// Whether a block that's dragged keeps its level, or goes one level under the section above where it lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NestingOfMovedSection {
+    KeepLevel,
+    /// A heading becomes one size smaller than the nearest heading above it, and a list item becomes an item
+    /// of the list item just above it. What goes along with it moves in as far.
+    NestUnderSectionAbove,
+}
+
 /// The text with the block that starts on `from_line` moved in front of the block that starts on
 /// `before_line`, or to the end. A heading takes its section along: what's under it, up to the next heading
 /// as big or bigger. A list item takes the items indented under it. The blank lines inside what moves stay as
 /// they were; blocks that only now meet get one between them, so that two paragraphs never run into one,
-/// unless both are list items. `None` when nothing would move.
+/// unless both are list items. Nested, it can also stay where it is and only go a level deeper. `None` when
+/// nothing would change.
 pub(crate) fn with_section_moved(
     text: &str,
     from_line: usize,
     before_line: Option<usize>,
+    nesting: NestingOfMovedSection,
 ) -> Option<String> {
     let blocks = blocks(text);
     let all: Vec<&str> = text.lines().collect();
@@ -106,9 +117,12 @@ pub(crate) fn with_section_moved(
             .position(|block| block.line as usize == line)?,
         None => blocks.len(),
     };
-    if (first..=last + 1).contains(&target) {
+    if (first + 1..=last).contains(&target) {
         return None;
     }
+    let stays_in_place = target == first || target == last + 1;
+    // In front of itself is in front of what comes after it.
+    let target = if target == first { last + 1 } else { target };
     let section = first..=last;
     let mut order: Vec<usize> = (0..blocks.len())
         .filter(|block| !section.contains(block))
@@ -117,7 +131,16 @@ pub(crate) fn with_section_moved(
         .iter()
         .position(|&block| block == target)
         .unwrap_or(order.len());
-    order.splice(place..place, section);
+    let deeper = match nesting {
+        NestingOfMovedSection::KeepLevel => None,
+        NestingOfMovedSection::NestUnderSectionAbove => {
+            deeper_under_section_above(&blocks, &all, &order[..place], section.clone())
+        }
+    };
+    if stays_in_place && deeper.is_none() {
+        return None;
+    }
+    order.splice(place..place, section.clone());
 
     let is_list_item = |block: usize| {
         matches!(
@@ -125,20 +148,154 @@ pub(crate) fn with_section_moved(
             BlockKind::Bullet | BlockKind::Task | BlockKind::Done
         )
     };
-    let mut lines: Vec<&str> = all[..start_of(0)].to_vec();
+    let own_lines = |block: usize| -> Vec<String> {
+        let lines = all[start_of(block)..end_of(block)].iter();
+        match deeper {
+            Some(change) if section.contains(&block) => lines
+                .map(|line| change.applied_to(line, blocks[block].kind))
+                .collect(),
+            _ => lines.map(|line| line.to_string()).collect(),
+        }
+    };
+    let mut lines: Vec<String> = all[..start_of(0)]
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
     for (place, &block) in order.iter().enumerate() {
         if let Some(&before) = place.checked_sub(1).and_then(|place| order.get(place)) {
             if block == before + 1 {
-                lines.extend(&all[end_of(before)..start_of(block)]);
+                lines.extend(
+                    all[end_of(before)..start_of(block)]
+                        .iter()
+                        .map(|line| line.to_string()),
+                );
             } else if !(is_list_item(before) && is_list_item(block)) {
-                lines.push("");
+                lines.push(String::new());
             }
         }
-        lines.extend(&all[start_of(block)..end_of(block)]);
+        lines.extend(own_lines(block));
     }
-    lines.extend(&all[end_of(blocks.len() - 1)..]);
+    lines.extend(
+        all[end_of(blocks.len() - 1)..]
+            .iter()
+            .map(|line| line.to_string()),
+    );
     let end = if text.ends_with('\n') { "\n" } else { "" };
     Some(lines.join("\n") + end)
+}
+
+/// Whether dragging the block that starts on `from_line` to `before_line` can nest it under the section
+/// above, which the window shows by moving the drop line in.
+pub(crate) fn moved_section_can_nest(
+    text: &str,
+    from_line: usize,
+    before_line: Option<usize>,
+) -> bool {
+    let nested = with_section_moved(
+        text,
+        from_line,
+        before_line,
+        NestingOfMovedSection::NestUnderSectionAbove,
+    );
+    nested.is_some()
+        && nested
+            != with_section_moved(
+                text,
+                from_line,
+                before_line,
+                NestingOfMovedSection::KeepLevel,
+            )
+}
+
+/// How much deeper the lines of a moved section go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeeperSection {
+    /// Headings get this many more `#`.
+    Headings(isize),
+    /// Every line moves in, or out, by this many spaces.
+    Indent(isize),
+}
+
+impl DeeperSection {
+    fn applied_to(self, line: &str, kind: BlockKind) -> String {
+        match self {
+            Self::Headings(more) if kind == BlockKind::Heading => {
+                let content = line.trim_start();
+                let indent = &line[..line.len() - content.len()];
+                let size = content.chars().take_while(|&c| c == '#').count();
+                let size = (size as isize + more).max(1) as usize;
+                format!(
+                    "{indent}{}{}",
+                    "#".repeat(size),
+                    content.trim_start_matches('#')
+                )
+            }
+            Self::Headings(_) => line.into(),
+            Self::Indent(more) if more >= 0 => format!("{}{line}", " ".repeat(more as usize)),
+            Self::Indent(less) => {
+                let indent = line.len() - line.trim_start().len();
+                line[indent.min(less.unsigned_abs())..].into()
+            }
+        }
+    }
+}
+
+/// The biggest heading that the window shows as one, `###`.
+const SMALLEST_HEADING_SIZE: usize = 3;
+
+/// How the section goes a level under what's above where it lands, given as the blocks above it there.
+/// `None` when it can't, or is already there.
+fn deeper_under_section_above(
+    blocks: &[TextBlock],
+    all: &[&str],
+    above: &[usize],
+    section: std::ops::RangeInclusive<usize>,
+) -> Option<DeeperSection> {
+    let line = |block: usize| {
+        all.get(blocks[block].line as usize)
+            .copied()
+            .unwrap_or_default()
+    };
+    let indent = |block: usize| line(block).len() - line(block).trim_start().len();
+    let heading_size = |block: usize| {
+        (blocks[block].kind == BlockKind::Heading).then(|| {
+            line(block)
+                .trim_start()
+                .chars()
+                .take_while(|&c| c == '#')
+                .count()
+        })
+    };
+    let is_list_item = |block: usize| {
+        matches!(
+            blocks[block].kind,
+            BlockKind::Bullet | BlockKind::Task | BlockKind::Done
+        )
+    };
+    let first = *section.start();
+    let change = if let Some(own_size) = heading_size(first) {
+        let parent_size = above.iter().rev().find_map(|&block| heading_size(block))?;
+        let more = (parent_size + 1) as isize - own_size as isize;
+        let deepest = section
+            .clone()
+            .filter_map(heading_size)
+            .max()
+            .unwrap_or(own_size);
+        if deepest as isize + more > SMALLEST_HEADING_SIZE as isize {
+            return None;
+        }
+        DeeperSection::Headings(more)
+    } else if is_list_item(first) {
+        let parent = *above.last().filter(|&&block| is_list_item(block))?;
+        // Two spaces nest an item under a `- ` item, as markdown reads it.
+        DeeperSection::Indent((indent(parent) + 2) as isize - indent(first) as isize)
+    } else {
+        return None;
+    };
+    match change {
+        DeeperSection::Headings(0) | DeeperSection::Indent(0) => None,
+        change => Some(change),
+    }
 }
 
 /// The last block that goes along with this one when it moves.
@@ -227,28 +384,91 @@ fn styled(kind: BlockKind, markdown: &str) -> TextBlock {
 mod tests {
     use super::*;
 
+    fn with_section_moved_keeping_levels(
+        text: &str,
+        from_line: usize,
+        before_line: Option<usize>,
+    ) -> Option<String> {
+        with_section_moved(
+            text,
+            from_line,
+            before_line,
+            NestingOfMovedSection::KeepLevel,
+        )
+    }
+
+    fn with_section_nested(
+        text: &str,
+        from_line: usize,
+        before_line: Option<usize>,
+    ) -> Option<String> {
+        let nesting = NestingOfMovedSection::NestUnderSectionAbove;
+        with_section_moved(text, from_line, before_line, nesting)
+    }
+
+    #[test]
+    fn a_heading_dropped_nested_becomes_a_smaller_heading_under_the_one_above() {
+        let text = "# Plan\nIntro\n\n## One\nFirst\n\n### Detail\nDeep\n\n## Two\nSecond\n";
+        assert_eq!(
+            with_section_nested(text, 9, Some(6)).unwrap(),
+            "# Plan\nIntro\n\n## One\nFirst\n\n### Two\nSecond\n\n### Detail\nDeep\n"
+        );
+        assert!(moved_section_can_nest(text, 9, Some(6)));
+        // Already one size under # Plan, so nesting it there changes nothing.
+        assert_eq!(with_section_nested(text, 3, Some(3)), None);
+        assert!(!moved_section_can_nest(text, 3, Some(3)));
+        // Under ### Detail it would be ####, which isn't shown as a heading.
+        assert!(!moved_section_can_nest(text, 9, None));
+        // A heading with a ### under it can't go under a ## either.
+        assert!(!moved_section_can_nest(text, 3, None));
+        // Without nesting it keeps its size.
+        assert!(
+            with_section_moved_keeping_levels(text, 9, Some(6))
+                .unwrap()
+                .contains("## Two\nSecond\n\n### Detail")
+        );
+    }
+
+    #[test]
+    fn a_list_item_dropped_nested_becomes_an_item_of_the_one_above() {
+        let text = "- [ ] One\n- [x] Two\n- Three";
+        assert_eq!(
+            with_section_nested(text, 1, Some(1)).unwrap(),
+            "- [ ] One\n  - [x] Two\n- Three"
+        );
+        assert_eq!(
+            with_section_nested(text, 2, Some(1)).unwrap(),
+            "- [ ] One\n  - Three\n- [x] Two"
+        );
+        assert!(!moved_section_can_nest(text, 0, Some(0)), "nothing above");
+        assert!(
+            !moved_section_can_nest("Para\n\nOther", 2, Some(0)),
+            "a paragraph"
+        );
+    }
+
     #[test]
     fn a_heading_moves_with_its_section_and_paragraphs_stay_apart() {
         let text = "# Plan\nIntro\n\n## One\nFirst\n\n### Detail\nDeep\n\n## Two\nSecond\n";
         assert_eq!(
-            with_section_moved(text, 9, Some(3)).unwrap(),
+            with_section_moved_keeping_levels(text, 9, Some(3)).unwrap(),
             "# Plan\nIntro\n\n## Two\nSecond\n\n## One\nFirst\n\n### Detail\nDeep\n"
         );
         assert_eq!(
-            with_section_moved(text, 3, None).unwrap(),
+            with_section_moved_keeping_levels(text, 3, None).unwrap(),
             "# Plan\nIntro\n\n## Two\nSecond\n\n## One\nFirst\n\n### Detail\nDeep\n"
         );
         // Into itself, or where it already is.
-        assert_eq!(with_section_moved(text, 3, Some(6)), None);
-        assert_eq!(with_section_moved(text, 3, Some(9)), None);
-        assert_eq!(with_section_moved(text, 3, Some(3)), None);
-        assert_eq!(with_section_moved(text, 9, None), None);
+        assert_eq!(with_section_moved_keeping_levels(text, 3, Some(6)), None);
+        assert_eq!(with_section_moved_keeping_levels(text, 3, Some(9)), None);
+        assert_eq!(with_section_moved_keeping_levels(text, 3, Some(3)), None);
+        assert_eq!(with_section_moved_keeping_levels(text, 9, None), None);
         // Only a block that starts there moves.
         assert_eq!(
-            with_section_moved(text, 4, Some(0)),
+            with_section_moved_keeping_levels(text, 4, Some(0)),
             Some("First\n\n# Plan\nIntro\n\n## One\n\n### Detail\nDeep\n\n## Two\nSecond\n".into())
         );
-        assert_eq!(with_section_moved(text, 5, Some(0)), None);
+        assert_eq!(with_section_moved_keeping_levels(text, 5, Some(0)), None);
         let sections: Vec<_> = blocks(text)
             .iter()
             .map(|block| {
@@ -278,16 +498,16 @@ mod tests {
     fn a_list_item_moves_with_the_items_under_it_and_stays_in_its_list() {
         let text = "- [ ] One\n  - a\n  - b\n- [x] Two\n- Three\n\nAfter";
         assert_eq!(
-            with_section_moved(text, 0, Some(4)).unwrap(),
+            with_section_moved_keeping_levels(text, 0, Some(4)).unwrap(),
             "- [x] Two\n- [ ] One\n  - a\n  - b\n- Three\n\nAfter"
         );
         assert_eq!(
-            with_section_moved(text, 4, None).unwrap(),
+            with_section_moved_keeping_levels(text, 4, None).unwrap(),
             "- [ ] One\n  - a\n  - b\n- [x] Two\n\nAfter\n\n- Three"
         );
         let code = "```\nfn a() {}\n```\n- Last\n";
         assert_eq!(
-            with_section_moved(code, 3, Some(0)).unwrap(),
+            with_section_moved_keeping_levels(code, 3, Some(0)).unwrap(),
             "- Last\n\n```\nfn a() {}\n```\n"
         );
     }

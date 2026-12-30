@@ -107,13 +107,14 @@ pub(crate) fn move_section(
     model: &mut Model,
     from_line: usize,
     before_line: Option<usize>,
+    nesting: text::NestingOfMovedSection,
 ) -> Vec<Effect> {
     let archived = model.selected().is_some_and(|node| model.is_archived(node));
     if archived {
         return vec![];
     }
     change_text_of_selected_note(model, |text| {
-        text::with_section_moved(text, from_line, before_line)
+        text::with_section_moved(text, from_line, before_line, nesting)
     })
 }
 

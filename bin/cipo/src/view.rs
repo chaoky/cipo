@@ -139,6 +139,8 @@ pub enum Focus {
     },
     Text {
         blocks: Vec<TextBlock>,
+        /// The markdown that the blocks are made from, for what a drag would do to it.
+        markdown: String,
         /// It's a note's.
         editable: bool,
         /// What to know before the text, or why there's none. Often empty.
@@ -460,6 +462,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
         let text = draft.map_or(&node.body, |draft| &draft.text);
         Focus::Text {
             blocks: crate::editing::text::blocks(text),
+            markdown: text.clone(),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),
         }
