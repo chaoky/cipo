@@ -1,6 +1,6 @@
 use crate::{
-    Project, files::cipo_folder, files::inside, files::local_folder, files::lock, files::write, fs,
-    toml_errors::in_file, toml_errors::read_toml, toml_errors::unreadable,
+    ColorThemeChoice, Project, files::cipo_folder, files::inside, files::local_folder, files::lock,
+    files::write, fs, toml_errors::in_file, toml_errors::read_toml, toml_errors::unreadable,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ pub struct LocalRunningState {
     /// The Rex server's own ID. After a restart it's a new one, and the terminals are gone.
     #[serde(default, rename = "rex")]
     pub rex_server_id: String,
+    /// Light or dark colours for the window on this computer, or whichever the system is set to.
+    #[serde(default, skip_serializing_if = "ColorThemeChoice::is_follow_system")]
+    pub color_theme: ColorThemeChoice,
     /// Terminals of deleted nodes, until they're closed. Nothing else says that one may be: a node's
     /// file can also be missing because git has switched to another branch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -293,6 +296,31 @@ mod tests {
             let local = LocalRunningState::load(folder.path()).unwrap();
             assert_eq!(local.nodes["a"].claude_session.as_deref(), Some("talk"));
         }
+    }
+
+    #[test]
+    fn a_picked_color_theme_is_kept_and_following_the_system_is_left_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(".cipo/.local/running.toml");
+        assert_eq!(
+            LocalRunningState::load(folder.path()).unwrap().color_theme,
+            ColorThemeChoice::FollowSystem
+        );
+        for choice in [ColorThemeChoice::Light, ColorThemeChoice::Dark] {
+            let local =
+                LocalRunningState::update(folder.path(), |local| local.color_theme = choice)
+                    .unwrap();
+            assert_eq!(LocalRunningState::load(folder.path()).unwrap(), local);
+            assert_eq!(local.color_theme, choice);
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("color_theme = \"dark\""), "{text}");
+        LocalRunningState::update(folder.path(), |local| {
+            local.color_theme = ColorThemeChoice::FollowSystem;
+        })
+        .unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("color_theme"), "{text}");
     }
 
     #[test]

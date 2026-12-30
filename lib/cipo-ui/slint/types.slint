@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { ColorThemeChoice, Theme } from "theme.slint";
 
 export enum Kind { agent, note, terminal }
 
@@ -248,6 +248,12 @@ export global Cipo {
     // Minutes before an idle agent sleeps by itself, or 0 when none does.
     in property <int> sleep-after;
     callback save-settings(max-working: int, sleep-after: int);
+    // Light or dark colours, or the system's, on this computer. A pick takes effect at once.
+    in property <ColorThemeChoice> color-theme;
+    callback choose-color-theme(choice: ColorThemeChoice);
+    // The theme's colours changed, by the user's choice or the system's, so what Rust coloured is coloured
+    // again.
+    callback theme-colors-changed();
     // Something the user should know, such as Rex not running: one line, and everything in full.
     in property <string> problem;
     in property <string> problems;
@@ -590,6 +596,8 @@ export global Cipo {
     in property <bool> find-shown;
     in property <string> find-text;
     in property <string> find-count;
+    // The buttons beside the search, as Enter and Shift+Enter: to the next older or newer match.
+    callback go-to-terminal-search-match(older: bool);
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);
@@ -632,7 +640,7 @@ export global Cipo {
             return Theme.working;
         }
         if (status == Status.idle) {
-            return Theme.pink;
+            return Theme.idle;
         }
         return Theme.resting;
     }

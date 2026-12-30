@@ -180,3 +180,93 @@ fn a_search_selects_matches_newest_first_and_copies_like_a_selection() {
     screen.find(Some("nothing like it".into()));
     assert_eq!(found(), (0, None));
 }
+
+fn found(events: &Receiver<Event>) -> (usize, Option<usize>) {
+    loop {
+        if let Event::Found { total, at } = next(events) {
+            return (total, at);
+        }
+    }
+}
+
+/// Whether a row's image has a pixel of this colour, as the renderer paints behind a match.
+fn row_shows(frame: &Frame, row: u16, [r, g, b]: [u8; 3]) -> bool {
+    frame
+        .changed
+        .iter()
+        .filter(|(y, _)| *y == row)
+        .any(|(_, pixels)| pixels.chunks(4).any(|pixel| pixel[..3] == [r, g, b]))
+}
+
+const SELECTED_SEARCH_MATCH: [u8; 3] = [0xff, 0xd8, 0x4a];
+const SEARCH_MATCH: [u8; 3] = [0x63, 0x45, 0x23];
+
+#[test]
+fn a_search_marks_every_match_and_the_selected_one_stands_out() {
+    let (screen, events) = screen();
+    screen.start(1, NONCE);
+    screen.data(snapshot("ok one\r\nnothing\r\nok two"));
+    frame(&events, |f| f.changed.len() == 4);
+    screen.find(Some("ok".into()));
+    assert_eq!(found(&events), (2, Some(1)));
+    let marked = frame(&events, |f| row_shows(f, 0, SEARCH_MATCH));
+    assert!(
+        !row_shows(&marked, 0, SELECTED_SEARCH_MATCH),
+        "the older match isn't selected"
+    );
+    assert!(
+        row_shows(&marked, 2, SELECTED_SEARCH_MATCH),
+        "the newest match is selected"
+    );
+    assert!(
+        !row_shows(&marked, 2, SEARCH_MATCH),
+        "and only marked as the selected one"
+    );
+
+    screen.find(None);
+    let cleared = frame(&events, |f| f.changed.iter().any(|(y, _)| *y == 0));
+    assert!(
+        !row_shows(&cleared, 0, SEARCH_MATCH),
+        "the marks go with the search"
+    );
+}
+
+#[test]
+fn a_search_counts_matches_that_new_output_adds() {
+    let (screen, events) = screen();
+    screen.start(1, NONCE);
+    screen.data(snapshot("ok"));
+    screen.find(Some("ok".into()));
+    assert_eq!(found(&events), (1, Some(1)));
+    screen.data(b"\r\nok again".to_vec());
+    assert_eq!(found(&events).0, 2);
+}
+
+#[test]
+fn a_search_goes_on_in_the_next_terminal_shown_without_selecting() {
+    let (screen, events) = screen();
+    screen.start(1, NONCE);
+    screen.data(snapshot("ok"));
+    screen.find(Some("ok".into()));
+    assert_eq!(found(&events), (1, Some(1)));
+
+    screen.start(2, NONCE);
+    screen.data(snapshot("ok, ok and ok"));
+    assert_eq!(found(&events), (3, None), "counted, but none selected");
+    frame(&events, |f| f.view == 2 && row_shows(f, 0, SEARCH_MATCH));
+    screen.find_next(true);
+    assert_eq!(found(&events), (3, Some(1)));
+
+    screen.find(None);
+    screen.start(3, NONCE);
+    screen.data(snapshot("ok"));
+    frame(&events, |f| f.view == 3);
+    screen.data(b"!".to_vec());
+    frame(&events, |f| f.view == 3 && !f.changed.is_empty());
+    while let Ok(event) = events.try_recv() {
+        assert!(
+            !matches!(event, Event::Found { .. }),
+            "a stopped search stays stopped"
+        );
+    }
+}

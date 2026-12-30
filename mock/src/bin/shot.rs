@@ -17,7 +17,7 @@ mod shot {
     use slint::{
         ComponentHandle, EventLoopError, PhysicalSize,
         platform::{
-            EventLoopProxy, Platform, WindowAdapter,
+            EventLoopProxy, Key, Platform, WindowAdapter, WindowEvent,
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel},
         },
     };
@@ -49,16 +49,31 @@ mod shot {
 
     type Queue = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
-    /// A name, and the messages that clicks would send before the picture.
-    fn steps() -> Vec<(&'static str, Vec<Message>)> {
-        let open = |id: &str| Message::Open(id.into());
-        let doing = |verb, id: &str| Message::Do {
-            verb,
-            node: id.into(),
+    /// What happens before a picture: a message that a click would send, or keys pressed.
+    enum Act {
+        Send(Box<Message>),
+        /// Each character pressed and let go, holding the keys before it.
+        Press(Vec<Key>, &'static str),
+    }
+
+    /// A name, and what happens before the picture.
+    fn steps() -> Vec<(&'static str, Vec<Act>)> {
+        let open = |id: &str| Act::Send(Box::new(Message::Open(id.into())));
+        let search = Act::Press(vec![Key::Control, Key::Shift], "F");
+        let typed = |text| Act::Press(vec![], text);
+        let enter = Act::Press(vec![], "\n");
+        let doing = |verb, id: &str| {
+            Act::Send(Box::new(Message::Do {
+                verb,
+                node: id.into(),
+            }))
         };
         vec![
             ("1-map", vec![]),
-            ("2-selected", vec![Message::Select("cart".into())]),
+            (
+                "2-selected",
+                vec![Act::Send(Box::new(Message::Select("cart".into())))],
+            ),
             ("3-note", vec![open("paynote")]),
             ("4-agent-asks", vec![open("card")]),
             ("5-terminal", vec![open("dev")]),
@@ -67,8 +82,22 @@ mod shot {
             ("8-asleep", vec![doing(Verb::Sleep, "cart")]),
             (
                 "9-collapsed",
-                vec![Message::SwitchView, Message::Toggle("pay".into())],
+                vec![
+                    Act::Send(Box::new(Message::SwitchView)),
+                    Act::Send(Box::new(Message::Toggle("pay".into()))),
+                ],
             ),
+            (
+                "10-search-marks-every-match",
+                vec![
+                    Act::Send(Box::new(Message::SwitchView)),
+                    open("pay"),
+                    search,
+                    typed("the"),
+                ],
+            ),
+            ("11-search-older-match", vec![enter]),
+            ("12-search-kept-in-another-terminal", vec![open("card")]),
         ]
     }
 
@@ -119,9 +148,12 @@ mod shot {
         let app = cipo_mock::open(&folder.path().join("bike-shop")).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
-        for (name, messages) in steps() {
-            for message in messages {
-                app.send(message);
+        for (name, acts) in steps() {
+            for act in acts {
+                match act {
+                    Act::Send(message) => app.send(*message),
+                    Act::Press(held, text) => press(&window, &held, text),
+                }
                 settle(&queue, 10);
             }
             settle(&queue, 300);
@@ -129,6 +161,22 @@ mod shot {
             save(&window, window_size, &path);
             println!("{}", path.display());
         }
+    }
+
+    fn press(window: &MinimalSoftwareWindow, held: &[Key], text: &str) {
+        let event = |pressed, text: slint::SharedString| match pressed {
+            true => WindowEvent::KeyPressed { text },
+            false => WindowEvent::KeyReleased { text },
+        };
+        held.iter()
+            .for_each(|key| window.dispatch_event(event(true, (*key).into())));
+        for c in text.chars() {
+            window.dispatch_event(event(true, c.to_string().into()));
+            window.dispatch_event(event(false, c.to_string().into()));
+        }
+        held.iter()
+            .rev()
+            .for_each(|key| window.dispatch_event(event(false, (*key).into())));
     }
 
     /// Runs what was posted, timers and animations, for a while.

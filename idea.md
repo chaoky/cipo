@@ -93,6 +93,7 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 
   - `line`: `solid`, `dashes`, `dash-dot`, `short-dashes`, `long-dashes`, `dense-dots`, `dash-two-dots`, `dots`.
   - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Picked from the colour beside the pattern in the edges table, or in the settings, which open from the gear at the foot of the sidebar or with Ctrl+comma.
+- **Colours of the window:** chosen in settings, where a pick takes effect at once. Like Obsidian, Cipó follows the light or dark setting of the system, unless the user picks light or dark. A system that says neither, as many Linux desktops do, keeps it dark. Appearance is personal, so the choice is `color_theme` in `.local/running.toml` (`light` or `dark`; following the system is left out), not in `cipo.toml`. Each colour name, those of edges included, has a light and a dark value. Terminals stay dark in both, because the programs in them pick their colours for a dark background.
 - No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason. A renamed kind stays the one that the tree follows.
 - For background reading, a note or recap can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
 
@@ -273,6 +274,7 @@ While a node's dot is dragged, holding it near an edge of the map scrolls the ma
 - **Notes and recaps** share one markdown view, with code blocks, checkboxes and links to nodes. Checkboxes in notes can be ticked without editing.
 - **Editing a note:** double-click it, or press Enter or F2 when it has focus. The cursor lands on the line you clicked. Text is saved as you type, and Escape or clicking elsewhere leaves edit mode. If the note changes on disk while something is unsaved, the user chooses which text to keep. A save that fails is tried again every 10 seconds. Closing the window with unsaved text warns once.
 - **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, and styling only changes colours, so it never moves the text.
+- **Searching a terminal:** Ctrl+Shift+F opens a box over the terminal, as Find does in a note in Obsidian. Every match on the screen is marked, and the selected one stands out. Enter, or the up arrow beside the box, goes to the next older match, and Shift+Enter, or the down arrow, to the newer one, and Escape stops. The search stays when another node's terminal is shown, which is searched for the same text; nothing there is selected until Enter.
 
 ### Rules everywhere
 

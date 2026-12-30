@@ -47,9 +47,10 @@ component Badge inherits Press {
 
     count := Text {
         text: root.card.collapsed ? "+" + root.card.inside : "−";
-        font-size: 14px * root.zoom;
+        // A lone − is a thin stroke, so it's drawn larger than the count, or it fades at small zoom.
+        font-size: (root.card.collapsed ? 14px : 19px) * root.zoom;
         font-weight: 700;
-        color: root.card.dim ? Theme.text : Theme.card-asleep;
+        color: root.card.dim ? Theme.text : Theme.icon-ink;
     }
 }
 
