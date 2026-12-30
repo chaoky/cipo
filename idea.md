@@ -92,7 +92,8 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
   ```
 
   - `line`: `solid`, `dashes`, `dash-dot`, `short-dashes`, `long-dashes`, `dense-dots`, `dash-two-dots`, `dots`.
-  - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Only by hand, for now.
+  - `color`: `rose`, `lavender`, `orange`, `green`, `yellow`, `pink`, `blue`. Picked from the colour beside the pattern in the edges table, or in the settings, which open from the gear at the foot of the sidebar or with Ctrl+comma.
+- **Colours of the window:** chosen in settings, where a pick takes effect at once. Like Obsidian, Cipó follows the light or dark setting of the system, unless the user picks light or dark. A system that says neither, as many Linux desktops do, keeps it dark. Appearance is personal, so the choice is `color_theme` in `.local/running.toml` (`light` or `dark`; following the system is left out), not in `cipo.toml`. Each colour name, those of edges included, has a light and a dark value. Terminals stay dark in both, because the programs in them pick their colours for a dark background.
 - No two kinds can share a name, ignoring upper and lower case. Typing a name in use picks that kind. Renaming to one is refused, with the reason. A renamed kind stays the one that the tree follows.
 - For background reading, a note or recap can link to a node in its text (`[Checkout](node:21bc)`). That is a link, not an edge.
 
@@ -264,7 +265,7 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
 
-An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
+While a node's dot is dragged, holding it near an edge of the map scrolls the map, faster the closer it is, as far as the map goes. So a card out of view can still get an edge. An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 
 ### Names and notes
 
@@ -275,6 +276,7 @@ An edge can't lead to its own node, but edges can form a loop. Escape cancels. C
 - **Typing markdown** works as in Obsidian's source mode. Enter in a list item starts the next one with the same mark, the next number, or an open box. Enter in an empty item moves it out a level, or ends the list. Tab and Shift+Tab move the selected list items in and out; elsewhere Tab moves to the next part of the window. Backspace right after an item's mark takes the mark away. `[`, `(`, a backtick and a second `*` come with their closing mark. A closing mark that closes an opening one on its line is typed over, and Backspace between an empty pair takes both away. With a selection, `*`, `_`, `` ` ``, `~`, `=`, `[` and `(` go around it. None of this happens inside a code block. The field takes each change as typed text, so Ctrl+Z takes it back as it does typing: a list that went on is undone with what was typed after it, then its new line.
 - **Moving blocks:** in a note as it looks, each block has a handle of six dots at its left while the pointer is on it. Dragging it shows a line where the block would go, and letting go moves it there and saves at once, as a tick does. A heading takes its section along, up to the next heading as big or bigger, and a list item takes the items indented under it. A block can't go into itself, and Escape leaves it where it was. Near the top or the bottom, the note scrolls. Blocks that only now meet get a blank line between them, so that two paragraphs never run into one, except two list items, which stay one list. A single click ticks a task; a double click anywhere opens the source, marks and all, at the line clicked.
 - **Edit mode** shows the markdown source, lightly styled as in Emacs org mode, with the markers dimmed but visible. It uses one monospace size, and styling only changes colours, so it never moves the text.
+- **Searching a terminal:** Ctrl+Shift+F opens a box over the terminal, as Find does in a note in Obsidian. Every match on the screen is marked, and the selected one stands out. Enter, or the up arrow beside the box, goes to the next older match, and Shift+Enter, or the down arrow, to the newer one, and Escape stops. The search stays when another node's terminal is shown, which is searched for the same text; nothing there is selected until Enter.
 
 ### Rules everywhere
 

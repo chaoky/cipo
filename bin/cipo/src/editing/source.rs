@@ -42,7 +42,7 @@ pub(crate) fn styled(text: &str, theme: &Theme, line_with_cursor: usize) -> Styl
 
 fn color(ink: Ink, theme: &Theme) -> Color {
     match ink {
-        Ink::Plain => theme.get_terminal_text(),
+        Ink::Plain => theme.get_note_text(),
         Ink::Mark => theme.get_mark(),
         // Half way to the surface the note is on, so it follows the theme.
         Ink::FaintMark => theme.get_mark().mix(&theme.get_card_asleep(), 0.45),

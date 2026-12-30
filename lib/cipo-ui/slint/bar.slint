@@ -10,8 +10,10 @@ export component Bar inherits Rectangle {
     // Asks for the menu of the selected node, below this place in the window.
     callback show-actions(x: length, y: length);
     private property <bool> naming: Cipo.naming && !Cipo.naming-kind && (Cipo.naming-row == "" || !Cipo.sidebar);
+    // A narrow bar has a second row for the title only when there's something to put in it.
+    private property <bool> has-something-for-title-row: Cipo.has-selection || root.naming || Cipo.problem != "";
 
-    height: root.narrow ? 100px : 56px;
+    height: root.narrow && root.has-something-for-title-row ? 100px : 56px;
     min-width: 0;
     background: Theme.side;
 

@@ -35,4 +35,6 @@ pub trait Screen {
     fn wheel(&self, event: &PointerScrollEvent, at: (f32, f32));
     /// Opens a link of the list that Ctrl+Shift+O shows, by its number there, counted from 1.
     fn open_link(&self, number: usize);
+    /// Selects the next older or newer match of the terminal's search, as Enter and Shift+Enter do.
+    fn go_to_terminal_search_match(&self, older: bool);
 }

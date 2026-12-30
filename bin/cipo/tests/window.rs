@@ -2,7 +2,7 @@
 
 use cipo::{
     App, Config, Message,
-    ui::{AppWindow, Cipo, Kind},
+    ui::{AppWindow, Cipo, ColorThemeChoice, Kind, Theme},
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
@@ -170,7 +170,16 @@ fn everything_in_the_bar_fits_the_smallest_window() {
     mock_elapsed_time(Duration::from_secs(1));
     app.send(Message::Select("card".into()));
     cipo.set_needing(12);
-    for (width, sidebar) in [(560., true), (560., false), (800., true), (1280., true)] {
+    let sizes_with_tree_shown_or_hidden = [
+        (300., true),
+        (300., false),
+        (480., true),
+        (560., true),
+        (560., false),
+        (800., true),
+        (1280., true),
+    ];
+    for (width, sidebar) in sizes_with_tree_shown_or_hidden {
         cipo.set_sidebar(sidebar);
         window
             .window()
@@ -178,7 +187,8 @@ fn everything_in_the_bar_fits_the_smallest_window() {
         mock_elapsed_time(Duration::from_millis(16));
         let places = in_the_bar(window);
         assert_eq!(places.len(), 7, "{places:?}");
-        let left = if sidebar { 264. } else { 0. };
+        // Below 560 px the tree takes turns with the rest, below the bar.
+        let left = if sidebar && width >= 560. { 264. } else { 0. };
         assert!(places[0].0 >= left, "{width}: {places:?}");
         assert!(places.iter().all(|p| p.1 <= width), "{width}: {places:?}");
         assert!(
@@ -382,4 +392,51 @@ fn the_settings_screen_saves_into_cipo_toml() {
     );
     assert!(text.contains("sleep_after_minutes = 45"), "{text}");
     assert_eq!(window.global::<Cipo>().get_sleep_after(), 45);
+}
+
+#[test]
+fn a_colour_theme_picked_in_settings_is_used_at_once_and_kept_on_this_computer() {
+    let (folder, app) = open();
+    let window = app.window();
+    let theme = window.global::<Theme>();
+    assert_eq!(
+        window.global::<Cipo>().get_color_theme(),
+        ColorThemeChoice::FollowSystem
+    );
+    // The testing backend says nothing about light or dark, like many Linux desktops: Cipó stays dark.
+    mock_elapsed_time(Duration::from_secs(3));
+    assert!(!theme.get_is_light());
+    keys(window, &[Key::Control.into(), ',']);
+    press(window, "Light");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(theme.get_is_light(), "without pressing Save");
+    let local = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+    assert!(local.contains("color_theme = \"light\""), "{local}");
+    assert!(!folder.path().join(".cipo/cipo.toml").exists());
+    press(window, "System");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(!theme.get_is_light(), "the system still says nothing");
+}
+
+#[test]
+fn the_settings_save_their_numbers_after_a_pause_or_when_they_close() {
+    let (folder, app) = open();
+    let window = app.window();
+    let file = folder.path().join(".cipo/cipo.toml");
+    let saved = || fs::read_to_string(&file).unwrap_or_default();
+    keys(window, &[Key::Control.into(), ',']);
+    // The label beside it has the same words.
+    let working_agents_at_most = || {
+        ElementHandle::find_by_accessible_label(window, "Working agents, at most")
+            .find(|element| element.accessible_role() == Some(AccessibleRole::Spinbox))
+            .unwrap()
+    };
+    working_agents_at_most().invoke_accessible_increment_action();
+    mock_elapsed_time(Duration::from_millis(100));
+    assert!(!saved().contains("max_working_agents"), "not while typing");
+    mock_elapsed_time(Duration::from_millis(800));
+    assert!(saved().contains("max_working_agents = 10"), "{}", saved());
+    working_agents_at_most().invoke_accessible_increment_action();
+    keys(window, &[Key::Escape.into()]);
+    assert!(saved().contains("max_working_agents = 11"), "{}", saved());
 }

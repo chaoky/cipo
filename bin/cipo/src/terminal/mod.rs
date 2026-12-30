@@ -60,7 +60,8 @@ struct State {
     wheel: Wheel,
     /// The links that Ctrl+Shift+O listed, while the list shows.
     links: Option<Listed>,
-    /// What Ctrl+Shift+F searches for, while it does.
+    /// What Ctrl+Shift+F searches for, while it does. It stays when another node's terminal is shown,
+    /// which is searched for it too.
     finding: Option<String>,
 }
 
@@ -146,6 +147,8 @@ impl Pane {
     fn begin(&self, showing: Option<Showing>) {
         self.state.borrow_mut().begin(showing);
         self.rows.set_vec(vec![]);
+        // The count was the last terminal's. The next one's follows once it's searched.
+        self.show_found("");
         self.sync();
     }
 
@@ -352,7 +355,7 @@ impl Pane {
         }
         if keys::is(text, Named::Return) {
             drop(state);
-            self.screen.find_next(!event.modifiers.shift);
+            self.go_to_terminal_search_match(!event.modifiers.shift);
             return;
         }
         if keys::is(text, Named::Backspace) {
@@ -362,6 +365,13 @@ impl Pane {
         } else if !event.modifiers.control {
             drop(state);
             self.add_to_search(text);
+        }
+    }
+
+    /// To the next older match, or the next newer one, while a search is open.
+    pub(crate) fn go_to_terminal_search_match(&self, older: bool) {
+        if self.state.borrow().finding.is_some() {
+            self.screen.find_next(older);
         }
     }
 
@@ -571,5 +581,9 @@ impl crate::backend::Screen for Pane {
 
     fn open_link(&self, number: usize) {
         Pane::open_link(self, number);
+    }
+
+    fn go_to_terminal_search_match(&self, older: bool) {
+        Pane::go_to_terminal_search_match(self, older);
     }
 }

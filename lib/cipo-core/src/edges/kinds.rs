@@ -160,6 +160,14 @@ pub(crate) struct Restyle {
     /// Its name before, if it had another.
     pub was: Option<String>,
     pub line: Option<EdgeLinePattern>,
+    pub color: Option<EdgeColor>,
+}
+
+impl Restyle {
+    /// Whether it asks for another line pattern or colour, and not only for a name.
+    fn changes_look(&self) -> bool {
+        self.line.is_some() || self.color.is_some()
+    }
 }
 
 /// The settings after a change. As soon as anything about the kinds changes, every kind in use gets its look
@@ -173,7 +181,7 @@ pub(crate) fn settled(before: &Project, after: &Project, restyle: Option<&Restyl
             .collect()
     };
     let (old, new) = (names(before), names(after));
-    if old == new && restyle.is_none_or(|restyle| restyle.line.is_none()) {
+    if old == new && restyle.is_none_or(|restyle| !restyle.changes_look()) {
         return after.settings.clone();
     }
     let was = |kind: &str| -> String {
@@ -183,10 +191,9 @@ pub(crate) fn settled(before: &Project, after: &Project, restyle: Option<&Restyl
     };
     let sources: Vec<_> = new.iter().map(|kind| was(kind)).collect();
     let looks = before.looks(sources.iter().map(String::as_str));
-    let line = |kind: &str| {
-        let own = restyle.filter(|restyle| is_same_kind(&restyle.kind, kind));
-        own.and_then(|restyle| restyle.line)
-    };
+    let own_restyle = |kind: &str| restyle.filter(|restyle| is_same_kind(&restyle.kind, kind));
+    let line = |kind: &str| own_restyle(kind).and_then(|restyle| restyle.line);
+    let color = |kind: &str| own_restyle(kind).and_then(|restyle| restyle.color);
 
     let is_in = |kinds: &BTreeSet<String>, name: &str| kinds.iter().any(|k| is_same_kind(k, name));
     let mut edges = before.settings.edges.clone();
@@ -195,7 +202,7 @@ pub(crate) fn settled(before: &Project, after: &Project, restyle: Option<&Restyl
         let look = looks.of(&was(kind));
         let look = StoredLook {
             line: Some(line(kind).unwrap_or(look.line)),
-            color: Some(look.color),
+            color: Some(color(kind).unwrap_or(look.color)),
         };
         let name = edges.keys().find(|name| is_same_kind(name, kind)).cloned();
         // Only its capitals may have changed.
