@@ -32,6 +32,8 @@ component ColorThemeOption inherits Press {
 // One spot to press for each colour that a kind of edge can have. The kind's own colour is ringed.
 component EdgeColorSwatchesForKind inherits HorizontalLayout {
     in property <EdgeKind> kind;
+    // A dot has the keyboard, between these heights in the window, so that the card can scroll it into view.
+    callback got-keyboard-between(top: length, bottom: length);
     spacing: 3px;
 
     for choice in Cipo.edge-color-choices: swatch := Press {
@@ -51,6 +53,9 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
             if (!self.is-kind-color) {
                 Cipo.recolor(root.kind.name, choice.hue);
             }
+        }
+        got-keyboard => {
+            root.got-keyboard-between(self.absolute-position.y, self.absolute-position.y + self.height);
         }
 
         Rectangle {
@@ -88,11 +93,24 @@ export component Settings inherits TouchArea {
         working-agents.focus();
     }
 
-    Rectangle {
+    // Scrolls the card so that what has the keyboard, between these heights in the window, can be seen.
+    function reveal-between(top: length, bottom: length) {
+        let visible-top = card-scroll.absolute-position.y;
+        let visible-bottom = visible-top + card-scroll.visible-height;
+        if (top < visible-top) {
+            card-scroll.content-y += visible-top - top;
+        } else if (bottom > visible-bottom) {
+            card-scroll.content-y -= bottom - visible-bottom;
+        }
+    }
+
+    // Always inside the window: high up when there's room, and scrolling inside itself when the window is too
+    // short for all of it.
+    card := Rectangle {
         x: (root.width - self.width) / 2;
-        y: 80px;
+        y: Math.max(12px, Math.min(80px, (root.height - self.height) / 2));
         width: min(420px, root.width - 24px);
-        height: column.preferred-height;
+        height: min(column.preferred-height, root.height - 24px);
         background: Theme.side;
         border-radius: 12px;
         border-width: 1.5px;
@@ -100,6 +118,8 @@ export component Settings inherits TouchArea {
         drop-shadow-blur: 34px;
         drop-shadow-offset-y: 10px;
         drop-shadow-color: Theme.shadow;
+        accessible-role: groupbox;
+        accessible-label: "Settings card";
 
         TouchArea { }
 
@@ -115,120 +135,120 @@ export component Settings inherits TouchArea {
             }
         }
 
-        column := VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
+        card-scroll := ScrollView {
+            width: 100%;
+            height: 100%;
+            horizontal-scrollbar-policy: always-off;
 
-            Text {
-                text: "Settings";
-                font-size: 17px;
-                font-weight: 700;
-                color: Theme.text;
-            }
-
-            HorizontalLayout {
-                spacing: 12px;
+            column := VerticalLayout {
+                width: card-scroll.visible-width;
+                padding: 20px;
+                spacing: 14px;
 
                 Text {
-                    text: "Working agents, at most";
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
+                    text: "Settings";
+                    font-size: 17px;
+                    font-weight: 700;
                     color: Theme.text;
                 }
 
-                working-agents := SpinBox {
-                    width: 110px;
-                    minimum: 1;
-                    maximum: 99;
-                    value <=> root.max;
-                    accessible-label: "Working agents, at most";
-                    edited => {
-                        root.tell-numbers();
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Working agents, at most";
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        color: Theme.text;
+                    }
+
+                    working-agents := SpinBox {
+                        width: 110px;
+                        minimum: 1;
+                        maximum: 99;
+                        value <=> root.max;
+                        accessible-label: "Working agents, at most";
+                        edited => {
+                            root.tell-numbers();
+                        }
                     }
                 }
-            }
 
-            HorizontalLayout {
-                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
 
-                CheckBox {
-                    text: "Idle agents sleep after";
-                    checked <=> root.sleeps;
-                    horizontal-stretch: 1;
-                    toggled => {
-                        root.tell-numbers();
+                    CheckBox {
+                        text: "Idle agents sleep after";
+                        checked <=> root.sleeps;
+                        horizontal-stretch: 1;
+                        toggled => {
+                            root.tell-numbers();
+                        }
+                    }
+
+                    SpinBox {
+                        width: 110px;
+                        enabled: root.sleeps;
+                        minimum: 1;
+                        maximum: 1440;
+                        value <=> root.minutes;
+                        accessible-label: "Minutes before an idle agent sleeps";
+                        edited => {
+                            root.tell-numbers();
+                        }
+                    }
+
+                    Text {
+                        text: "min";
+                        vertical-alignment: center;
+                        color: Theme.resting;
                     }
                 }
 
-                SpinBox {
-                    width: 110px;
-                    enabled: root.sleeps;
-                    minimum: 1;
-                    maximum: 1440;
-                    value <=> root.minutes;
-                    accessible-label: "Minutes before an idle agent sleeps";
-                    edited => {
-                        root.tell-numbers();
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Colours";
+                        width: 120px;
+                        vertical-alignment: center;
+                        color: Theme.text;
                     }
+
+                    ColorThemeOption {
+                        label: "System";
+                        more: "Light or dark, as this computer is set";
+                        choice: ColorThemeChoice.follow-system;
+                    }
+
+                    ColorThemeOption {
+                        label: "Light";
+                        choice: ColorThemeChoice.light;
+                    }
+
+                    ColorThemeOption {
+                        label: "Dark";
+                        choice: ColorThemeChoice.dark;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
                 }
 
                 Text {
-                    text: "min";
-                    vertical-alignment: center;
+                    text: "Edge colours";
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+
+                if Cipo.kinds.length == 0: Text {
+                    text: "No edges yet.";
                     color: Theme.resting;
                 }
-            }
 
-            HorizontalLayout {
-                spacing: 6px;
-
-                Text {
-                    text: "Colours";
-                    width: 120px;
-                    vertical-alignment: center;
-                    color: Theme.text;
-                }
-
-                ColorThemeOption {
-                    label: "System";
-                    more: "Light or dark, as this computer is set";
-                    choice: ColorThemeChoice.follow-system;
-                }
-
-                ColorThemeOption {
-                    label: "Light";
-                    choice: ColorThemeChoice.light;
-                }
-
-                ColorThemeOption {
-                    label: "Dark";
-                    choice: ColorThemeChoice.dark;
-                }
-            }
-
-            Rectangle {
-                height: 1px;
-                background: Theme.line;
-            }
-
-            Text {
-                text: "Edge colours";
-                font-weight: 700;
-                color: Theme.text;
-            }
-
-            if Cipo.kinds.length == 0: Text {
-                text: "No edges yet.";
-                color: Theme.resting;
-            }
-
-            // Many kinds scroll inside the card, so that it never runs off the window.
-            if Cipo.kinds.length > 0: ScrollView {
-                height: min(Cipo.kinds.length * 34px, 238px);
-                horizontal-scrollbar-policy: always-off;
-
-                VerticalLayout {
-                    alignment: start;
+                if Cipo.kinds.length > 0: VerticalLayout {
                     spacing: 4px;
 
                     for kind in Cipo.kinds: HorizontalLayout {
@@ -254,38 +274,44 @@ export component Settings inherits TouchArea {
 
                         EdgeColorSwatchesForKind {
                             kind: kind;
+                            got-keyboard-between(top, bottom) => {
+                                root.reveal-between(top, bottom);
+                            }
                         }
                     }
                 }
-            }
 
-            Text {
-                text: "Changes apply as you make them. A colour can be undone from the toast, and patterns are changed in the edges table.";
-                wrap: word-wrap;
-                font-size: 13px;
-                color: Theme.resting;
-            }
+                Text {
+                    text: "Changes apply as you make them. A colour can be undone from the toast, and patterns are changed in the edges table.";
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    color: Theme.resting;
+                }
 
-            HorizontalLayout {
-                alignment: end;
+                HorizontalLayout {
+                    alignment: end;
 
-                close := Press {
-                    width: 90px;
-                    height: 34px;
-                    label: "Close";
-                    more: "Escape";
-                    tip-more: "";
-                    part-key: "settings-close";
-                    border-radius: 8px;
-                    background: self.hovered ? Theme.active : Theme.hover;
-                    clicked => {
-                        root.dismissed();
-                    }
+                    close := Press {
+                        width: 90px;
+                        height: 34px;
+                        label: "Close";
+                        more: "Escape";
+                        tip-more: "";
+                        part-key: "settings-close";
+                        border-radius: 8px;
+                        background: self.hovered ? Theme.active : Theme.hover;
+                        clicked => {
+                            root.dismissed();
+                        }
+                        got-keyboard => {
+                            root.reveal-between(self.absolute-position.y, self.absolute-position.y + self.height);
+                        }
 
-                    Text {
-                        text: "Close";
-                        font-weight: 700;
-                        color: Theme.text;
+                        Text {
+                            text: "Close";
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
                     }
                 }
             }
@@ -299,6 +325,7 @@ export component Settings inherits TouchArea {
             height: 1px;
             focus-on-click: false;
             focus-gained => {
+                card-scroll.content-y = 0;
                 working-agents.focus();
             }
         }
