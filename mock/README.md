@@ -23,3 +23,8 @@ model, view, rules, undo and files, with a stand-in for Rex and the programs it 
 the mock still builds, for a computer and for a browser. Outside it, `mock/build.sh` needs `rustup target
 add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130` (the same version as
 the `wasm-bindgen` crate). `wasm-opt`, if found, makes the .wasm smaller.
+
+## Pull request pages
+
+A pull request's page embeds this build. `docs/pull-request-pages.md` says how: `pull-request-page/` is the
+page to start from, and `check-pull-request-page.sh` checks a page's folder before it's published.
