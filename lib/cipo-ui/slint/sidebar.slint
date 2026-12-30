@@ -380,8 +380,10 @@ export component Sidebar inherits Rectangle {
             color: Theme.resting;
         }
 
+        // A little apart from the search above it, so that the two read as separate controls.
         HorizontalLayout {
-            height: 40px;
+            height: 46px;
+            padding-top: 6px;
             spacing: 6px;
 
             kind := Press {

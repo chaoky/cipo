@@ -540,6 +540,11 @@ fn in_a_window_as_small_as_a_phone_the_tree_takes_turns_with_the_rest() {
         "the tree has all the room below the bar"
     );
     assert_eq!(shop.all("Alpha").len(), 1, "no card beside the row");
+    let edges = shop.row("Edges: Branches");
+    assert!(
+        edges.top - controls.bottom < 80.,
+        "with nothing selected the bar has no empty row for a title: {edges:?}"
+    );
     assert!(shop.find("Zoom in").is_none(), "the map is hidden");
 
     shop.click_on("Hide tree");
