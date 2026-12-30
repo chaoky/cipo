@@ -731,6 +731,7 @@ dependencies = [
  "cipo",
  "cipo-core",
  "fontdue",
+ "i-slint-core",
  "js-sys",
  "png",
  "slint",

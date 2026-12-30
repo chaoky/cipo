@@ -1,0 +1,136 @@
+# Builds the browser mock (mock/) for main and for every pull request, and uploads each build as an
+# artifact named mock-demo-main or mock-demo-pr-<number>. mock-demos-deploy.yml then puts the newest
+# of each on GitHub Pages: https://chaoky.github.io/cipo/main/ and …/pr-<number>/. The builds are kept
+# as GitHub artifacts, not in git.
+#
+# A pull request's demo is built from its merge with main, as it would land, so fixes to the mock on
+# main reach every demo. Closing a pull request runs this with nothing to build, so the deploy that
+# follows leaves its demo out. "Run workflow" builds main and every open pull request at once.
+#
+# GitHub Pages has to deploy from Actions: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Mock demos, build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # To list the open pull requests for "Run workflow".
+  pull-requests: read
+  # To fetch the builds when checking that the site assembles.
+  actions: read
+
+jobs:
+  # What to build: the pull request merged with main, main, or for "Run workflow" main and every open pull request.
+  list-mocks-to-build:
+    # A fork's pull request isn't built here: the deploy only takes builds from this repository's own runs.
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      mocks: ${{ steps.list.outputs.mocks }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          main_mock=$(jq -nc --arg sha "$GITHUB_SHA" \
+            '{folder: "main", commit: $sha, label: "Merged into main", built_from: $sha[0:7]}')
+          case $EVENT in
+          pull_request)
+            mocks=$(jq -nc --arg n "$PR_NUMBER" --arg head "$PR_HEAD_SHA" --arg title "$PR_TITLE" \
+              '[{folder: "pr-\($n)", commit: "refs/pull/\($n)/merge", label: $title,
+                 built_from: "\($head[0:7]) with main"}]') ;;
+          push)
+            mocks="[$main_mock]" ;;
+          workflow_dispatch)
+            mocks=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+              --jq "[.[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\")
+                    | {folder: \"pr-\(.number)\", commit: \"refs/pull/\(.number)/merge\", label: .title,
+                       built_from: \"\(.head.sha[0:7]) with main\"}]" |
+              jq -c --argjson main "$main_mock" '[$main] + .') ;;
+          esac
+          echo "mocks=$mocks" >>"$GITHUB_OUTPUT"
+
+  build-mock:
+    needs: list-mocks-to-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mock: ${{ fromJSON(needs.list-mocks-to-build.outputs.mocks) }}
+    # A newer push to the same pull request replaces a build that's still going.
+    concurrency:
+      group: mock-demo-${{ matrix.mock.folder }}
+      cancel-in-progress: true
+    env:
+      CIPO_NO_CAP: "1"
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.mock.commit }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: devenv
+      # As in check.yml: devenv from the nixpkgs that devenv.lock pins. The shell has the WebAssembly
+      # target and the wasm-bindgen that mock/Cargo.toml pins.
+      - name: Install devenv
+        run: |
+          nixpkgs=$(jq -r '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)
+          nix profile add "$nixpkgs#devenv"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            mock/target
+          key: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-${{ github.run_id }}-${{ matrix.mock.folder }}
+          restore-keys: mock-wasm-${{ hashFiles('mock/Cargo.lock', 'devenv.lock') }}-
+      - name: Build the mock
+        run: devenv shell mock/build.sh
+      # What the index shows for this demo, and which commit it was built from.
+      - name: Label the build
+        env:
+          LABEL: ${{ matrix.mock.label }}
+          BUILT_FROM: ${{ matrix.mock.built_from }}
+        run: printf '%s\n%s\n' "$LABEL" "$BUILT_FROM" >mock/dist/label.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mock-demo-${{ matrix.mock.folder }}
+          path: mock/dist
+          if-no-files-found: error
+          # A pull request left without a push this long loses its demo until its next push.
+          retention-days: 90
+
+  # The deploy only runs from main, so a pull request that changes how the site is put together
+  # checks it here: the same script, with this pull request's build among the demos, without deploying.
+  check-demos-site-assembles:
+    needs: build-mock
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mock/collect-demos-into-pages-site.sh
+          persist-credentials: false
+      - name: Collect the demos as the deploy would
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: pr-${{ github.event.pull_request.number }}
+        run: |
+          mock/collect-demos-into-pages-site.sh site
+          test -s "site/$FOLDER/cipo_mock_bg.wasm"
+          grep -q "href=\"$FOLDER/\"" site/index.html

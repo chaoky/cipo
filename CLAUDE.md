@@ -13,6 +13,15 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
   Rex server goes on that list.
 - `slint-viewer --check lib/cipo-ui/slint`: a fast check of the UI files.
 
+## Pull requests
+
+- Every pull request gets one page with a demo of the change in the browser mock. Read
+  `docs/pull-request-pages.md` before making or updating one: start from `mock/pull-request-page/`, build the
+  demo from the branch merged with current main, and run `mock/check-pull-request-page.sh` before publishing.
+- Whatever a change adds to the window has to fit a 560 × 320 window, its smallest size: a panel or dialog
+  with more in it scrolls inside itself.
+- When it's ready for review, report the page's link and the pull request's link together.
+
 ## Where things are
 
 - `bin/cipo` is the program: the window, and the subcommands that Claude Code starts. Everything else is a

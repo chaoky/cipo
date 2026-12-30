@@ -1,5 +1,6 @@
 //! Draws the mock into PNG files, without a display: `cargo run --bin shot -- <out dir>`.
 //! Each picture is the window after a few clicks, listed in `STEPS`.
+//! The window is 1280 × 800 unless `CIPO_MOCK_SHOT_WINDOW_SIZE` names another size, such as `560x320`.
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -30,7 +31,21 @@ mod shot {
         time::Duration,
     };
 
-    const SIZE: (u32, u32) = (1280, 800);
+    /// The window's preferred size in `AppWindow.slint`, where a page's demo frame is wide.
+    const DEFAULT_WINDOW_SIZE: (u32, u32) = (1280, 800);
+
+    /// `CIPO_MOCK_SHOT_WINDOW_SIZE=<width>x<height>`, to see how the window fits a smaller frame.
+    fn window_size_from_environment() -> (u32, u32) {
+        let Ok(size) = std::env::var("CIPO_MOCK_SHOT_WINDOW_SIZE") else {
+            return DEFAULT_WINDOW_SIZE;
+        };
+        let parse_side = |side: &str| side.trim().parse::<u32>().ok();
+        size.split_once('x')
+            .and_then(|(width, height)| Some((parse_side(width)?, parse_side(height)?)))
+            .unwrap_or_else(|| {
+                panic!("CIPO_MOCK_SHOT_WINDOW_SIZE should look like 560x320, not {size:?}")
+            })
+    }
 
     type Queue = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
@@ -92,7 +107,8 @@ mod shot {
         let out = PathBuf::from(std::env::args().nth(1).unwrap_or("shots".into()));
         std::fs::create_dir_all(&out).unwrap();
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
+        let window_size = window_size_from_environment();
+        window.set_size(PhysicalSize::new(window_size.0, window_size.1));
         let queue = Queue::default();
         let platform = Headless {
             window: window.clone(),
@@ -110,7 +126,7 @@ mod shot {
             }
             settle(&queue, 300);
             let path = out.join(format!("{name}.png"));
-            save(&window, &path);
+            save(&window, window_size, &path);
             println!("{}", path.display());
         }
     }
@@ -125,8 +141,7 @@ mod shot {
         }
     }
 
-    fn save(window: &MinimalSoftwareWindow, path: &Path) {
-        let (w, h) = SIZE;
+    fn save(window: &MinimalSoftwareWindow, (w, h): (u32, u32), path: &Path) {
         let mut pixels = vec![Rgb565Pixel::default(); (w * h) as usize];
         window.request_redraw();
         window.draw_if_needed(|renderer| {
