@@ -1,10 +1,9 @@
 use anyhow::{Context, Result, bail};
-use cipo::{Config, ParentMapOffer, ParentMapOfferAnswer};
+use cipo::{Config, MapAboveNotice};
 use cipo_core::Actor;
 use harness_client::{Harness, Hook};
 use std::{
-    env,
-    io::{self, IsTerminal, Write},
+    env, io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -99,47 +98,11 @@ fn main() -> Result<()> {
         folder => {
             let folder = folder.map_or_else(|| PathBuf::from("."), PathBuf::from);
             let folder = folder.canonicalize().unwrap_or(folder);
-            match ParentMapOffer::for_folder(&folder) {
-                Some(offer) => open_after_offering_map_above(offer),
-                None => cipo::run(folder),
+            if let Some(notice) = MapAboveNotice::for_folder(&folder) {
+                eprintln!("{}", notice.text_for_terminal());
             }
+            cipo::run(folder)
         }
-    }
-}
-
-/// Asks in the terminal Cipó was started from, or in a small window when there's none.
-fn open_after_offering_map_above(offer: ParentMapOffer) -> Result<()> {
-    let answer = if io::stdin().is_terminal() && io::stderr().is_terminal() {
-        ask_in_terminal(&offer)?
-    } else {
-        // Without a display there's no window either, and the message is all that's left.
-        cipo::ask_parent_map_offer_in_window(&offer)
-            .with_context(|| offer.explanation_without_terminal())?
-    };
-    match answer {
-        ParentMapOfferAnswer::OpenMapAbove => cipo::run(offer.folder_with_map_above),
-        ParentMapOfferAnswer::StartNewMapInFolderWithoutMap => {
-            cipo_core::start_empty_map_in(&offer.folder_without_map)?;
-            cipo::run(offer.folder_without_map)
-        }
-        ParentMapOfferAnswer::OpenNothing => Ok(()),
-    }
-}
-
-/// Asks until an answer means one of the choices, or the input ends.
-fn ask_in_terminal(offer: &ParentMapOffer) -> Result<ParentMapOfferAnswer> {
-    let mut question = offer.question_for_terminal();
-    loop {
-        let mut stderr = io::stderr();
-        stderr.write_all(question.as_bytes())?;
-        stderr.flush()?;
-        let mut line = String::new();
-        let bytes_read = io::stdin().read_line(&mut line)?;
-        let line = (bytes_read > 0).then_some(line.as_str());
-        if let Some(answer) = ParentMapOfferAnswer::understood_from_terminal_line(line) {
-            return Ok(answer);
-        }
-        question = ParentMapOffer::QUESTION_AGAIN_FOR_TERMINAL.to_owned();
     }
 }
 

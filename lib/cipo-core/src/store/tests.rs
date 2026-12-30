@@ -667,3 +667,19 @@ fn only_one_of_many_deletes_a_node() {
     assert_eq!((deleted, log(path).len()), (1, 1));
     assert_eq!(Project::load(path).unwrap().get("a").unwrap().version, 2);
 }
+
+#[test]
+fn opening_a_folder_writes_nothing_until_the_first_node() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    load(folder).unwrap();
+    settle(folder).unwrap();
+    let local =
+        LocalRunningState::update(folder, |local| local.rex_server_id = "rex".into()).unwrap();
+    assert_eq!(local.rex_server_id, "rex", "kept in memory");
+    assert!(!folder.join(".cipo").exists(), "nothing written yet");
+
+    by_user(folder, new("First", None)).unwrap();
+    assert!(crate::map_has_started(folder));
+    assert_eq!(settle(folder).unwrap().project.all().count(), 1);
+}

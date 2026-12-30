@@ -5,8 +5,8 @@ pub(crate) mod header;
 pub(crate) mod node;
 
 use crate::{
-    Edge, Node, Refusal, Settings, files::cipo_folder, fs, store::lock_for_reading,
-    toml_errors::in_file, toml_errors::unreadable, undo::entry::ARCHIVE,
+    Edge, Node, Refusal, Settings, files::cipo_folder, files::map_has_started, fs,
+    store::lock_for_reading, toml_errors::in_file, toml_errors::unreadable, undo::entry::ARCHIVE,
     undo::entry::ChangeableFile, undo::entry::NODES, undo::entry::NodeFolder,
 };
 use anyhow::{Context, Result};
@@ -317,8 +317,14 @@ impl Project {
     }
 }
 
-/// Those in the archive come last. A project without that folder has archived nothing.
+/// Those in the archive come last. A project without that folder has archived nothing. A folder without
+/// `.cipo` is a map that hasn't started: it has no nodes yet. One with `.cipo` but no `nodes` folder is
+/// refused instead, because git may be halfway through a checkout, and an empty map would close every
+/// terminal.
 fn node_files(project: &Path) -> Result<Vec<(ChangeableFile, PathBuf)>> {
+    if !map_has_started(project) {
+        return Ok(vec![]);
+    }
     let is_project = || format!("{} isn't a Cipó project", project.display());
     let nodes = files_in(project, NodeFolder::Nodes)
         .and_then(|files| files.context("no nodes"))
