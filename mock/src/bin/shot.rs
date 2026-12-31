@@ -70,8 +70,10 @@ mod shot {
         }))
     }
 
-    /// A name, and what happens before the picture.
-    fn steps() -> Vec<(&'static str, Vec<Act>)> {
+    /// A name, and what happens before the picture. `root` holds the example and the other projects of the made-up
+    /// computer.
+    fn steps(root: &Path) -> Vec<(&'static str, Vec<Act>)> {
+        let recipe_site = root.join("code/recipe-site");
         let open = |id: &str| Act::Send(Box::new(Message::Open(id.into())));
         let search = Act::Press(vec![Key::Control, Key::Shift], "F");
         let typed = |text| Act::Press(vec![], text);
@@ -133,21 +135,46 @@ mod shot {
                 "17-note-source-after-a-double-click",
                 vec![Act::Send(Box::new(Message::EditText(None)))],
             ),
-            // Dragging "Dev server" on the map: where it would land, then let go, then back in the layout.
             (
-                "18-card-dragged-lines-up-with-checkout",
+                "18-section-of-another-project-open",
                 vec![
                     Act::Send(Box::new(Message::SwitchView)),
-                    Act::Send(Box::new(Message::Select("dev".into()))),
+                    Act::Send(Box::new(Message::ToggleProjectSection(
+                        root.join("bike-shop"),
+                    ))),
+                    Act::Send(Box::new(Message::ToggleProjectSection(recipe_site.clone()))),
+                ],
+            ),
+            (
+                "19-another-project-opened-in-this-window",
+                vec![Act::Send(Box::new(Message::OpenOtherProject {
+                    folder: recipe_site,
+                    node: Some("launch".into()),
+                }))],
+            ),
+            (
+                "20-settings-with-the-folder-scanned-for-maps",
+                vec![Act::Press(vec![Key::Control], ",")],
+            ),
+            // Back in the bike shop, dragging "Dev server" on the map: held where it lines up, held over another card, let
+            // go, then back in the layout.
+            (
+                "21-card-dragged-lines-up-with-checkout",
+                vec![
+                    Act::Press(vec![], "\u{1b}"),
+                    Act::Send(Box::new(Message::OpenOtherProject {
+                        folder: root.join("bike-shop"),
+                        node: Some("dev".into()),
+                    })),
                     dragging_dev_server(-310., -268.),
                 ],
             ),
             (
-                "19-card-dragged-over-photo-gallery",
+                "22-card-dragged-over-photo-gallery",
                 vec![dragging_dev_server(330., 194.)],
             ),
             (
-                "20-card-let-go-beside-photo-gallery",
+                "23-card-let-go-beside-photo-gallery",
                 vec![Act::Send(Box::new(Message::PlaceCard {
                     node: "dev".into(),
                     dx: 330.,
@@ -156,7 +183,7 @@ mod shot {
                 }))],
             ),
             (
-                "21-card-back-in-layout",
+                "24-card-back-in-layout",
                 vec![Act::Send(Box::new(Message::PutCardBackInLayout(
                     "dev".into(),
                 )))],
@@ -208,14 +235,15 @@ mod shot {
         };
         slint::platform::set_platform(Box::new(platform)).unwrap();
         let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
         // Keys as a page's address gives them, to see what a config would change.
         let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
         let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
-        let project = folder.path().join("bike-shop");
+        let project = root.join("bike-shop");
         let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
-        for (name, acts) in steps() {
+        for (name, acts) in steps(&root) {
             for act in acts {
                 match act {
                     Act::Send(message) => app.send(*message),

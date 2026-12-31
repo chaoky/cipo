@@ -6,6 +6,7 @@
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
 mod keybinds_from_page_address;
+mod projects_on_this_computer;
 mod rex;
 mod screen;
 mod script;
@@ -14,7 +15,12 @@ mod search;
 use anyhow::Result;
 use app::{App, KeybindsForWindow, Outside};
 use slint::ComponentHandle;
-use std::{path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 pub use app::Message;
 pub use keybinds_from_page_address::keybinds_from_demo_text;
@@ -79,7 +85,8 @@ fn address_query() -> String {
         .unwrap_or_default()
 }
 
-/// Writes the example into `folder` and opens it, with the stand-ins and the default keys.
+/// Writes the example into `folder` and opens it, with the stand-ins and the default keys. The folder that holds
+/// it gets the other projects of the made-up computer, which have sections in the sidebar.
 pub fn open(folder: &Path) -> Result<Rc<App>> {
     open_with_keybinds(folder, KeybindsForWindow::default())
 }
@@ -87,12 +94,26 @@ pub fn open(folder: &Path) -> Result<Rc<App>> {
 /// The same, with these keys.
 pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<Rc<App>> {
     write_example(folder)?;
-    let rex = rex::Rex::new(folder);
-    let app = App::with_keybinds(folder, keybinds, |ui| Outside {
-        rex: Box::new(rex.clone()),
-        screen: Rc::new(screen::Screen::new(ui.as_weak(), rex.clone())),
+    let root = folder.parent().unwrap_or(folder);
+    projects_on_this_computer::write_projects_on_this_computer(root, folder)?;
+    // One stand-in for each project, kept while the window shows another, as Rex keeps its programs running.
+    let stand_ins: RefCell<BTreeMap<PathBuf, rex::Rex>> = RefCell::default();
+    let app = App::with_keybinds(folder, keybinds, move |ui, project| {
+        let mut stand_ins = stand_ins.borrow_mut();
+        stand_ins.values().for_each(rex::Rex::disconnect);
+        let rex = stand_ins
+            .entry(project.to_owned())
+            .or_insert_with(|| rex::Rex::new(project))
+            .clone();
+        rex.connect_soon();
+        Outside {
+            rex: Box::new(rex.clone()),
+            screen: Rc::new(screen::Screen::new(ui.as_weak(), rex)),
+        }
     })?;
-    rex.begin(&app);
+    app.remember_projects_in(projects_on_this_computer::projects_on_this_computer_file(
+        root,
+    ));
     Ok(app)
 }
 

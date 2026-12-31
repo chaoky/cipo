@@ -11,6 +11,7 @@ use crate::{
     model::OpenFailureReason,
     model::RenamedKind,
     programs::ProgramActivity,
+    projects_in_sidebar::{ProjectSectionsShown, project_sections},
     search,
     search::Search,
     ui,
@@ -83,6 +84,8 @@ pub(crate) struct WindowContents {
     pub renamed: Option<RenamedKind>,
     /// What's open at full size, if anything is.
     pub focus: Option<Focus>,
+    /// A section for each project on this computer.
+    pub project_sections: ProjectSectionsShown,
 }
 
 pub(crate) struct Table {
@@ -176,8 +179,17 @@ pub(crate) fn view(model: &Model) -> WindowContents {
     let inside = Descendants::new(model, &tree);
     let on_map = model.archive.then(|| Descendants::new(model, &graph));
     let on_map = on_map.as_ref().unwrap_or(&inside);
-    let rows = layout::rows(&tree, &model.collapsed);
-    let loose = layout::loose_rows(&tree);
+    let hides_tree = model
+        .projects_in_sidebar
+        .hides_tree_open_here(search.is_some());
+    let (rows, loose) = if hides_tree {
+        (vec![], vec![])
+    } else {
+        (
+            layout::rows(&tree, &model.collapsed),
+            layout::loose_rows(&tree),
+        )
+    };
     let selected = selected_row(model, rows.iter().chain(&loose));
     let map = layout::placed(layout::map(&graph, &model.collapsed), &model.local.places);
     let map = with_card_being_dragged_under_the_pointer(map, model);
@@ -226,7 +238,24 @@ pub(crate) fn view(model: &Model) -> WindowContents {
             let node = model.selected().filter(|_| model.focus);
             node.map(|node| focus(model, node))
         }),
+        project_sections: project_sections(model),
     }
+}
+
+/// The rows of a project that isn't open in this window, for its section of the sidebar: its tree as its own window
+/// would show it, with nothing selected, and then the nodes without edges.
+pub(crate) fn tree_rows_of_project_in_other_section(model: &Model) -> Vec<TreeRow> {
+    let tree = model.tree();
+    let inside = Descendants::new(model, &tree);
+    let rows = layout::rows(&tree, &model.collapsed);
+    let loose = layout::loose_rows(&tree);
+    let in_tree = rows
+        .iter()
+        .map(|row| tree_row(model, &inside, &rows, row, None));
+    let without_edges = loose
+        .iter()
+        .map(|row| tree_row(model, &inside, &[], row, None));
+    in_tree.chain(without_edges).collect()
 }
 
 /// Creating has a button of its own, and editing happens in place.

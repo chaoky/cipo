@@ -1,0 +1,177 @@
+// The sidebar's section for each project on this computer. The one open in this window has its header here, and its
+// rows are the tree in `sidebar.slint`. Another project's section opens to show its tree, read only, and a click on
+// one of its rows opens that project in this window with that node selected.
+import { Theme } from "theme.slint";
+import { Cipo, ProjectSection, TreeRow } from "types.slint";
+import { Icon, KindIcon, Press } from "parts.slint";
+
+// The name of a project, which opens or closes the section of another one.
+export component ProjectSectionHeader inherits Rectangle {
+    in property <ProjectSection> section;
+    private property <bool> hovered: header.hovered || open-it.hovered || remove.hovered;
+    private property <bool> shows-buttons: !root.section.is-open-here && root.hovered;
+
+    height: 36px;
+    border-radius: 8px;
+    background: root.hovered ? Theme.hover : transparent;
+
+    header := Press {
+        label: (root.section.expanded ? "Hide the tree of " : "Show the tree of ") + root.section.name + (root.section.is-open-here ? ", open in this window" : "");
+        more: root.section.tip;
+        tip: root.section.name;
+        border-radius: 8px;
+        clicked => {
+            Cipo.toggle-project-section(root.section.folder);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 20px;
+
+            Icon {
+                width: 11px;
+                height: 11px;
+                source: root.section.expanded ? @image-url("icons/open.svg") : @image-url("icons/closed.svg");
+                color: root.section.is-open-here ? Theme.accent : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.section.name;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            color: root.section.is-open-here ? Theme.accent : Theme.resting;
+        }
+
+        Rectangle {
+            width: root.shows-buttons ? 60px : 0px;
+        }
+    }
+
+    // Opens the project without a node selected. Shown on hover, as a row's buttons are.
+    open-it := Press {
+        x: parent.width - 64px;
+        width: 30px;
+        visible: root.shows-buttons;
+        enabled: self.visible;
+        label: "Open " + root.section.name + " in this window";
+        tip: "Open here";
+        tip-more: "";
+        border-radius: 8px;
+        clicked => {
+            Cipo.open-other-project(root.section.folder, "");
+        }
+
+        Text {
+            text: "↗";
+            font-size: 15px;
+            color: Theme.text;
+        }
+    }
+
+    remove := Press {
+        x: parent.width - 32px;
+        width: 30px;
+        visible: root.shows-buttons;
+        enabled: self.visible;
+        label: "Take " + root.section.name + " out of the sidebar";
+        more: "Its files stay as they are. Opening it again brings it back";
+        tip: "Take out of the sidebar";
+        border-radius: 8px;
+        clicked => {
+            Cipo.remove-project-from-sidebar(root.section.folder);
+        }
+
+        Text {
+            text: "×";
+            font-size: 18px;
+            color: Theme.text;
+        }
+    }
+}
+
+// A row of another project's tree. It can't be changed from here: a click opens that project.
+component OtherProjectRow inherits Rectangle {
+    in property <TreeRow> item;
+    in property <ProjectSection> section;
+
+    height: 40px;
+    border-radius: 8px;
+    background: press.hovered ? Theme.hover : transparent;
+
+    press := Press {
+        label: root.item.node.title;
+        more: "In " + root.section.name + ". Opens that project in this window";
+        tip: root.item.node.title;
+        tip-more: "In " + root.section.name;
+        border-radius: 8px;
+        clicked => {
+            Cipo.open-other-project(root.section.folder, root.item.node.id);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 26px + root.item.depth * 16px;
+        padding-right: 8px;
+
+        KindIcon {
+            kind: root.item.node.kind;
+            width: 18px;
+            color: Theme.resting;
+        }
+
+        Rectangle {
+            width: 8px;
+        }
+
+        Text {
+            text: root.item.node.title;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+    }
+}
+
+// The header of another project, and its tree while the section is open.
+export component OtherProjectSection inherits VerticalLayout {
+    in property <ProjectSection> section;
+
+    ProjectSectionHeader {
+        section: root.section;
+    }
+
+    if root.section.expanded: VerticalLayout {
+        for item in root.section.rows: OtherProjectRow {
+            item: item;
+            section: root.section;
+        }
+
+        if root.section.note != "": HorizontalLayout {
+            height: 32px;
+            padding-left: 34px;
+
+            Text {
+                text: root.section.note;
+                accessible-role: text;
+                accessible-label: self.text;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: 13px;
+                color: Theme.resting;
+            }
+        }
+    }
+}

@@ -64,6 +64,8 @@ pub(crate) struct Model {
     /// An edge that the user has just added, for the tree to show.
     pub born: Option<Link>,
     pub closing: Closing,
+    /// A section of the sidebar for each project on this computer.
+    pub projects_in_sidebar: crate::projects_in_sidebar::ProjectsInSidebar,
     /// Rows dragged up to the top level, whose edges went and whose nodes were pinned. Undoing that edge's removal
     /// takes the pin off again, so the row goes back where it was. Newest last.
     pub pins_from_moving_rows_to_the_top_level: Vec<PinFromMovingRowToTheTopLevel>,
@@ -192,6 +194,7 @@ impl Model {
             opening: None,
             typing: Typing::default(),
             closing: Closing::No,
+            projects_in_sidebar: Default::default(),
         }
     }
 
