@@ -12,6 +12,12 @@ model, view, rules, undo and files, with a stand-in for Rex and the programs it 
   made-up recap, and sleeps. The nodes are `examples/bike-shop`, read at build time. Beside it, `src/projects_on_this_computer.rs`
   writes two small projects and the list of projects that the sidebar's sections come from.
 
+## Demo notes
+
+A note in `mock/demo-notes` is only in the mock when the page's address asks for it by its ID, as
+`?open-demo-note=try-the-editor` does. It's added to the example and opened as it looks, so a pull request's
+page can start its demo on the note it shows off, while every other demo starts as usual.
+
 ## Loop
 
 1. Change a `.slint` file, the app, or `src/script.rs` for other programs.

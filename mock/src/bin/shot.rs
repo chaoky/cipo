@@ -55,6 +55,8 @@ mod shot {
         Send(Box<Message>),
         /// Each character pressed and let go, holding the keys before it.
         Press(Vec<Key>, &'static str),
+        /// Adds a note from `mock/demo-notes` and opens it as it looks.
+        OpenDemoNote(&'static str),
     }
 
     /// A name, and what happens before the picture. `root` holds the example and the other projects of the made-up
@@ -115,7 +117,15 @@ mod shot {
                 vec![Act::Press(vec![Key::Control], "k")],
             ),
             (
-                "16-section-of-another-project-open",
+                "16-note-blocks-that-drag-by-their-dots",
+                vec![Act::OpenDemoNote("try-the-editor")],
+            ),
+            (
+                "17-note-source-after-a-double-click",
+                vec![Act::Send(Box::new(Message::EditText(None)))],
+            ),
+            (
+                "18-section-of-another-project-open",
                 vec![
                     Act::Send(Box::new(Message::SwitchView)),
                     Act::Send(Box::new(Message::ToggleProjectSection(
@@ -125,14 +135,14 @@ mod shot {
                 ],
             ),
             (
-                "17-another-project-opened-in-this-window",
+                "19-another-project-opened-in-this-window",
                 vec![Act::Send(Box::new(Message::OpenOtherProject {
                     folder: recipe_site,
                     node: Some("launch".into()),
                 }))],
             ),
             (
-                "18-settings-with-the-folder-scanned-for-maps",
+                "20-settings-with-the-folder-scanned-for-maps",
                 vec![Act::Press(vec![Key::Control], ",")],
             ),
         ]
@@ -186,7 +196,8 @@ mod shot {
         // Keys as a page's address gives them, to see what a config would change.
         let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
         let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
-        let app = cipo_mock::open_with_keybinds(&root.join("bike-shop"), keybinds).unwrap();
+        let project = root.join("bike-shop");
+        let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps(&root) {
@@ -194,6 +205,9 @@ mod shot {
                 match act {
                     Act::Send(message) => app.send(*message),
                     Act::Press(held, text) => press(&window, &held, text),
+                    Act::OpenDemoNote(id) => {
+                        cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
+                    }
                 }
                 settle(&queue, 10);
             }

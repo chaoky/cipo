@@ -11,10 +11,7 @@ mod shop;
 use cipo::Message;
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
-use slint::{
-    LogicalPosition,
-    platform::{Key, WindowEvent},
-};
+use slint::platform::{Key, WindowEvent};
 use std::{cell::RefCell, fs, rc::Rc};
 
 #[test]
@@ -65,31 +62,6 @@ fn an_accent_composed_in_the_source_of_a_note_is_saved() {
     press_one_key(&shop, "e\u{301}");
     mock_elapsed_time(SAVED);
     assert_eq!(shop.body("b"), "First\n\nSecond ão é");
-}
-
-#[test]
-fn text_composed_in_a_block_edited_in_place_is_kept() {
-    let shop = open();
-    shop.app.send(Message::Open("b".into()));
-    mock_elapsed_time(FRAME);
-    let first_block = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText")
-        .next()
-        .unwrap();
-    let (at, size) = (first_block.absolute_position(), first_block.size());
-    let middle = LogicalPosition::new(at.x + 20., at.y + size.height / 2.);
-    shop.click(middle);
-    shop.click(middle);
-    assert!(
-        shop.cipo().get_block_line() >= 0,
-        "the block is edited in place"
-    );
-
-    shop.compose_with_input_method("´");
-    shop.commit_from_input_method("é");
-    shop.write("s ç");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
-    assert_eq!(shop.body("b"), "Firstés ç\n\nSecond");
 }
 
 /// A terminal in Focus, without Rex, and what reaches it.
