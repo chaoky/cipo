@@ -171,6 +171,32 @@ export struct TextBlock {
     // The first line of the source it's made from, and how many there are.
     line: int,
     lines: int,
+    // The first line of the block after it, or -1 at the end.
+    next-block-line: int,
+    // A heading's number of #, from 1 for the biggest; 0 for any other block.
+    heading-size: int,
+    // How far a list item is nested under others, from 0: two spaces or a tab of indent a level.
+    list-nesting-depth: int,
+    // The first line of the block after what goes along when it's dragged, or -1 at the end. A heading takes
+    // its section, and a list item the items indented under it.
+    first-line-after-section: int,
+}
+
+export enum MarkdownKeyEffect {
+    // The key types or moves as it always does.
+    none,
+    change-text,
+}
+
+// What a key does to a text field: the bytes from replace-start to replace-end give way to replacement,
+// typed as keys so the field's undo keeps it. Then the selection goes from anchor to cursor.
+export struct TextAfterMarkdownKey {
+    effect: MarkdownKeyEffect,
+    replace-start: int,
+    replace-end: int,
+    replacement: string,
+    anchor: int,
+    cursor: int,
 }
 
 // Something the user typed that the file of its note doesn't go with any more. The buttons say what they
@@ -212,7 +238,7 @@ export enum KeyScope {
     search-field,
     note,
     note-editor,
-    note-block-editor,
+    while-dragging-note-block,
     name-field,
     edges-table,
     edge-picker,
@@ -246,8 +272,10 @@ export enum WindowCommand {
     clear-or-leave-search,
     start-editing-note,
     stop-editing-note,
-    finish-editing-note-block,
-    cancel-editing-note-block,
+    continue-note-list,
+    indent-note-list-items,
+    outdent-note-list-items,
+    cancel-note-block-drag,
     confirm-name,
     cancel-name,
     move-to-edge-row-above,
@@ -666,13 +694,22 @@ export global Cipo {
     in property <string> about-text;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
-    // A block of a note edited where it's shown, as it looks, without its markdown marks.
-    in property <int> block-line: -1;
-    in property <string> block-text;
-    callback edit-block(line: int, lines: int);
-    callback block-done(text: string);
-    callback block-cancelled();
     callback edit-text();
+    // A block of a note dragged by its handle, by its first line, or -1. A heading takes its section along.
+    in-out property <int> section-dragged-from-line: -1;
+    // The first line after what's dragged along with it, or -1 at the end.
+    in-out property <int> section-dragged-until-line: -1;
+    // The pointer while it drags, from the top left of the window.
+    in-out property <length> section-drag-pointer-x;
+    in-out property <length> section-drag-pointer-y;
+    // The block that it would go in front of, by its first line: -1 for the end, -2 for nowhere yet.
+    in-out property <int> section-drop-before-line: -2;
+    // Dropped further right, it goes a level under the section above: a heading one size smaller than the
+    // heading above, a list item into the item above.
+    in-out property <bool> section-drop-nests;
+    pure callback moved-section-can-nest(from-line: int, before-line: int) -> bool;
+    // It was let go there.
+    callback move-section(from-line: int, before-line: int, nested: bool);
     callback tick(line: int);
     // The source of a note is open for editing.
     in property <bool> writing;
@@ -685,6 +722,19 @@ export global Cipo {
     in property <styled-text> draft-colors;
     callback text-typed(text: string);
     callback text-done();
+    // The cursor of the source is on another line, whose marks show fully. The others are faint.
+    callback note-source-cursor-moved-to-line(line: int);
+    pure callback line-number-at-byte-offset(text: string, offset: int) -> int;
+    // A key that can do more than type itself, as in Obsidian: Backspace takes a list mark or an empty pair
+    // away, and brackets, backticks and bold come in pairs. Going on with a list and moving items in and out
+    // are commands, on Enter, Tab and Shift+Tab unless the config says otherwise.
+    // Types into the field with the keyboard as if the user had, which keeps its undo.
+    // Keys held down, such as Ctrl from a key that the config gives a command, are let go of meanwhile,
+    // because the field would take the text for a shortcut.
+    callback type-into-focused-field(text: string, held: KeyboardModifiers);
+    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string) -> TextAfterMarkdownKey;
+    // The same for the list commands of the note's source, whichever key the config gives them.
+    pure callback text-after-markdown-command(text: string, anchor: int, cursor: int, command: WindowCommand) -> TextAfterMarkdownKey;
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;

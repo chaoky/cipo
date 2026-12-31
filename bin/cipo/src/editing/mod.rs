@@ -1,12 +1,13 @@
 //! What the user is typing: a node's name, and the texts of notes. Files change under it all the time, by
 //! Claude, git or an editor. So what's typed is only given up once a file has it, or the user says so.
 
+pub(crate) mod smart_typing;
 pub(crate) mod source;
 pub(crate) mod text;
 pub(crate) mod update;
 pub(crate) mod view;
 
-use crate::editing::text::end_of_line;
+use crate::editing::text::{end_of_line, line_number_at_byte_offset};
 use cipo_core::{Edit, Kind, Link, NewNode, Node, Project, label, renamed};
 use std::collections::BTreeMap;
 
@@ -17,16 +18,6 @@ pub(crate) struct Typing {
     pub editing: Option<Editing>,
     /// Notes whose text was opened, by ID. Each is kept until its file has it.
     pub drafts: BTreeMap<String, Draft>,
-    /// One block of a note that's edited where it's shown, without its markdown marks.
-    pub block: Option<BlockEdit>,
-}
-
-/// A block of a note, by its lines in the note's text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BlockEdit {
-    pub node: String,
-    pub line: usize,
-    pub lines: usize,
 }
 
 /// A name that's being edited.
@@ -82,6 +73,8 @@ pub(crate) struct Editing {
     pub node: String,
     /// Where the cursor starts, in bytes.
     pub caret: usize,
+    /// The line that the cursor is on now, by its number from 0. Its marks show fully.
+    pub cursor_line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,9 +145,11 @@ impl Typing {
     pub(crate) fn edit(&mut self, node: &Node, line: Option<usize>) {
         let draft = self.drafts.entry(node.id.clone());
         let draft = draft.or_insert_with(|| Draft::new(node));
+        let caret = end_of_line(&draft.text, line);
         self.editing = Some(Editing {
             node: node.id.clone(),
-            caret: end_of_line(&draft.text, line),
+            caret,
+            cursor_line: line_number_at_byte_offset(&draft.text, caret),
         });
     }
 
@@ -168,6 +163,13 @@ impl Typing {
     pub(crate) fn is_orphan(&self) -> bool {
         let open = self.open_draft();
         open.is_some_and(|(_, draft)| draft.state.is_homeless())
+    }
+
+    /// The cursor of the open text has gone to another line.
+    pub(crate) fn move_cursor_to_line(&mut self, line: usize) {
+        if let Some(editing) = &mut self.editing {
+            editing.cursor_line = line;
+        }
     }
 
     /// Says whether there's something to save.

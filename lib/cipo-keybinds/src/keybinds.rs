@@ -173,8 +173,11 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (Note, "return", StartEditingNote),
     (Note, "f2", StartEditingNote),
     (NoteEditor, "escape", StopEditingNote),
-    (NoteBlockEditor, "return", FinishEditingNoteBlock),
-    (NoteBlockEditor, "escape", CancelEditingNoteBlock),
+    // Without a list item there, each does what the key always does in a field.
+    (NoteEditor, "return", ContinueNoteList),
+    (NoteEditor, "tab", IndentNoteListItems),
+    (NoteEditor, "shift+tab", OutdentNoteListItems),
+    (WhileDraggingNoteBlock, "escape", CancelNoteBlockDrag),
     (NameField, "return", ConfirmName),
     (NameField, "escape", CancelName),
     (EdgesTable, "up", MoveToEdgeRowAbove),

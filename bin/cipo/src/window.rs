@@ -4,6 +4,10 @@ use crate::dragging::{
     Drop, SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS, Step, TreeRowDropLine, TreeRowDropRules,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
+use crate::editing::{
+    smart_typing,
+    text::{line_number_at_byte_offset, moved_section_can_nest},
+};
 use crate::{
     backend::Screen, edges::Field, edges::TableMessage, editing::source, keybinds,
     keybinds::KeybindsForWindow, ui, ui::AppWindow, ui::Cipo, ui::Keyboard, ui::Theme,
@@ -16,7 +20,10 @@ use cipo_core::{EdgeColor, EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
 use slint::Color;
 use slint::{ComponentHandle, Global, Model, ModelExt, ModelRc, SharedString, VecModel};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 /// In bytes. With every key, Slint lays out all of a text, and the copy with colours at least doubles that.
 /// Here, a key took about 30 ms.
@@ -34,6 +41,10 @@ pub(crate) struct Window {
     edges: Rc<VecModel<ui::EdgeRow>>,
     offers: Rc<VecModel<ui::Offer>>,
     new_edge_rules_for_card_dot_drop: Rc<RefCell<NewEdgeRulesForCardDotDrop>>,
+    /// The line of the note's source with the cursor, whose marks show fully when it's coloured again.
+    draft_cursor_line: Rc<Cell<usize>>,
+    /// The markdown of the text in Focus, which a block dragged there would change.
+    markdown_in_focus: Rc<RefCell<String>>,
     tree_row_drop_rules: Rc<RefCell<TreeRowDropRules>>,
 }
 
@@ -51,6 +62,8 @@ impl Window {
             edges: Rc::default(),
             offers: Rc::default(),
             new_edge_rules_for_card_dot_drop: Rc::default(),
+            draft_cursor_line: Rc::default(),
+            markdown_in_focus: Rc::default(),
             tree_row_drop_rules: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
@@ -68,6 +81,7 @@ impl Window {
         cipo.set_lines(ModelRc::from(window.lines.clone()));
         cipo.set_edges(ModelRc::from(window.edges.clone()));
         cipo.set_offers(ModelRc::from(window.offers.clone()));
+        window.answer_markdown_typing();
         keybinds::answer_keys_in_window(&cipo, keys);
         window.tell_what_is_there();
         window.answer_card_dot_drops();
@@ -79,13 +93,15 @@ impl Window {
     /// The colours of a note's source come from the theme, so they're worked out again when it changes.
     fn color_the_draft_again_when_the_theme_changes(&self) {
         let ui = self.ui.as_weak();
+        let draft_cursor_line = self.draft_cursor_line.clone();
         self.cipo().on_theme_colors_changed(move || {
             let Some(ui) = ui.upgrade() else {
                 return;
             };
             let cipo = Cipo::get(&ui);
             if cipo.get_draft_colored() {
-                cipo.set_draft_colors(source::styled(&cipo.get_draft(), &Theme::get(&ui)));
+                let (draft, theme) = (cipo.get_draft(), Theme::get(&ui));
+                cipo.set_draft_colors(source::styled(&draft, &theme, draft_cursor_line.get()));
             }
         });
     }
@@ -360,22 +376,28 @@ impl Window {
         cipo.set_writing(matches!(focus, Some(Focus::Editor { .. })));
         let text = match focus {
             Some(Focus::Text {
-                block,
                 blocks,
+                markdown,
                 editable,
                 about,
             }) => {
+                *self.markdown_in_focus.borrow_mut() = markdown;
                 cipo.set_editable(editable);
-                cipo.set_block_line(block.as_ref().map_or(-1, |(line, _)| *line as i32));
-                cipo.set_block_text(block.map(|(_, text)| text).unwrap_or_default().into());
                 cipo.set_about_text(about.into());
                 blocks
             }
-            Some(Focus::Editor { node, text, caret }) => {
+            Some(Focus::Editor {
+                node,
+                text,
+                caret,
+                cursor_line,
+            }) => {
+                self.draft_cursor_line.set(cursor_line);
                 let colored = text.len() <= MAX_COLORED;
                 cipo.set_draft_colored(colored);
                 if colored {
-                    cipo.set_draft_colors(source::styled(&text, &Theme::get(&self.ui)));
+                    let theme = Theme::get(&self.ui);
+                    cipo.set_draft_colors(source::styled(&text, &theme, cursor_line));
                 }
                 cipo.set_draft(text.into());
                 cipo.set_caret(caret as i32);
@@ -526,6 +548,10 @@ impl Window {
         cipo.on_name_left(alone(|| Message::NameLeft));
         cipo.on_edit_text(alone(|| Message::EditText(None)));
         cipo.on_text_typed(with_text(Message::TextTyped));
+        cipo.on_note_source_cursor_moved_to_line({
+            let send = send.clone();
+            move |line| send(Message::NoteSourceCursorMovedToLine(line.max(0) as usize))
+        });
         cipo.on_text_done(alone(|| Message::TextDone));
         cipo.on_stop_typing(alone(|| Message::StopTyping));
         cipo.on_keep_mine(with_text(Message::KeepMine));
@@ -538,15 +564,24 @@ impl Window {
                 send(Message::Rename { node, row });
             }
         });
-        cipo.on_edit_block({
+        cipo.on_move_section({
             let send = send.clone();
-            move |line, lines| {
-                let (line, lines) = (line as usize, lines as usize);
-                send(Message::EditBlock { line, lines });
+            move |from_line, before_line, nest_under_section_above| {
+                let from_line = from_line.max(0) as usize;
+                let before_line = usize::try_from(before_line).ok();
+                send(Message::MoveSection {
+                    from_line,
+                    before_line,
+                    nest_under_section_above,
+                });
             }
         });
-        cipo.on_block_done(with_text(Message::BlockDone));
-        cipo.on_block_cancelled(alone(|| Message::BlockCancelled));
+        let markdown_in_focus = self.markdown_in_focus.clone();
+        cipo.on_moved_section_can_nest(move |from_line, before_line| {
+            let from_line = from_line.max(0) as usize;
+            let before_line = usize::try_from(before_line).ok();
+            moved_section_can_nest(&markdown_in_focus.borrow(), from_line, before_line)
+        });
         cipo.on_edit_text_at({
             let send = send.clone();
             move |line, lines, share| {
@@ -563,6 +598,49 @@ impl Window {
                 kind: kind(new),
                 from: (!from.is_empty()).then(|| from.into()),
             });
+        });
+    }
+
+    /// What the editors ask while a key is pressed. It's worked out at once, without the model, because the
+    /// field needs the answer before the key does anything.
+    fn answer_markdown_typing(&self) {
+        let cipo = self.cipo();
+        cipo.on_line_number_at_byte_offset(|text, offset| {
+            line_number_at_byte_offset(&text, offset.max(0) as usize) as i32
+        });
+        cipo.on_text_after_markdown_key(|text, anchor, cursor, key| {
+            text_after_markdown_key(&text, (anchor, cursor), &key)
+        });
+        cipo.on_text_after_markdown_command(|text, anchor, cursor, command| {
+            text_after_markdown_command(&text, (anchor, cursor), command)
+        });
+        let window = self.ui.as_weak();
+        cipo.on_type_into_focused_field(move |text, held| {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            use slint::platform::{Key, WindowEvent};
+            let window = window.window();
+            let held_keys: Vec<SharedString> = [
+                (held.control, Key::Control),
+                (held.alt, Key::Alt),
+                (held.meta, Key::Meta),
+            ]
+            .into_iter()
+            .filter(|(is_held, _)| *is_held)
+            .map(|(_, key)| key.into())
+            .collect();
+            for key in &held_keys {
+                window.dispatch_event(WindowEvent::KeyReleased { text: key.clone() });
+            }
+            for piece in keys_with_new_lines_apart(&text) {
+                let text = SharedString::from(piece);
+                window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+            for key in held_keys {
+                window.dispatch_event(WindowEvent::KeyPressed { text: key });
+            }
         });
     }
 
@@ -611,6 +689,85 @@ pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
         background: rgb(theme.get_terminal()),
         cursor: rgb(theme.get_yellow()),
     }
+}
+
+/// What a key typed in the source of a note does, for the field to carry out: Backspace, or a mark that
+/// comes in pairs. Enter and Tab are commands, which `text_after_markdown_command` answers.
+fn text_after_markdown_key(
+    text: &str,
+    selection: (i32, i32),
+    key: &str,
+) -> ui::TextAfterMarkdownKey {
+    text_after_markdown_typing(text, selection, markdown_typing_key(key))
+}
+
+/// What a list command does to the source of a note, for the field to carry out.
+fn text_after_markdown_command(
+    text: &str,
+    selection: (i32, i32),
+    command: ui::WindowCommand,
+) -> ui::TextAfterMarkdownKey {
+    use smart_typing::MarkdownTypingKey as Typed;
+    let key = match command {
+        ui::WindowCommand::ContinueNoteList => Some(Typed::Enter),
+        ui::WindowCommand::IndentNoteListItems => Some(Typed::Tab),
+        ui::WindowCommand::OutdentNoteListItems => Some(Typed::ShiftTab),
+        _ => None,
+    };
+    text_after_markdown_typing(text, selection, key)
+}
+
+fn text_after_markdown_typing(
+    text: &str,
+    (anchor, cursor): (i32, i32),
+    key: Option<smart_typing::MarkdownTypingKey>,
+) -> ui::TextAfterMarkdownKey {
+    let unchanged = ui::TextAfterMarkdownKey {
+        effect: ui::MarkdownKeyEffect::None,
+        ..Default::default()
+    };
+    let Some(key) = key else {
+        return unchanged;
+    };
+    let offset = |offset: i32| offset.max(0) as usize;
+    let before = smart_typing::TextWithSelection::new(text, offset(anchor), offset(cursor));
+    let Some(after) = smart_typing::text_after_markdown_key(&before, key) else {
+        return unchanged;
+    };
+    let change = smart_typing::replacement_between(text, &after.text);
+    ui::TextAfterMarkdownKey {
+        effect: ui::MarkdownKeyEffect::ChangeText,
+        replace_start: change.start as i32,
+        replace_end: change.end as i32,
+        replacement: change.replacement.into(),
+        anchor: after.anchor as i32,
+        cursor: after.cursor as i32,
+    }
+}
+
+/// The field's undo takes back a new line by itself, as it does when Enter is pressed, but joins other
+/// typing into one step. So a new line goes as a key of its own.
+fn keys_with_new_lines_apart(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive('\n')
+        .flat_map(|piece| match piece.strip_suffix('\n') {
+            Some(before) => [before, "\n"],
+            None => [piece, ""],
+        })
+        .filter(|piece| !piece.is_empty())
+}
+
+/// Slint's text for a key, as the field gets it: Backspace, or a letter that may come in pairs.
+fn markdown_typing_key(key: &str) -> Option<smart_typing::MarkdownTypingKey> {
+    use slint::platform::Key;
+    use smart_typing::MarkdownTypingKey as Typed;
+    let mut letters = key.chars();
+    let letter = letters.next().filter(|_| letters.next().is_none())?;
+    Some(match letter {
+        _ if letter == char::from(Key::Backspace) => Typed::Backspace,
+        // Arrows and the like, which Slint gives letters of the private use area.
+        _ if letter.is_control() || ('\u{F700}'..='\u{F8FF}').contains(&letter) => return None,
+        _ => Typed::Letter(letter),
+    })
 }
 
 /// What the user does in the table of edges.

@@ -46,7 +46,7 @@ key_scopes! {
     SearchField => "search_field", "The search in the sidebar has the keyboard.";
     Note => "note", "A note in Focus has the keyboard, and isn't being edited.";
     NoteEditor => "note_editor", "A note is being edited.";
-    NoteBlockEditor => "note_block_editor", "One block of a note is being edited.";
+    WhileDraggingNoteBlock => "while_dragging_note_block", "While a block of a note is dragged by its handle.";
     NameField => "name_field", "A name is being typed, of a node or a kind of edge.";
     EdgesTable => "edges_table", "A row in the table of edges has the keyboard.";
     EdgePicker => "edge_picker", "The box for a new edge's kind or node has the keyboard.";
@@ -100,8 +100,13 @@ impl KeyScope {
                 UndoLastChange,
             ],
             KeyScope::Note => &[StartEditingNote],
-            KeyScope::NoteEditor => &[StopEditingNote],
-            KeyScope::NoteBlockEditor => &[FinishEditingNoteBlock, CancelEditingNoteBlock],
+            KeyScope::NoteEditor => &[
+                StopEditingNote,
+                ContinueNoteList,
+                IndentNoteListItems,
+                OutdentNoteListItems,
+            ],
+            KeyScope::WhileDraggingNoteBlock => &[CancelNoteBlockDrag],
             KeyScope::NameField => &[ConfirmName, CancelName],
             KeyScope::EdgesTable => &[
                 MoveToEdgeRowAbove,

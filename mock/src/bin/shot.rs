@@ -55,6 +55,8 @@ mod shot {
         Send(Box<Message>),
         /// Each character pressed and let go, holding the keys before it.
         Press(Vec<Key>, &'static str),
+        /// Adds a note from `mock/demo-notes` and opens it as it looks.
+        OpenDemoNote(&'static str),
     }
 
     /// A name, and what happens before the picture.
@@ -112,6 +114,14 @@ mod shot {
                 "15-search-by-its-key",
                 vec![Act::Press(vec![Key::Control], "k")],
             ),
+            (
+                "16-note-blocks-that-drag-by-their-dots",
+                vec![Act::OpenDemoNote("try-the-editor")],
+            ),
+            (
+                "17-note-source-after-a-double-click",
+                vec![Act::Send(Box::new(Message::EditText(None)))],
+            ),
         ]
     }
 
@@ -162,8 +172,8 @@ mod shot {
         // Keys as a page's address gives them, to see what a config would change.
         let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
         let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
-        let app =
-            cipo_mock::open_with_keybinds(&folder.path().join("bike-shop"), keybinds).unwrap();
+        let project = folder.path().join("bike-shop");
+        let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps() {
@@ -171,6 +181,9 @@ mod shot {
                 match act {
                     Act::Send(message) => app.send(*message),
                     Act::Press(held, text) => press(&window, &held, text),
+                    Act::OpenDemoNote(id) => {
+                        cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
+                    }
                 }
                 settle(&queue, 10);
             }
