@@ -28,6 +28,12 @@ pub enum Command {
         seen: Option<Version>,
     },
     AddEdge(NewEdge),
+    /// An edge out of `new_edge.node`, put at this place among that node's edges of its kind, counted from 0,
+    /// rather than last. Where a row dropped on the line between rows goes.
+    AddEdgeAtPlace {
+        new_edge: NewEdge,
+        place_among_its_kind: usize,
+    },
     RemoveEdge(Link),
     /// Moves an edge to another source, or to another place among its source's edges.
     MoveEdge(crate::edges::moves::EdgeMove),
@@ -485,6 +491,10 @@ pub(crate) fn apply(now: &RuleContext, command: Command, actor: &Actor) -> Resul
         Command::Edit(new) => edit(now, new, actor),
         Command::Delete { node, seen } => delete(now, &node, seen, actor),
         Command::AddEdge(new) => edges::add(now, new, actor),
+        Command::AddEdgeAtPlace {
+            new_edge,
+            place_among_its_kind,
+        } => edges::add_at_place(now, new_edge, place_among_its_kind, actor),
         Command::RemoveEdge(link) => edges::remove(now, &link, actor),
         Command::MoveEdge(moving) => edges::moves::move_edge(now, &moving, actor),
         Command::EditKind {

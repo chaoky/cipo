@@ -1,7 +1,7 @@
 //! The Slint window: puts what's shown into it, and turns what the user does into messages.
 
 use crate::dragging::{
-    Drop, Step,
+    Drop, SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS, Step, TreeRowDropLine, TreeRowDropRules,
     from_card_dot::{MapPoint, NewEdgeRulesForCardDotDrop, node_of_card_under_map_point},
 };
 use crate::editing::{
@@ -45,6 +45,7 @@ pub(crate) struct Window {
     draft_cursor_line: Rc<Cell<usize>>,
     /// The markdown of the text in Focus, which a block dragged there would change.
     markdown_in_focus: Rc<RefCell<String>>,
+    tree_row_drop_rules: Rc<RefCell<TreeRowDropRules>>,
 }
 
 impl Window {
@@ -63,6 +64,7 @@ impl Window {
             new_edge_rules_for_card_dot_drop: Rc::default(),
             draft_cursor_line: Rc::default(),
             markdown_in_focus: Rc::default(),
+            tree_row_drop_rules: Rc::default(),
         };
         window.ui.set_name(format!("{project} - Cipó").into());
         #[cfg(feature = "native")]
@@ -83,6 +85,7 @@ impl Window {
         keybinds::answer_keys_in_window(&cipo, keys);
         window.tell_what_is_there();
         window.answer_card_dot_drops();
+        window.answer_tree_row_drags();
         window.color_the_draft_again_when_the_theme_changes();
         Ok(window)
     }
@@ -120,6 +123,27 @@ impl Window {
         });
     }
 
+    fn answer_tree_row_drags(&self) {
+        let cipo = self.cipo();
+        cipo.set_tree_row_sideways_drag_per_level(SIDEWAYS_DRAG_PER_LEVEL_IN_PIXELS);
+        let rules = self.tree_row_drop_rules.clone();
+        cipo.on_where_dragged_tree_row_lands(
+            move |dragged_row_key, at, levels_moved_sideways, ctrl| {
+                let drop = Drop {
+                    at,
+                    levels_moved_sideways,
+                    ctrl,
+                };
+                let landing = rules
+                    .borrow()
+                    .landing_of_dragged_row(&dragged_row_key, drop);
+                landing.map_or_else(Default::default, |landing| {
+                    tree_row_drop_landing_for_ui(landing.line)
+                })
+            },
+        );
+    }
+
     /// Whether an element that had the keyboard is still there. Slint asks again when the models change.
     fn tell_what_is_there(&self) {
         let cipo = self.cipo();
@@ -155,6 +179,8 @@ impl Window {
         cipo.set_followed(shown.followed);
         replace(&self.rows, shown.rows, |a, b| a.key == b.key);
         replace(&self.loose, shown.loose, |a, b| a.key == b.key);
+        *self.tree_row_drop_rules.borrow_mut() = shown.tree_row_drop_rules;
+        self.cipo().set_pinned_rows(shown.pinned_row_count as i32);
         let mut rows = self.rows.iter().chain(self.loose.iter()).enumerate();
         let selected = rows.find(|(_, row)| row.selected);
         cipo.set_selected_at(selected.as_ref().map_or(-1, |(at, _)| *at as i32));
@@ -475,7 +501,14 @@ impl Window {
         });
         cipo.on_drop_row({
             let send = send.clone();
-            move |key, at, ctrl| send(Message::DropRow(key.into(), Drop { at, ctrl }))
+            move |key, at, levels_moved_sideways, ctrl| {
+                let drop = Drop {
+                    at,
+                    levels_moved_sideways,
+                    ctrl,
+                };
+                send(Message::DropRow(key.into(), drop))
+            }
         });
         cipo.on_add_edge_after_card_dot_drop({
             let send = send.clone();
@@ -870,6 +903,18 @@ fn verb(verb: ui::Verb) -> Verb {
 fn tracked<T: Clone + 'static>(model: &VecModel<T>) -> impl Iterator<Item = T> {
     model.model_tracker().track_row_count_changes();
     model.iter()
+}
+
+fn tree_row_drop_landing_for_ui(line: TreeRowDropLine) -> ui::TreeRowDropLanding {
+    let line_shape = match line.is_below_last_row {
+        true => ui::TreeRowDropLineShape::BelowLastRow,
+        false => ui::TreeRowDropLineShape::AboveRow,
+    };
+    ui::TreeRowDropLanding {
+        line_shape,
+        line_row_key: line.row_key.into(),
+        line_depth: line.depth as i32,
+    }
 }
 
 #[cfg(feature = "native")]

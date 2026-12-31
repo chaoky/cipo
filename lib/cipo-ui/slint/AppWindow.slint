@@ -22,6 +22,7 @@ import {
     TextBlock,
     Toast,
     TreeRow,
+    TreeRowDropLineShape,
     Verb,
     WindowCommand,
 } from "types.slint";
@@ -343,6 +344,17 @@ export component AppWindow inherits Window {
             }
             return accept;
         }
+        // The row goes back where it was. The drag ignores the pointer until it's let go.
+        if (command == WindowCommand.cancel-tree-row-drag && Cipo.dragged-tree-row-key != "" && !Cipo.tree-row-drag-was-cancelled) {
+            Cipo.tree-row-drag-was-cancelled = true;
+            Cipo.dragged-tree-row-key = "";
+            Cipo.tree-row-drop-landing = {
+                line-shape: TreeRowDropLineShape.nowhere,
+                line-row-key: "",
+                line-depth: 0,
+            };
+            return accept;
+        }
         if (command == WindowCommand.cancel-card-dot-drag && map.is-dragging-from-card-dot) {
             map.cancel-drag-from-card-dot();
             return accept;
@@ -367,6 +379,11 @@ export component AppWindow inherits Window {
     shortcuts := FocusScope {
         // Before anything else gets the key: first the scope of what's going on, then `everywhere`.
         capture-key-pressed(event) => {
+            if (Cipo.dragged-tree-row-key != "" && !Cipo.tree-row-drag-was-cancelled) {
+                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-tree-row, event), event) == accept) {
+                    return accept;
+                }
+            }
             if (map.is-dragging-from-card-dot) {
                 if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-card-dot, event), event) == accept) {
                     return accept;

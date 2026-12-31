@@ -38,6 +38,7 @@ macro_rules! key_scopes {
 key_scopes! {
     Everywhere => "everywhere", "Wherever the keyboard is, before anything else gets the key, also while typing in a field or a terminal.";
     WhileDraggingCardDot => "while_dragging_card_dot", "While a new edge is dragged from a card's dot. Before `everywhere`.";
+    WhileDraggingTreeRow => "while_dragging_tree_row", "While a row of the tree is dragged. Before `everywhere`.";
     WhileMenuOpen => "while_menu_open", "While a menu or a dialog such as the settings is open. Before `everywhere`.";
     OutsideFields => "outside_fields", "Keys that nothing else used: not while typing in a field or a terminal.";
     TreeRow => "tree_row", "A row in the tree has the keyboard.";
@@ -73,6 +74,7 @@ impl KeyScope {
             FocusSearchField,
             ToggleSettings,
             CancelCardDotDrag,
+            CancelTreeRowDrag,
             CloseMenu,
             RenameNode,
             UndoLastChange,
@@ -80,6 +82,7 @@ impl KeyScope {
         match self {
             KeyScope::Everywhere
             | KeyScope::WhileDraggingCardDot
+            | KeyScope::WhileDraggingTreeRow
             | KeyScope::WhileMenuOpen
             | KeyScope::OutsideFields => WINDOW_WIDE,
             KeyScope::TreeRow => &[
