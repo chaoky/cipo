@@ -113,6 +113,21 @@ export struct TreeRowDropLanding {
     line-depth: int,
 }
 
+// A project in the sidebar: the one open in this window, or another one on this computer.
+export struct ProjectSection {
+    folder: string,
+    name: string,
+    // Where it is, and how Cipó knows of it.
+    tip: string,
+    is-open-here: bool,
+    // The section shows its tree. The one open here hides it only when the user closes it.
+    expanded: bool,
+    // Another project's tree, with the nodes without edges at the end.
+    rows: [TreeRow],
+    // Why its tree isn't shown, or that it has no nodes yet. Often empty.
+    note: string,
+}
+
 // An edge of the selected node.
 export struct EdgeRow {
     // Says which edge it is, wherever its row is.
@@ -317,6 +332,20 @@ export global Cipo {
     in property <int> pinned-rows;
     // Nodes without an edge of that kind.
     in property <[TreeRow]> loose;
+    // A section for each project on this computer, in the order of their names: those before the one open in this
+    // window, that one, whose rows are `rows` and `loose`, and those after it.
+    in property <[ProjectSection]> project-sections-above;
+    in property <ProjectSection> open-project-section;
+    in property <[ProjectSection]> project-sections-below;
+    callback toggle-project-section(folder: string);
+    // Opens another project in this window, with this node selected, or with none for an empty text.
+    callback open-other-project(folder: string, node: string);
+    callback remove-project-from-sidebar(folder: string);
+    // The window keeps a list of projects, and has a folder to scan for maps, as the settings show it.
+    in property <bool> remembers-projects;
+    in property <string> folder-scanned-for-maps;
+    in property <string> scanned-folder-note;
+    callback choose-folder-scanned-for-maps(text: string);
     // They're the archived ones. The map never shows those.
     in property <bool> archive;
     callback toggle-archive();

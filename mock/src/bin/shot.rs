@@ -59,8 +59,10 @@ mod shot {
         OpenDemoNote(&'static str),
     }
 
-    /// A name, and what happens before the picture.
-    fn steps() -> Vec<(&'static str, Vec<Act>)> {
+    /// A name, and what happens before the picture. `root` holds the example and the other projects of the made-up
+    /// computer.
+    fn steps(root: &Path) -> Vec<(&'static str, Vec<Act>)> {
+        let recipe_site = root.join("code/recipe-site");
         let open = |id: &str| Act::Send(Box::new(Message::Open(id.into())));
         let search = Act::Press(vec![Key::Control, Key::Shift], "F");
         let typed = |text| Act::Press(vec![], text);
@@ -122,6 +124,27 @@ mod shot {
                 "17-note-source-after-a-double-click",
                 vec![Act::Send(Box::new(Message::EditText(None)))],
             ),
+            (
+                "18-section-of-another-project-open",
+                vec![
+                    Act::Send(Box::new(Message::SwitchView)),
+                    Act::Send(Box::new(Message::ToggleProjectSection(
+                        root.join("bike-shop"),
+                    ))),
+                    Act::Send(Box::new(Message::ToggleProjectSection(recipe_site.clone()))),
+                ],
+            ),
+            (
+                "19-another-project-opened-in-this-window",
+                vec![Act::Send(Box::new(Message::OpenOtherProject {
+                    folder: recipe_site,
+                    node: Some("launch".into()),
+                }))],
+            ),
+            (
+                "20-settings-with-the-folder-scanned-for-maps",
+                vec![Act::Press(vec![Key::Control], ",")],
+            ),
         ]
     }
 
@@ -169,14 +192,15 @@ mod shot {
         };
         slint::platform::set_platform(Box::new(platform)).unwrap();
         let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
         // Keys as a page's address gives them, to see what a config would change.
         let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
         let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
-        let project = folder.path().join("bike-shop");
+        let project = root.join("bike-shop");
         let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
-        for (name, acts) in steps() {
+        for (name, acts) in steps(&root) {
             for act in acts {
                 match act {
                     Act::Send(message) => app.send(*message),

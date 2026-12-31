@@ -18,14 +18,14 @@ use crate::{
     model::OpenFailureReason,
     model::mistakes,
     programs::ConnectionNews,
-    search, undo_toast,
+    projects_in_sidebar, search, undo_toast,
 };
 use cipo_core::{
     AppliedChange, Collapsed, Command, Effect as Outside, FileProblem, Graph, Kind, LoadedProject,
     LocalRunningState, NewNode, Node, ProgramStatuses, Project, Refusal, RexTerminalAddress,
     Source, UndoableChange, Verb, clock, fork, layout, renamed,
 };
-use std::{collections::BTreeSet, fmt, mem};
+use std::{collections::BTreeSet, fmt, mem, path::PathBuf};
 
 pub enum Message {
     Select(String),
@@ -71,6 +71,28 @@ pub enum Message {
     SaveSettings(cipo_core::SettingsScreenValues),
     /// Light, dark or the system's colours, picked in settings. It takes effect at once, on this computer.
     ChooseColorTheme(cipo_core::ColorThemeChoice),
+    /// This computer's list of projects was read, with the maps found in the folder that the settings scan, or
+    /// why it couldn't be looked through.
+    ProjectsOnThisComputerRead {
+        known: cipo_core::ProjectsOnThisComputer,
+        maps_in_scanned_folder: Result<Vec<PathBuf>, String>,
+    },
+    /// Shows the tree of another project in its section of the sidebar, or hides it again.
+    ToggleProjectSection(PathBuf),
+    /// Another project's files were read for its section.
+    OtherProjectRead {
+        folder: PathBuf,
+        read: Result<LoadedProject, String>,
+    },
+    /// Opens another project in this window, with this node of it selected.
+    OpenOtherProject {
+        folder: PathBuf,
+        node: Option<String>,
+    },
+    /// Takes a project out of the sidebar. Its files stay as they are.
+    RemoveProjectFromSidebar(PathBuf),
+    /// The folder that the settings scan for maps, as typed. Empty for none.
+    ChooseFolderScannedForMaps(String),
     SwitchView,
     /// Swaps the tree for the archive, or back.
     ToggleArchive,
@@ -205,6 +227,17 @@ pub(crate) enum Effect {
     SaveColorTheme,
     /// Write these into `cipo.toml`.
     SaveSettings(cipo_core::SettingsScreenValues),
+    /// Read another project's files, for its section of the sidebar.
+    ReadOtherProject(PathBuf),
+    /// Open that project in this window instead, and select this node of it.
+    SwitchToProject {
+        folder: PathBuf,
+        node: Option<String>,
+    },
+    /// Take it out of this computer's list of projects.
+    RemoveProjectFromSidebar(PathBuf),
+    /// Note this folder, as typed, as the one to scan for maps, and scan it. Empty for none.
+    SaveFolderScannedForMaps(String),
     /// Make a git worktree for the node, and move its folder there.
     Worktree(String),
     /// Make the node for a fork. Its program copies this conversation when it first starts.
@@ -399,6 +432,29 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return crate::editing::update::move_section(model, from_line, before_line, nesting);
         }
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
+        Message::ProjectsOnThisComputerRead {
+            known,
+            maps_in_scanned_folder,
+        } => projects_in_sidebar::projects_on_this_computer_read(
+            model,
+            known,
+            maps_in_scanned_folder,
+        ),
+        Message::ToggleProjectSection(folder) => {
+            return projects_in_sidebar::toggle_project_section(model, folder);
+        }
+        Message::OtherProjectRead { folder, read } => {
+            projects_in_sidebar::other_project_read(model, folder, read);
+        }
+        Message::OpenOtherProject { folder, node } => {
+            return projects_in_sidebar::open_other_project(model, folder, node);
+        }
+        Message::RemoveProjectFromSidebar(folder) => {
+            return projects_in_sidebar::remove_project_from_sidebar(model, folder);
+        }
+        Message::ChooseFolderScannedForMaps(text) => {
+            return projects_in_sidebar::choose_folder_scanned_for_maps(&text);
+        }
         Message::ChooseColorTheme(choice) => {
             model.local.color_theme = choice;
             return vec![Effect::SaveColorTheme];
@@ -449,6 +505,7 @@ impl Message {
             | Self::EditText(_)
             | Self::Tick(_)
             | Self::MoveSection { .. }
+            | Self::OpenOtherProject { .. }
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -465,6 +522,11 @@ impl Message {
             | Self::PlaceCard { .. }
             | Self::SaveSettings(_)
             | Self::ChooseColorTheme(_)
+            | Self::ProjectsOnThisComputerRead { .. }
+            | Self::ToggleProjectSection(_)
+            | Self::OtherProjectRead { .. }
+            | Self::RemoveProjectFromSidebar(_)
+            | Self::ChooseFolderScannedForMaps(_)
             | Self::HideNotice
             | Self::Settled
             | Self::FilesSettled

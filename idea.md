@@ -14,12 +14,12 @@ A native desktop mind map of agents, notes and terminals. Agents are Claude Code
 
 | Word | Meaning |
 |---|---|
-| Project | One folder of nodes and settings, open in one window |
+| Project | One folder of nodes and settings, open in one window. The window can open another one in its place |
 | Followed kind | The kind of edge that the tree and the map show now |
 | Root | A node that no edge of the followed kind leads to. Each kind has its own, and any number of them. Where edges only go round in a loop, its first node by title |
 | Source, inside | For one kind: the node an edge comes from, and everything that can be reached from a node |
 | Loose | A node without an edge of the followed kind |
-| Sidebar | Search, the menu of edge kinds, the archive toggle, `New node` and the tree |
+| Sidebar | Search, the menu of edge kinds, the archive toggle, `New node`, and a section for each project with the tree of the open one |
 | Tree | The rows in the sidebar. It follows one edge kind at a time |
 | Map, Focus | The two views: all nodes, or the selected node at full size |
 | Edges table | The table docked under either view |
@@ -224,6 +224,10 @@ An agent's title and its Claude session name are the same thing, whichever side 
   - The New node menu and hiding the sidebar end the search. A note made in the edges table keeps it on, and isn't dim until the text changes.
 - **The tree** follows the kind chosen in the menu. A node with several sources appears under each, but what's inside it is listed only where the map has its card, and an arrow on the other rows leads there. A loop stops where it meets itself, and nodes without that kind are listed under "No edges". When a node has several rows, the clicked one is selected and the others are lightly marked. Selected anywhere else, it's the row that lists what's inside it, and the tree scrolls there.
 - **The archive toggle** swaps the tree for the archived nodes. Opening one there shows its text or recap in Focus, to read. Its menu has Restore and Delete.
+- **A section for each project on this computer**, in the order of their names, so each one stays where it was whichever is open: every project with a map that was opened here, and every map that the folder chosen in the settings holds, a few folders deep. The open project's section holds the tree, and its header hides it, to get to the sections below a long one; a search shows it again. Another project's section opens to show its tree, as its own window would, and a click on a row opens that project in this window with that node selected. Its header's buttons, on hover, open the project with nothing selected or take it out of the sidebar, which leaves its files alone; opening it again brings it back.
+  - Opening another project only changes what the window shows. Programs keep running, as when a window closes. It's refused while something typed isn't saved.
+  - A project whose folder is gone, as on a drive that isn't there, is left out but kept in the list. A folder opened by mistake is listed only once its map has a node.
+  - Another project's tree is read when its section opens, and again when the window opens another project or the scanned folder changes. It isn't followed as the open one is.
 - **Pinned nodes** lead the tree for every kind, newest first, flat: one row each, showing nothing inside them. A line almost the tree's whole width sets them apart from the rest. The pin is at the right of the row and shows on hover, so any node can be pinned. A pinned node shows nowhere else in the tree: the rest is worked out without it, so a node that only a pinned one leads to is a root, or under `No edges`.
 
 ### New nodes
@@ -298,6 +302,7 @@ Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 - `nodes/<id>.md`, one per node, and `cipo.toml` for settings and the looks of edge kinds.
 - `archive/<id>.md`: the files of archived nodes, moved out of `nodes/`.
 - `.local/`, untracked: Claude and Rex session IDs, the last agreed session names, pins and the change log. These only mean something on one machine.
+- Outside any project, `$XDG_CONFIG_HOME/cipo/projects-on-this-computer.toml` (`~/.config` without it): the projects opened on this computer, the folder that the settings scan for maps, and the projects taken out of the sidebar. It's this computer's own, like the colours of the window, and two windows that change it at the same moment keep the later change.
 - There is no daemon. The app and each `cipo mcp` process lock the project, reload it, check the command, write atomically and unlock. Nobody holds the lock while waiting for Rex or Claude. The app watches the files, so Claude's changes show at once.
 - `running.toml` is changed by the app and by each `cipo mcp`, so a change starts from the file as it is, under the lock. The app reads it again when Rex reports on a terminal it doesn't know, and when the file changes: Rex can report on a terminal before that's noted there.
 - **A change is never left half done.** It's first written whole to `.local/pending.json`, and that file goes once everything is in place. Whoever reads or changes the project next finishes an interrupted one. A file that somebody has edited since is left alone, and a deletion or a renamed kind is then taken back whole, so that no edge leads to a missing node, no program of a node that stays is closed, and no kind is left with two names. That goes for a file that has broken since too. Cipó only accepts `cipo.toml` and the files of nodes there, inside the project and not behind a link, because a cloned repo could bring a `pending.json` of its own.

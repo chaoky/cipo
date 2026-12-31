@@ -31,11 +31,11 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
   rules and how it's shown. Only what every feature shares stays at the top.
   - `cipo-core`: `project/` (nodes and their headers), `map/` (the tree and the map), `edges/` (edge commands and
     kinds), `undo/` (the change log and undo), `programs/` (terminals, sessions and locks on this computer),
-    `search.rs` and `toml_errors.rs`. Shared by all: `command.rs` (the rules), `store.rs`, `files.rs`,
+    `projects_on_this_computer.rs` (the list of projects and the scan for maps), `search.rs` and `toml_errors.rs`. Shared by all: `command.rs` (the rules), `store.rs`, `files.rs`,
     `settings.rs`.
   - `cipo`: `editing/` (names and notes: typing, saving, markdown), `edges/` (the edges table), `undo_toast.rs`
-    (the toast), `search.rs`, `programs/` (starting and ending agents and terminals) and `terminal/` (the
-    terminal in Focus). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
+    (the toast), `search.rs`, `programs/` (starting and ending agents and terminals), `terminal/` (the
+    terminal in Focus) and `projects_in_sidebar.rs` (a section for each project, and opening another one). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
 - `cipo-keybinds` has the commands a key can call (`commands.rs`), the scopes they run in (`scopes.rs`), the
   default keys (`keybinds.rs`) and `config.lua` (`lua_config.rs`). It knows nothing of Slint.

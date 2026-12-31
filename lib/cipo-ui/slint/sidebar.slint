@@ -11,6 +11,7 @@ import {
     WindowCommand,
 } from "types.slint";
 import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
+import { OtherProjectSection, ProjectSectionHeader } from "projects.slint";
 
 component Row inherits Rectangle {
     in property <TreeRow> item;
@@ -463,9 +464,10 @@ export component Sidebar inherits Rectangle {
         round(sideways / 1px / Cipo.tree-row-sideways-drag-per-level)
     }
 
-    // How far below the top of the tree's first row, counted in rows, as `Cipo.drop-row` wants it.
+    // How far below the top of the tree's first row, counted in rows, as `Cipo.drop-row` wants it. The rows start
+    // below the open project's header, and the sections of the projects before it.
     function rows-from-tree-top(pointer-window-y: length) -> float {
-        (pointer-window-y - tree-content.absolute-position.y) / 40px
+        (pointer-window-y - tree-content.absolute-position.y - open-project.y - open-project.height) / 40px
     }
 
     function move-tree-row-drag(key: string, pointer-window-y: length, sideways: length, ctrl: bool) {
@@ -618,7 +620,7 @@ export component Sidebar inherits Rectangle {
             }
         }
 
-        if Cipo.archive && Cipo.rows.length + Cipo.loose.length == 0: Text {
+        if Cipo.archive && Cipo.open-project-section.expanded && Cipo.rows.length + Cipo.loose.length == 0: Text {
             height: 36px;
             text: "Nothing archived";
             accessible-role: text;
@@ -666,9 +668,9 @@ export component Sidebar inherits Rectangle {
             changed followed => {
                 self.has-before = false;
             }
-            // Counted through both lists.
+            // Counted through both lists, which come after the sections of projects above this one.
             function show(row: int) {
-                let top = row * 40px + (row >= Cipo.rows.length ? 36px : 0px);
+                let top = open-project.y + open-project.height + row * 40px + (row >= Cipo.rows.length ? 36px : 0px);
                 if (row >= 0 && top + self.content-y < 0) {
                     self.content-y = -top;
                 } else if (row >= 0 && top + 40px + self.content-y > self.height) {
@@ -683,6 +685,14 @@ export component Sidebar inherits Rectangle {
 
             tree-content := VerticalLayout {
                 alignment: start;
+
+                for section in Cipo.project-sections-above: OtherProjectSection {
+                    section: section;
+                }
+
+                open-project := ProjectSectionHeader {
+                    section: Cipo.open-project-section;
+                }
 
                 for item[at] in Cipo.rows: Row {
                     item: item;
@@ -729,6 +739,10 @@ export component Sidebar inherits Rectangle {
                     drag-finished => {
                         root.end-tree-row-drag();
                     }
+                }
+
+                for section in Cipo.project-sections-below: OtherProjectSection {
+                    section: section;
                 }
             }
         }

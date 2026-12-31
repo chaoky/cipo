@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use harness_client::Harness;
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -28,6 +31,14 @@ impl Config {
             .join(self.harness.setup_folder())
     }
 
+    /// The same, for another project that the window opens in its place.
+    pub fn for_project(&self, project: &Path) -> Self {
+        Self {
+            project: project.to_owned(),
+            ..self.clone()
+        }
+    }
+
     pub fn new(folder: PathBuf) -> Result<Self> {
         let harness = Harness::default();
         Ok(Self {
@@ -44,6 +55,20 @@ impl Config {
             keybinds_config_file: None,
         })
     }
+}
+
+/// This computer's list of projects, in Cipó's folder of the user's config folder: `$XDG_CONFIG_HOME/cipo`, or
+/// `~/.config/cipo` when that isn't set.
+pub(crate) fn projects_on_this_computer_file() -> Option<PathBuf> {
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(
+        config
+            .join("cipo")
+            .join(cipo_core::PROJECTS_ON_THIS_COMPUTER_FILE_NAME),
+    )
 }
 
 /// Linux marks the path of a program that was replaced while it runs, as a rebuild does.
