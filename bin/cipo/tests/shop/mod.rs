@@ -26,6 +26,11 @@ pub(crate) struct Shop {
 
 /// "Alpha" leads to "Beta", and "Empty" and "Tasks" are loose.
 pub(crate) fn open() -> Shop {
+    open_with_keybinds_config(None)
+}
+
+/// With this as the user's `config.lua`.
+pub(crate) fn open_with_keybinds_config(lua: Option<&str>) -> Shop {
     init_no_event_loop();
     let folder = tempfile::tempdir().unwrap();
     let nodes = folder.path().join(".cipo/nodes");
@@ -42,6 +47,11 @@ pub(crate) fn open() -> Shop {
     }
     let mut config = Config::new(folder.path().into()).unwrap();
     config.socket = folder.path().join("no-rex.sock");
+    if let Some(lua) = lua {
+        let path = folder.path().join("config.lua");
+        fs::write(&path, lua).unwrap();
+        config.keybinds_config_file = Some(path);
+    }
     let app = App::new(config).unwrap();
     app.window().show().unwrap();
     mock_elapsed_time(FRAME);

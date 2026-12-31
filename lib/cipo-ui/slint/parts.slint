@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, Kind, Cipo } from "types.slint";
+import { Keyboard, KeyScope, Kind, Cipo, WindowCommand } from "types.slint";
 
 export component Icon inherits Image {
     in property <color> color: Theme.text;
@@ -135,8 +135,9 @@ export component Press inherits Rectangle {
             }
             root.got-keyboard();
         }
+        // What the keybind layer says a key calls here comes first, then what this part does with keys.
         key-pressed(event) => {
-            if (event.text == Key.Return || event.text == " ") {
+            if (Cipo.command-for-key(KeyScope.button, event) == WindowCommand.press-button) {
                 // Held down, it's still about what had the keyboard before.
                 if (!event.repeat) {
                     root.activate();
@@ -232,7 +233,8 @@ export component NameField inherits TextInput {
     key-pressed(event) => {
         // Its new name can move the row, and this field is gone with the old one.
         let row = root.row-key;
-        if (event.text == Key.Return) {
+        let command = Cipo.command-for-key(KeyScope.name-field, event);
+        if (command == WindowCommand.confirm-name) {
             // Held down, it's still about the menu that made the node.
             if (!event.repeat) {
                 Cipo.name-done();
@@ -240,7 +242,7 @@ export component NameField inherits TextInput {
             }
             return accept;
         }
-        if (event.text == Key.Escape) {
+        if (command == WindowCommand.cancel-name) {
             Cipo.name-cancelled();
             root.leave(row);
             return accept;

@@ -17,6 +17,7 @@ mod config;
 mod dragging;
 mod edges;
 mod editing;
+mod keybinds;
 mod map_above_notice;
 mod model;
 mod programs;
@@ -43,6 +44,7 @@ pub use cipo_ui as ui;
 #[cfg(feature = "native")]
 pub use config::Config;
 pub use edges::TableMessage;
+pub use keybinds::KeybindsForWindow;
 pub use map_above_notice::MapAboveNotice;
 pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
@@ -56,7 +58,11 @@ pub use view::Focus;
 /// Opens a project and returns when the window is closed. Agents and terminals keep running.
 #[cfg(feature = "native")]
 pub fn run(folder: PathBuf) -> Result<()> {
-    let app = App::new(Config::new(folder)?)?;
+    let config = Config {
+        keybinds_config_file: cipo_keybinds::config_file_path(),
+        ..Config::new(folder)?
+    };
+    let app = App::new(config)?;
     let _watching = app.watch()?;
     app.window().run()?;
     Ok(())

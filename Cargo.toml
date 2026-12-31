@@ -26,6 +26,7 @@ mcp-tools-server = { path = "lib/mcp-tools-server" }
 # Members that talk to Rex turn on its `client` feature.
 rex-client = { path = "lib/rex-client", default-features = false }
 cipo-core = { path = "lib/cipo-core" }
+cipo-keybinds = { path = "lib/cipo-keybinds" }
 cipo-ui = { path = "lib/cipo-ui" }
 terminal-renderer = { path = "lib/terminal-renderer" }
 
@@ -36,6 +37,9 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # Pinned with `=`: it builds the libghostty release that `devenv.nix` supplies. Bump them together.
 ghostty-vt = "=0.9.0"
 memchr = "2"
+# Runs the user's `config.lua`. Vendored, so no Lua has to be installed, and 5.4, the newest that every
+# distribution packages.
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
 notify = "8"
 png = "0.18"
 rmcp = { version = "3", default-features = false, features = ["macros", "server", "transport-io"] }
