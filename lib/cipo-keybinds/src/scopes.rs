@@ -38,6 +38,7 @@ macro_rules! key_scopes {
 key_scopes! {
     Everywhere => "everywhere", "Wherever the keyboard is, before anything else gets the key, also while typing in a field or a terminal.";
     WhileDraggingCardDot => "while_dragging_card_dot", "While a new edge is dragged from a card's dot. Before `everywhere`.";
+    WhileDraggingTreeRow => "while_dragging_tree_row", "While a row of the tree is dragged. Before `everywhere`.";
     WhileMenuOpen => "while_menu_open", "While a menu or a dialog such as the settings is open. Before `everywhere`.";
     OutsideFields => "outside_fields", "Keys that nothing else used: not while typing in a field or a terminal.";
     TreeRow => "tree_row", "A row in the tree has the keyboard.";
@@ -45,7 +46,7 @@ key_scopes! {
     SearchField => "search_field", "The search in the sidebar has the keyboard.";
     Note => "note", "A note in Focus has the keyboard, and isn't being edited.";
     NoteEditor => "note_editor", "A note is being edited.";
-    NoteBlockEditor => "note_block_editor", "One block of a note is being edited.";
+    WhileDraggingNoteBlock => "while_dragging_note_block", "While a block of a note is dragged by its handle.";
     NameField => "name_field", "A name is being typed, of a node or a kind of edge.";
     EdgesTable => "edges_table", "A row in the table of edges has the keyboard.";
     EdgePicker => "edge_picker", "The box for a new edge's kind or node has the keyboard.";
@@ -73,6 +74,7 @@ impl KeyScope {
             FocusSearchField,
             ToggleSettings,
             CancelCardDotDrag,
+            CancelTreeRowDrag,
             CloseMenu,
             RenameNode,
             UndoLastChange,
@@ -80,6 +82,7 @@ impl KeyScope {
         match self {
             KeyScope::Everywhere
             | KeyScope::WhileDraggingCardDot
+            | KeyScope::WhileDraggingTreeRow
             | KeyScope::WhileMenuOpen
             | KeyScope::OutsideFields => WINDOW_WIDE,
             KeyScope::TreeRow => &[
@@ -97,8 +100,13 @@ impl KeyScope {
                 UndoLastChange,
             ],
             KeyScope::Note => &[StartEditingNote],
-            KeyScope::NoteEditor => &[StopEditingNote],
-            KeyScope::NoteBlockEditor => &[FinishEditingNoteBlock, CancelEditingNoteBlock],
+            KeyScope::NoteEditor => &[
+                StopEditingNote,
+                ContinueNoteList,
+                IndentNoteListItems,
+                OutdentNoteListItems,
+            ],
+            KeyScope::WhileDraggingNoteBlock => &[CancelNoteBlockDrag],
             KeyScope::NameField => &[ConfirmName, CancelName],
             KeyScope::EdgesTable => &[
                 MoveToEdgeRowAbove,

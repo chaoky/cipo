@@ -98,50 +98,37 @@ pub(crate) fn edit_text(model: &mut Model, place: Option<TextClick>) {
     }
 }
 
-/// Starts editing one block of the selected note where it's shown.
-pub(crate) fn edit_block(model: &mut Model, line: usize, lines: usize) -> Vec<Effect> {
-    let note = model.selected().filter(|node| node.kind == Kind::Note);
-    let note = note.filter(|node| !model.is_archived(node));
-    model.typing.block = note.map(|node| super::BlockEdit {
-        node: node.id.clone(),
-        line,
-        lines,
-    });
-    vec![]
-}
-
-/// The block says this now. It's saved at once, as a tick is.
-pub(crate) fn block_done(model: &mut Model, new: &str) -> Vec<Effect> {
-    let Some(block) = model.typing.block.take() else {
-        return vec![];
-    };
-    let with = |text: &str| text::with_inside(text, block.line, block.lines, new);
-    if let Some(draft) = model.typing.drafts.get_mut(&block.node) {
-        if let Some(text) = with(&draft.text) {
-            draft.text = text;
-        }
-        return save(model, None);
-    }
-    let node = model.project.get(&block.node);
-    let edit = node.and_then(|node| {
-        let text = with(&node.body).filter(|text| *text != node.body)?;
-        Some(Effect::Apply(Command::Edit(Edit {
-            node: node.id.clone(),
-            seen: node.version(),
-            title: None,
-            text: Some(text),
-            dir: None,
-        })))
-    });
-    edit.into_iter().collect()
-}
-
 pub(crate) fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
+    change_text_of_selected_note(model, |text| text::ticked(text, line))
+}
+
+/// A block, or a heading with its section, goes in front of another block. It's saved at once, as a tick is.
+pub(crate) fn move_section(
+    model: &mut Model,
+    from_line: usize,
+    before_line: Option<usize>,
+    nesting: text::NestingOfMovedSection,
+) -> Vec<Effect> {
+    let archived = model.selected().is_some_and(|node| model.is_archived(node));
+    if archived {
+        return vec![];
+    }
+    change_text_of_selected_note(model, |text| {
+        text::with_section_moved(text, from_line, before_line, nesting)
+    })
+}
+
+/// Changes the text of the selected note: its draft, which is then saved, or its file. `change` gives `None`
+/// when there's nothing to change.
+fn change_text_of_selected_note(
+    model: &mut Model,
+    change: impl Fn(&str) -> Option<String>,
+) -> Vec<Effect> {
     let Some(id) = &model.selected else {
         return vec![];
     };
     if let Some(draft) = model.typing.drafts.get_mut(id) {
-        if let Some(text) = text::ticked(&draft.text, line) {
+        if let Some(text) = change(&draft.text) {
             draft.text = text;
         }
         return save(model, None);
@@ -152,7 +139,7 @@ pub(crate) fn tick(model: &mut Model, line: usize) -> Vec<Effect> {
             node: node.id.clone(),
             seen: node.version(),
             title: None,
-            text: Some(text::ticked(&node.body, line)?),
+            text: Some(change(&node.body)?),
             dir: None,
         })))
     });

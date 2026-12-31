@@ -8,7 +8,7 @@ use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use shop::*;
 use slint::{
     ComponentHandle, LogicalPosition,
-    platform::{Key, WindowEvent},
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{
     cell::Cell,
@@ -35,17 +35,11 @@ fn a_text_with_a_link_can_be_double_clicked_and_the_link_still_leads_on() {
     shop.click(place(200.));
     assert!(!cipo.get_writing(), "two slow clicks aren't a double click");
     shop.click(place(200.));
-    // The block is edited as it looks, in place, and not as markdown source.
-    assert!(!cipo.get_writing() && cipo.get_block_line() >= 0);
-    shop.write("!");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
-    assert!(
-        shop.body("a").ends_with("more of it!"),
-        "{}",
-        shop.body("a")
-    );
-    assert_eq!(cipo.get_block_line(), -1);
+    // The source, marks and all, with the cursor on the line that was clicked.
+    assert!(cipo.get_writing());
+    assert_eq!(cipo.get_draft(), "See [Beta](node:b) and more of it");
+    shop.keys(&[Key::Escape]);
+    assert!(!cipo.get_writing());
     mock_elapsed_time(PAUSE);
 
     shop.click(place(45.));
@@ -762,9 +756,9 @@ fn a_text_that_is_opened_while_a_name_is_stuck_gets_the_keyboard() {
     let place = LogicalPosition::new(at.x + 200., at.y + size.height / 2.);
     shop.click(place);
     shop.click(place);
+    assert!(cipo.get_writing());
     shop.write("kept");
-    shop.keys(&[Key::Return]);
-    mock_elapsed_time(FRAME);
+    mock_elapsed_time(SAVED);
     assert!(shop.body("a").contains("kept"), "{}", shop.body("a"));
     assert_eq!(cipo.get_name(), "Mine");
 }
@@ -903,4 +897,157 @@ fn a_long_note_loses_its_colours_but_not_its_text() {
     assert!(!shop.cipo().get_draft_colored());
     shop.keys(&[Key::Escape]);
     assert!(shop.body("b").ends_with("word and more"));
+}
+
+#[test]
+fn in_the_source_lists_go_on_and_marks_come_in_pairs() {
+    let shop = open();
+    shop.edit("t");
+    shop.keys(&[Key::Return]);
+    shop.write("Three");
+    shop.keys(&[Key::Tab]);
+    // A new item at the same level, then out a level, then out of the list.
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.keys(&[Key::Return]);
+    shop.write("See [Card](node:a) and `code`");
+    assert_eq!(
+        shop.cipo().get_draft(),
+        "- [ ] One\n- [x] Two\n  - [ ] Three\n\nSee [Card](node:a) and `code`"
+    );
+    shop.keys(&[Key::Escape]);
+    assert_eq!(
+        shop.body("t"),
+        "- [ ] One\n- [x] Two\n  - [ ] Three\n\nSee [Card](node:a) and `code`"
+    );
+}
+
+#[test]
+fn in_the_source_the_marks_show_fully_only_on_the_line_with_the_cursor() {
+    let shop = open();
+    shop.claude_edits("b", None, Some("**One**\n\n**Two**"));
+    shop.reload();
+    shop.edit("b");
+    let on_last_line = shop.cipo().get_draft_colors();
+    shop.keys(&[Key::UpArrow]);
+    shop.keys(&[Key::UpArrow]);
+    let on_first_line = shop.cipo().get_draft_colors();
+    assert_ne!(on_first_line, on_last_line);
+    shop.keys(&[Key::DownArrow]);
+    shop.keys(&[Key::DownArrow]);
+    assert_eq!(shop.cipo().get_draft_colors(), on_last_line);
+}
+
+#[test]
+fn a_block_dragged_by_its_handle_goes_where_it_is_let_go_and_escape_leaves_it() {
+    let shop = open();
+    shop.app.send(Message::Open("t".into()));
+    mock_elapsed_time(FRAME);
+    let handles =
+        || ElementHandle::find_by_accessible_label(shop.app.window(), "Drag to move this block");
+    assert_eq!(handles().count(), 2, "one for each task");
+    let first_handle = centre(&handles().next().unwrap());
+    let below_the_second_item = {
+        let mut texts = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText");
+        let second = texts.nth(1).unwrap();
+        let (at, size) = (second.absolute_position(), second.size());
+        LogicalPosition::new(at.x + 10., at.y + size.height * 0.8)
+    };
+    let button = PointerEventButton::Left;
+    let drag = |escape: bool| {
+        shop.send(WindowEvent::PointerMoved {
+            position: first_handle,
+        });
+        shop.send(WindowEvent::PointerPressed {
+            position: first_handle,
+            button,
+        });
+        for step in 1..=4 {
+            let share = step as f32 / 4.;
+            let y = first_handle.y + (below_the_second_item.y - first_handle.y) * share;
+            let position = LogicalPosition::new(first_handle.x, y);
+            shop.send(WindowEvent::PointerMoved { position });
+            mock_elapsed_time(FRAME);
+        }
+        assert!(shop.cipo().get_section_dragged_from_line() == 0 || escape);
+        if escape {
+            assert_eq!(shop.cipo().get_section_dragged_from_line(), 0);
+            shop.keys(&[Key::Escape]);
+        }
+        let position = LogicalPosition::new(first_handle.x, below_the_second_item.y);
+        shop.send(WindowEvent::PointerReleased { position, button });
+        mock_elapsed_time(FRAME);
+    };
+
+    drag(true);
+    assert_eq!(shop.body("t"), "- [ ] One\n- [x] Two", "Escape leaves it");
+    assert_eq!(shop.cipo().get_section_dragged_from_line(), -1);
+    drag(false);
+    assert_eq!(shop.body("t"), "- [x] Two\n- [ ] One");
+}
+
+#[test]
+fn a_block_dragged_further_right_goes_a_level_under_the_one_above() {
+    let shop = open();
+    shop.app.send(Message::Open("t".into()));
+    mock_elapsed_time(FRAME);
+    let handles =
+        || ElementHandle::find_by_accessible_label(shop.app.window(), "Drag to move this block");
+    let second_handle = centre(&handles().nth(1).unwrap());
+    let right_of_the_first_item = {
+        let mut texts = ElementHandle::find_by_element_type_name(shop.app.window(), "StyledText");
+        let first = texts.next().unwrap();
+        let (at, size) = (first.absolute_position(), first.size());
+        LogicalPosition::new(second_handle.x + 90., at.y + size.height * 0.8)
+    };
+    let button = PointerEventButton::Left;
+    shop.send(WindowEvent::PointerMoved {
+        position: second_handle,
+    });
+    shop.send(WindowEvent::PointerPressed {
+        position: second_handle,
+        button,
+    });
+    for step in 1..=4 {
+        let share = step as f32 / 4.;
+        let position = LogicalPosition::new(
+            second_handle.x + (right_of_the_first_item.x - second_handle.x) * share,
+            second_handle.y + (right_of_the_first_item.y - second_handle.y) * share,
+        );
+        shop.send(WindowEvent::PointerMoved { position });
+        mock_elapsed_time(FRAME);
+    }
+    assert!(
+        shop.cipo().get_section_drop_nests(),
+        "the drop line moves in"
+    );
+    shop.send(WindowEvent::PointerReleased {
+        position: right_of_the_first_item,
+        button,
+    });
+    mock_elapsed_time(FRAME);
+    assert_eq!(shop.body("t"), "- [ ] One\n  - [x] Two");
+}
+
+#[test]
+fn ctrl_z_takes_back_a_list_that_went_on_and_a_pair_as_it_does_typing() {
+    let shop = open();
+    shop.edit("t");
+    shop.write(" end");
+    shop.keys(&[Key::Return]);
+    shop.write("Three");
+    assert_eq!(
+        shop.cipo().get_draft(),
+        "- [ ] One\n- [x] Two end\n- [ ] Three"
+    );
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end\n");
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end");
+    // The pair joins the typing just before it, as the next letter would.
+    shop.write(" (");
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two end ()");
+    shop.undo_keys();
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two");
 }

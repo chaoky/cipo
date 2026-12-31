@@ -2,9 +2,11 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import {
     BlockKind,
+    TextAfterMarkdownKey,
     Keyboard,
     KeyScope,
     Cipo,
+    MarkdownKeyEffect,
     TextBlock,
     WindowCommand,
 } from "types.slint";
@@ -138,117 +140,248 @@ component Twice inherits TouchArea {
     }
 }
 
-// A block of a note while it's edited where it's shown: in its own size and colour, without the marks that
-// make it a heading or a task. What's within a line, such as bold, is still written as markdown. Enter or
-// a click elsewhere keeps it, Shift+Enter starts a new line, and Escape leaves it as it was.
-component InPlace inherits Rectangle {
+// Six dots at the left of a block of a note, shown while the pointer is on the block. Dragging them moves the
+// block, or a heading with its section, in front of the block where it's let go. Dragged further right, it goes
+// a level under the section above. Escape leaves it where it was.
+component SectionHandle inherits Rectangle {
     in property <TextBlock> block;
-    private property <bool> done;
-    border-radius: 4px;
-    background: Theme.hover;
+    in property <bool> shown;
+    out property <bool> hovered: touch.has-hover;
+    private property <bool> dragging: Cipo.section-dragged-from-line == root.block.line;
+    private property <bool> cancelled;
+    accessible-role: button;
+    accessible-label: "Drag to move this " + (root.block.kind == BlockKind.heading ? "section" : "block");
 
-    function finish() {
-        if (!root.done) {
-            root.done = true;
-            Cipo.block-done(input.text);
-        }
+    function stop-dragging() {
+        Cipo.section-dragged-from-line = -1;
+        Cipo.section-drop-before-line = -2;
+        Cipo.section-drop-nests = false;
     }
 
-    input := TextInput {
-        text: Cipo.block-text;
-        single-line: false;
-        wrap: word-wrap;
-        font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-        font-weight: root.block.kind == BlockKind.heading ? 700 : 400;
-        color: Theme.note-text;
-        selection-background-color: Theme.accent;
-        selection-foreground-color: Theme.ink;
-        accessible-role: text-input;
-        accessible-label: "Block of the note";
-        accessible-value: self.text;
-        // Only if the double click gave the text the keyboard, as it does unless something else must keep it.
-        init => {
-            if (Cipo.keyboard == Keyboard.content) {
-                self.focus();
-                self.set-selection-offsets(self.text.character-count, self.text.character-count);
-            }
-        }
+    scope := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
         key-pressed(event) => {
-            let command = Cipo.command-for-key(KeyScope.note-block-editor, event);
-            if (command == WindowCommand.cancel-editing-note-block) {
-                root.done = true;
-                Cipo.block-cancelled();
-                return accept;
-            }
-            if (command == WindowCommand.finish-editing-note-block) {
-                root.finish();
+            if (root.dragging && Cipo.command-for-key(KeyScope.while-dragging-note-block, event) == WindowCommand.cancel-note-block-drag) {
+                root.cancelled = true;
+                root.stop-dragging();
                 return accept;
             }
             return reject;
         }
-        changed has-focus => {
-            if (!self.has-focus) {
-                root.finish();
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.cancelled = false;
+            }
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.dragging) {
+                let before = Cipo.section-drop-before-line;
+                let nested = Cipo.section-drop-nests;
+                let from = root.block.line;
+                root.stop-dragging();
+                if (before != -2) {
+                    Cipo.move-section(from, before, nested);
+                }
+            }
+        }
+        moved => {
+            Cipo.section-drag-pointer-x = self.absolute-position.x + self.mouse-x;
+            Cipo.section-drag-pointer-y = self.absolute-position.y + self.mouse-y;
+            // Further than a slip of the hand.
+            if (!root.dragging && !root.cancelled && self.pressed && abs(self.mouse-y - self.pressed-y) > 4px) {
+                Cipo.section-drop-before-line = -2;
+                Cipo.section-drop-nests = false;
+                Cipo.section-dragged-until-line = root.block.first-line-after-section;
+                Cipo.section-dragged-from-line = root.block.line;
+                scope.focus();
+            }
+        }
+    }
+
+    if root.shown || root.dragging: GridLayout {
+        x: (root.width - 8px) / 2;
+        y: 6px;
+        width: 8px;
+        height: 13px;
+        spacing: 2px;
+
+        Row {
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
+            }
+
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
+            }
+        }
+
+        Row {
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
+            }
+
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
+            }
+        }
+
+        Row {
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
+            }
+
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.resting;
             }
         }
     }
 }
 
-component Block inherits VerticalLayout {
+// A block of the text. In a note, it has a handle to drag it by, and shows a line where a block that's being
+// dragged would go: above it in its top half, below it in its bottom half. The line moves in when the block
+// would go a level under the section above, which the pointer asks for by going right of where the text
+// starts. What's being dragged is faint, and a block can't go into itself, nor stay where it is unless it
+// goes a level deeper.
+component Block inherits Rectangle {
     in property <TextBlock> block;
-    private property <bool> in-place: Cipo.editable && Cipo.block-line == root.block.line && root.block.kind != BlockKind.code;
-    padding-top: root.block.kind == BlockKind.heading ? 14px : 0px;
-    padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
+    private property <bool> hovered;
+    private property <length> space-above: root.block.kind == BlockKind.heading ? 14px : 0px;
+    // Smaller for each #, so that a heading nested under another one looks it.
+    private property <length> text-size: root.block.heading-size == 1 ? 22px : root.block.heading-size == 2 ? 19px : root.block.heading-size == 3 ? 17px : 16px;
+    private property <int> from: Cipo.section-dragged-from-line;
+    private property <int> until: Cipo.section-dragged-until-line;
+    private property <bool> something-dragged: root.from >= 0;
+    private property <bool> inside-what-is-dragged: root.something-dragged && root.block.line >= root.from && (root.until == -1 || root.block.line < root.until);
+    // Blocks are 7px apart, and each takes half of that. A heading also takes the space above it, so that
+    // there's no gap where the pointer is over nothing.
+    private property <length> top: self.absolute-position.y - 3.5px;
+    private property <length> bottom: self.absolute-position.y + root.height + 3.5px;
+    private property <bool> pointer-over: root.something-dragged && Cipo.section-drag-pointer-y >= root.top && Cipo.section-drag-pointer-y < root.bottom;
+    private property <int> pointed-line: Cipo.section-drag-pointer-y < (root.top + root.bottom) / 2 ? root.block.line : root.block.next-block-line;
+    private property <bool> stays-in-place: root.pointed-line == root.from || root.pointed-line == root.until;
+    private property <bool> into-itself: root.inside-what-is-dragged && !root.stays-in-place;
+    // Past the handle and a little more.
+    private property <length> nesting-starts-at: self.absolute-position.x + 60px;
+    private property <bool> nests: root.pointer-over && !root.into-itself && Cipo.section-drag-pointer-x > root.nesting-starts-at && Cipo.moved-section-can-nest(root.from, root.pointed-line);
+    // -4 when the pointer isn't here, -2 when it's here and the block can't go there.
+    private property <int> drop-before-line: !root.pointer-over ? -4 : root.into-itself || (root.stays-in-place && !root.nests) ? -2 : root.pointed-line;
+    changed drop-before-line => {
+        if (root.drop-before-line != -4) {
+            Cipo.section-drop-before-line = root.drop-before-line;
+            Cipo.section-drop-nests = root.nests;
+        }
+    }
+    changed nests => {
+        if (root.pointer-over) {
+            Cipo.section-drop-nests = root.nests;
+        }
+    }
+    private property <length> drop-line-indent: root.nests ? 44px : 0px;
 
     function edit(share: float) {
         Cipo.edit-text-at(root.block.line, root.block.lines, share);
     }
 
-    if root.block.kind == BlockKind.code: Twice {
-        twice(share) => {
-            root.edit(share);
-        }
+    // What's being dragged is faint, but not the line that shows where it goes.
+    Rectangle {
+        opacity: root.inside-what-is-dragged ? 0.4 : 1;
 
-        Code {
-            code: root.block.code;
+        HorizontalLayout {
+            padding-top: root.space-above;
+            padding-bottom: root.block.kind == BlockKind.code ? 6px : 0px;
+            spacing: 4px;
+
+            if Cipo.editable: SectionHandle {
+                width: 16px;
+                block: root.block;
+                shown: root.hovered || self.hovered;
+            }
+
+            if root.block.kind == BlockKind.code: Twice {
+                horizontal-stretch: 1;
+                changed has-hover => {
+                    root.hovered = self.has-hover;
+                }
+                twice(share) => {
+                    root.edit(share);
+                }
+
+                Code {
+                    code: root.block.code;
+                }
+            }
+
+            if root.block.kind != BlockKind.code: HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                // A nested list item sits further in, under the item it belongs to.
+                padding-left: root.block.list-nesting-depth * 22px;
+
+                if root.block.kind == BlockKind.bullet: Bullet { }
+
+                if root.block.kind == BlockKind.task || root.block.kind == BlockKind.done: Checkbox {
+                    block: root.block;
+                }
+
+                Twice {
+                    horizontal-stretch: 1;
+                    changed has-hover => {
+                        root.hovered = self.has-hover;
+                    }
+                    // The source, with its marks, from the line that was clicked.
+                    twice(share) => {
+                        root.edit(share);
+                    }
+
+                    StyledText {
+                        text: root.block.text;
+                        default-font-size: root.text-size;
+                        default-color: Theme.note-text;
+                        link-color: Theme.accent;
+                        link-clicked(link) => {
+                            Cipo.go-to(link);
+                        }
+                    }
+                }
+            }
         }
     }
 
-    if root.block.kind != BlockKind.code: HorizontalLayout {
-        spacing: 10px;
+    if root.pointer-over && root.drop-before-line >= -1 && root.drop-before-line == root.block.line: Rectangle {
+        x: root.drop-line-indent;
+        y: root.space-above - 4.5px;
+        width: root.width - root.drop-line-indent;
+        height: 2px;
+        background: Theme.accent;
+    }
 
-        if root.block.kind == BlockKind.bullet: Bullet { }
-
-        if root.block.kind == BlockKind.task || root.block.kind == BlockKind.done: Checkbox {
-            block: root.block;
-        }
-
-        if root.in-place: InPlace {
-            horizontal-stretch: 1;
-            block: root.block;
-        }
-
-        if !root.in-place: Twice {
-            horizontal-stretch: 1;
-            // In a note, the block itself is edited, as it looks. Its source is a press of F2 or Enter away.
-            twice(share) => {
-                if (Cipo.editable) {
-                    Cipo.edit-block(root.block.line, root.block.lines);
-                } else {
-                    root.edit(share);
-                }
-            }
-
-            StyledText {
-                text: root.block.text;
-                default-font-size: root.block.kind == BlockKind.heading ? 19px : 16px;
-                default-color: Theme.note-text;
-                link-color: Theme.accent;
-                link-clicked(link) => {
-                    Cipo.go-to(link);
-                }
-            }
-        }
+    if root.pointer-over && root.drop-before-line >= -1 && root.drop-before-line == root.block.next-block-line: Rectangle {
+        x: root.drop-line-indent;
+        y: root.height + 2.5px;
+        width: root.width - root.drop-line-indent;
+        height: 2px;
+        background: Theme.accent;
     }
 }
 
@@ -256,6 +389,22 @@ component Page inherits ScrollView {
     // A click beside the text.
     callback beside();
     horizontal-scrollbar-policy: always-off;
+
+    // A block dragged near the top or the bottom scrolls the text, so that it can go anywhere.
+    private property <length> drag-pointer-in-page: Cipo.section-drag-pointer-y - self.absolute-position.y;
+    private property <length> edge: 32px;
+
+    Timer {
+        interval: 16ms;
+        running: Cipo.section-dragged-from-line >= 0 && (root.drag-pointer-in-page < root.edge || root.drag-pointer-in-page > root.visible-height - root.edge);
+        triggered => {
+            if (root.drag-pointer-in-page < root.edge) {
+                root.content-y = min(0px, root.content-y + 8px);
+            } else {
+                root.content-y = max(root.visible-height - root.content-height, root.content-y - 8px);
+            }
+        }
+    }
 
     ground := TouchArea {
         clicked => {
@@ -353,8 +502,22 @@ component Editor inherits ScrollView {
             property <bool> composing: self.preedit-text != "";
             property <bool> visible-ink: self.composing || !Cipo.draft-colored;
             property <bool> selecting: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+            // Its marks show fully, and the other lines' are faint.
+            property <int> cursor-line: Cipo.line-number-at-byte-offset(self.text, self.cursor-position-byte-offset);
             property <length> cursor-x;
             property <length> cursor-y;
+            // The change is typed as keys, so that the field's undo takes it back as it does any typing.
+            // Its own keys go straight to the field.
+            property <bool> carrying-out;
+            function carry-out(after: TextAfterMarkdownKey, held: KeyboardModifiers) {
+                self.carrying-out = true;
+                if (after.replace-start != after.replace-end || after.replacement != "") {
+                    self.set-selection-offsets(after.replace-start, after.replace-end);
+                    Cipo.type-into-focused-field(after.replacement == "" ? Key.Backspace : after.replacement, held);
+                }
+                self.set-selection-offsets(after.anchor, after.cursor);
+                self.carrying-out = false;
+            }
             width: 100%;
             height: 100%;
             single-line: false;
@@ -372,6 +535,9 @@ component Editor inherits ScrollView {
             init => {
                 root.place-cursor();
             }
+            changed cursor-line => {
+                Cipo.note-source-cursor-moved-to-line(self.cursor-line);
+            }
             edited => {
                 Cipo.text-typed(self.text);
             }
@@ -384,11 +550,32 @@ component Editor inherits ScrollView {
                 }
             }
             key-pressed(event) => {
-                if (Cipo.command-for-key(KeyScope.note-editor, event) == WindowCommand.stop-editing-note) {
+                let command = Cipo.command-for-key(KeyScope.note-editor, event);
+                if (command == WindowCommand.stop-editing-note) {
                     Cipo.text-done();
                     return accept;
                 }
-                return reject;
+                if (self.carrying-out || self.composing) {
+                    return reject;
+                }
+                // Enter and Tab by default. Without a list item there, the key does what it always does.
+                if (command == WindowCommand.continue-note-list || command == WindowCommand.indent-note-list-items || command == WindowCommand.outdent-note-list-items) {
+                    let listed = Cipo.text-after-markdown-command(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, command);
+                    if (listed.effect != MarkdownKeyEffect.change-text) {
+                        return reject;
+                    }
+                    self.carry-out(listed, event.modifiers);
+                    return accept;
+                }
+                if (event.modifiers.control || event.modifiers.meta) {
+                    return reject;
+                }
+                let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text);
+                if (after.effect != MarkdownKeyEffect.change-text) {
+                    return reject;
+                }
+                self.carry-out(after, event.modifiers);
+                return accept;
             }
             cursor-position-changed(place) => {
                 self.cursor-x = place.x;

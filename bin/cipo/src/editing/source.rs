@@ -1,6 +1,11 @@
 //! The markdown source of a note in colours, for the copy under the text field. Slint's field has only one
 //! colour, so it's see-through, and what the user sees is this. Every letter has to be in the same place, so
-//! nothing but the colour changes: no bold, and nothing that markdown would take away.
+//! nothing but the colour changes: no bold, and nothing that markdown would take away. An underline is the
+//! one exception, for the text of a link, because it moves no letter.
+//!
+//! The marks show fully only on the line with the cursor. On the other lines they're faint, so those lines
+//! read nearly as they look. Obsidian's Live Preview hides them there; here they only fade, so the letters
+//! stay where they are.
 
 use crate::ui::Theme;
 use slint::{Color, StyledText};
@@ -12,6 +17,10 @@ enum Ink {
     Plain,
     /// Dimmed, such as the stars around bold text.
     Mark,
+    /// A mark on a line without the cursor, dimmed further.
+    FaintMark,
+    /// The text of a link, which is underlined too.
+    LinkText,
     Heading,
     Bold,
     /// The start of a list item or an open task.
@@ -23,8 +32,10 @@ enum Ink {
 
 type Piece<'a> = (Ink, &'a str);
 
-pub(crate) fn styled(text: &str, theme: &Theme) -> StyledText {
-    let markdown = markdown(text, &|ink| color(ink, theme));
+/// The source in colours. Its marks show fully on the line with the cursor, by its number from 0, and are faint
+/// on the others.
+pub(crate) fn styled(text: &str, theme: &Theme, line_with_cursor: usize) -> StyledText {
+    let markdown = markdown(text, &|ink| color(ink, theme), line_with_cursor);
     // Without colours, but still the right text.
     StyledText::from_markdown(&markdown).unwrap_or_else(|_| StyledText::from_plain_text(text))
 }
@@ -33,6 +44,9 @@ fn color(ink: Ink, theme: &Theme) -> Color {
     match ink {
         Ink::Plain => theme.get_note_text(),
         Ink::Mark => theme.get_mark(),
+        // Half way to the surface the note is on, so it follows the theme.
+        Ink::FaintMark => theme.get_mark().mix(&theme.get_card_asleep(), 0.45),
+        Ink::LinkText => theme.get_accent(),
         Ink::Heading => theme.get_yellow(),
         Ink::Bold => theme.get_bright(),
         Ink::Item => theme.get_working(),
@@ -42,11 +56,13 @@ fn color(ink: Ink, theme: &Theme) -> Color {
     }
 }
 
-fn markdown(text: &str, color: &impl Fn(Ink) -> Color) -> String {
+fn markdown(text: &str, color: &impl Fn(Ink) -> Color, line_with_cursor: usize) -> String {
     let mut in_code = false;
-    let lines = text.split('\n').map(|line| {
+    let lines = text.split('\n').enumerate().map(|(number, line)| {
         let pieces = pieces(line, in_code);
         in_code ^= is_fence(line);
+        let faint = number != line_with_cursor;
+        let pieces = pieces.map(|piece| fainter_off_cursor_line(piece, faint));
         let line: String = pieces.map(|piece| colored(piece, color)).collect();
         // Markdown would end the paragraph at an empty line.
         if line.is_empty() {
@@ -58,17 +74,26 @@ fn markdown(text: &str, color: &impl Fn(Ink) -> Color) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+fn fainter_off_cursor_line((ink, text): Piece, faint: bool) -> Piece {
+    match ink {
+        Ink::Mark if faint => (Ink::FaintMark, text),
+        _ => (ink, text),
+    }
+}
+
 fn colored((ink, text): Piece, color: &impl Fn(Ink) -> Color) -> String {
     let text: String = text.chars().map(literal).collect();
     match ink {
         _ if text.is_empty() => text,
         Ink::Plain => text,
-        _ => {
-            let color = color(ink);
-            let (r, g, b) = (color.red(), color.green(), color.blue());
-            format!("<font color=\"#{r:02x}{g:02x}{b:02x}\">{text}</font>")
-        }
+        Ink::LinkText => format!("<u>{}</u>", in_color(&text, color(ink))),
+        _ => in_color(&text, color(ink)),
     }
+}
+
+fn in_color(text: &str, color: Color) -> String {
+    let (r, g, b) = (color.red(), color.green(), color.blue());
+    format!("<font color=\"#{r:02x}{g:02x}{b:02x}\">{text}</font>")
 }
 
 /// Nothing that means something in markdown, and no space that it would drop.
@@ -126,7 +151,12 @@ fn start(line: &str) -> (Vec<Piece<'_>>, &str, Ink) {
 /// Bold, code and links.
 fn inline(text: &str, ink: Ink) -> Vec<Piece<'_>> {
     let bold = if ink == Ink::Heading { ink } else { Ink::Bold };
-    let marks = [("`", "`", Ink::Code), ("**", "**", bold), ("[", "](", ink)];
+    let link = if ink == Ink::DoneText {
+        ink
+    } else {
+        Ink::LinkText
+    };
+    let marks = [("`", "`", Ink::Code), ("**", "**", bold), ("[", "](", link)];
     let found = marks.iter().filter_map(|(open, close, inner)| {
         let from = text.find(open)?;
         let inside = from + open.len();
@@ -184,7 +214,7 @@ mod tests {
     }
 
     fn is_read(text: &str) -> bool {
-        let markdown = markdown(text, &|_| Color::from_rgb_u8(1, 2, 3));
+        let markdown = markdown(text, &|_| Color::from_rgb_u8(1, 2, 3), 0);
         StyledText::from_markdown(&markdown).is_ok()
     }
 
@@ -231,7 +261,7 @@ mod tests {
                 (Item, "[ ] "),
                 (Plain, "See "),
                 (Mark, "["),
-                (Plain, "Card"),
+                (LinkText, "Card"),
                 (Mark, "](node:c)"),
                 (Plain, " "),
                 (Mark, "`"),
@@ -249,6 +279,32 @@ mod tests {
     }
 
     #[test]
+    fn marks_are_faint_off_the_line_with_the_cursor() {
+        let color_of = |ink| match ink {
+            Ink::Mark => Color::from_rgb_u8(1, 1, 1),
+            Ink::FaintMark => Color::from_rgb_u8(2, 2, 2),
+            Ink::LinkText => Color::from_rgb_u8(3, 3, 3),
+            _ => Color::from_rgb_u8(9, 9, 9),
+        };
+        let text = "**One**\n[Two](node:b)";
+        let on_first_line = markdown(text, &color_of, 0);
+        let (first, second) = on_first_line.split_once('\n').unwrap();
+        assert!(
+            first.contains("#010101") && !first.contains("#020202"),
+            "{first}"
+        );
+        assert!(
+            second.contains("#020202") && !second.contains("#010101"),
+            "{second}"
+        );
+        assert!(
+            second.contains("<u><font color=\"#030303\">Two</font></u>"),
+            "{second}"
+        );
+        assert!(StyledText::from_markdown(&on_first_line).is_ok());
+    }
+
+    #[test]
     fn nothing_of_the_source_is_lost() {
         for line in ["#x **a** [b](c) `d` **", "- [ ] ", "  * é [", "####", ""] {
             let text: String = pieces(line, false).map(|(_, text)| text).collect();
@@ -261,7 +317,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let long = "- [ ] **Cards** with `code` and a [link](node:card), on and on. ".repeat(4);
         let source = format!("# Title\n\n  {long}\n\n\n```\nfn a() {{}}\n```\n{long}\nEnd\n");
-        let markdown = markdown(&source, &|_| Color::from_rgb_u8(1, 2, 3));
+        let markdown = markdown(&source, &|_| Color::from_rgb_u8(1, 2, 3), 0);
         let layers = Layers::new().unwrap();
         layers.set_source(source.into());
         layers.set_colors(StyledText::from_markdown(&markdown).unwrap());

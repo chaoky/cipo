@@ -56,6 +56,8 @@ mod shot {
         Send(Box<Message>),
         /// Each character pressed and let go, holding the keys before it.
         Press(Vec<Key>, &'static str),
+        /// Adds a note from `mock/demo-notes` and opens it as it looks.
+        OpenDemoNote(&'static str),
     }
 
     /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
@@ -123,9 +125,17 @@ mod shot {
                 "15-search-by-its-key",
                 vec![Act::Press(vec![Key::Control], "k")],
             ),
+            (
+                "16-note-blocks-that-drag-by-their-dots",
+                vec![Act::OpenDemoNote("try-the-editor")],
+            ),
+            (
+                "17-note-source-after-a-double-click",
+                vec![Act::Send(Box::new(Message::EditText(None)))],
+            ),
             // Dragging "Dev server" on the map: where it would land, then let go, then back in the layout.
             (
-                "16-card-dragged-lines-up-with-checkout",
+                "18-card-dragged-lines-up-with-checkout",
                 vec![
                     Act::Send(Box::new(Message::SwitchView)),
                     Act::Send(Box::new(Message::Select("dev".into()))),
@@ -133,11 +143,11 @@ mod shot {
                 ],
             ),
             (
-                "17-card-dragged-over-photo-gallery",
+                "19-card-dragged-over-photo-gallery",
                 vec![dragging_dev_server(330., 194.)],
             ),
             (
-                "18-card-let-go-beside-photo-gallery",
+                "20-card-let-go-beside-photo-gallery",
                 vec![Act::Send(Box::new(Message::PlaceCard {
                     node: "dev".into(),
                     dx: 330.,
@@ -146,7 +156,7 @@ mod shot {
                 }))],
             ),
             (
-                "19-card-back-in-layout",
+                "21-card-back-in-layout",
                 vec![Act::Send(Box::new(Message::PutCardBackInLayout(
                     "dev".into(),
                 )))],
@@ -201,8 +211,8 @@ mod shot {
         // Keys as a page's address gives them, to see what a config would change.
         let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
         let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
-        let app =
-            cipo_mock::open_with_keybinds(&folder.path().join("bike-shop"), keybinds).unwrap();
+        let project = folder.path().join("bike-shop");
+        let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps() {
@@ -210,6 +220,9 @@ mod shot {
                 match act {
                     Act::Send(message) => app.send(*message),
                     Act::Press(held, text) => press(&window, &held, text),
+                    Act::OpenDemoNote(id) => {
+                        cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
+                    }
                 }
                 settle(&queue, 10);
             }

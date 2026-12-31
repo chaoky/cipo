@@ -854,8 +854,12 @@ fn nobody_needs_the_user_while_rex_is_away() {
 
 #[test]
 fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
+    let pinned_ids = |model: &Model| -> Vec<String> {
+        let tree = model.tree();
+        tree.pinned.iter().map(|node| node.id.clone()).collect()
+    };
     let mut model = sample();
-    let first = |model: &Model| model.tree().roots[0].id.clone();
+    let first = |model: &Model| model.tree().pinned[0].id.clone();
     let mut made = model.project.clone();
     let mut node = made.nodes[0].clone();
     node.id = "fresh".into();
@@ -870,8 +874,14 @@ fn a_pinned_row_leads_the_tree_and_a_new_node_is_pinned_until_used() {
     let effects = update(&mut model, Message::Pin("root".into()));
     assert!(matches!(effects[..], [Effect::SavePins]));
     assert_eq!(first(&model), "root", "the newest pin first");
+    let rows = layout::rows(&model.tree(), &model.collapsed);
+    assert_eq!(
+        rows.iter().filter(|row| row.node.id == "root").count(),
+        1,
+        "a pinned node is only in the pinned rows"
+    );
     update(&mut model, Message::Pin("root".into()));
-    assert_eq!(first(&model), "fresh");
+    assert_eq!(pinned_ids(&model), ["fresh"]);
     assert!(!model.local.is_pinned("root"));
 }
 
@@ -923,29 +933,26 @@ fn alt_and_the_arrow_keys_move_a_row_as_dragging_does() {
             .contains("at the top already")
     );
 
-    // Dropped onto the middle of the root's row: under the root.
+    // Dropped on the line below the root's row, one level to the left: first under the root.
+    let below_the_root = |ctrl| Drop {
+        at: 1.0,
+        levels_moved_sideways: -1,
+        ctrl,
+    };
     let dropped = update(
         &mut model,
-        Message::DropRow(
-            key.clone(),
-            Drop {
-                at: 0.5,
-                ctrl: false,
-            },
-        ),
+        Message::DropRow(key.clone(), below_the_root(false)),
     );
-    assert_eq!(moved(dropped).to, cipo_core::Moved::Under(way[0].clone()));
-    let added = update(
-        &mut model,
-        Message::DropRow(
-            key,
-            Drop {
-                at: 0.5,
-                ctrl: true,
-            },
-        ),
-    );
-    assert!(matches!(added[..], [Effect::Apply(Command::AddEdge(_))]));
+    let first_under_the_root = cipo_core::Moved::UnderAtPlace {
+        new_source: way[0].clone(),
+        place: 0,
+    };
+    assert_eq!(moved(dropped).to, first_under_the_root);
+    let added = update(&mut model, Message::DropRow(key, below_the_root(true)));
+    assert!(matches!(
+        added[..],
+        [Effect::Apply(Command::AddEdgeAtPlace { .. })]
+    ));
 }
 
 #[test]
@@ -1260,4 +1267,92 @@ fn back_to_layout_has_a_toast_whose_undo_puts_the_card_where_the_user_had_it() {
     ));
     assert_eq!(card_on_map(&model, "mail"), placed);
     assert_eq!(model.notice, None);
+}
+
+#[test]
+fn undoing_a_row_moved_to_the_top_level_takes_its_pin_off_too() {
+    let mut model = sample();
+    let rows: Vec<_> = layout::rows(&model.tree(), &model.collapsed)
+        .into_iter()
+        .map(|row| row.key)
+        .collect();
+    let key = rows
+        .iter()
+        .find(|key| key.split('/').count() == 2)
+        .expect("bike-shop has a row under a root")
+        .clone();
+    let way: Vec<String> = key.split('/').map(String::from).collect();
+    let (source, moved_node) = (&way[0], &way[1]);
+    // The pins are saved, so what's loaded after each change keeps them.
+    let with_its_edge = model.project.clone();
+    let to_the_top_level = Drop {
+        at: 0.0,
+        levels_moved_sideways: -10,
+        ctrl: false,
+    };
+    let effects = update(&mut model, Message::DropRow(key.clone(), to_the_top_level));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Apply(Command::RemoveEdge(_)))),
+        "{effects:?}"
+    );
+    assert!(model.local.is_pinned(moved_node));
+
+    let mut without_its_edge = with_its_edge.clone();
+    let source_node = without_its_edge
+        .nodes
+        .iter_mut()
+        .find(|node| &node.id == source)
+        .unwrap();
+    source_node.edges.retain(|edge| &edge.to != moved_node);
+    let removed = made(
+        &model,
+        Verb::RemoveEdge,
+        source,
+        LoadedProject {
+            local: model.local.clone(),
+            ..loaded(without_its_edge)
+        },
+    );
+    update(&mut model, removed);
+    assert!(
+        model.local.is_pinned(moved_node),
+        "still pinned after the drop"
+    );
+
+    let change = UndoableChange {
+        id: 1,
+        by: Actor::User,
+        did: Verb::RemoveEdge,
+        node: source.clone(),
+        title: String::new(),
+        detail: None,
+    };
+    let Message::Applied(done) = made(
+        &model,
+        Verb::Undo,
+        source,
+        LoadedProject {
+            local: model.local.clone(),
+            ..loaded(with_its_edge)
+        },
+    ) else {
+        unreachable!()
+    };
+    let effects = update(&mut model, Message::Undone(change, done));
+    assert!(
+        !model.local.is_pinned(moved_node),
+        "the pin went with the undo"
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::SavePins))
+    );
+    let rows_now = layout::rows(&model.tree(), &model.collapsed);
+    assert!(
+        rows_now.into_iter().any(|row| row.key == key),
+        "back where it was"
+    );
 }

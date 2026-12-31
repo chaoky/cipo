@@ -49,6 +49,27 @@ pub(crate) fn add(now: &RuleContext, new: NewEdge, actor: &Actor) -> Result<Chan
     })
 }
 
+/// Like `add`, with the new edge at `place_among_its_kind` among its source's edges of that kind. Only for an edge
+/// that goes out of `new.node` to a node that's there.
+pub(crate) fn add_at_place(
+    now: &RuleContext,
+    new: NewEdge,
+    place_among_its_kind: usize,
+    actor: &Actor,
+) -> Result<Change, Refusal> {
+    let source = new.node.clone();
+    let mut change = add(now, new, actor)?;
+    for write in &mut change.writes {
+        if let Write::Save(node) = write
+            && node.id == source
+            && let Some(added) = node.edges.last().cloned()
+        {
+            moves::put_edge_at_place_among_its_kind(node, &added, place_among_its_kind);
+        }
+    }
+    Ok(change)
+}
+
 fn between(
     node: &Node,
     way: EdgeDirection,
@@ -267,6 +288,21 @@ mod tests {
             to: to.into(),
             kind: kind.into(),
         }
+    }
+
+    #[test]
+    fn a_new_edge_can_go_at_a_place_among_its_kind() {
+        let first = Command::AddEdgeAtPlace {
+            new_edge: new("b", EdgeDirection::Out, "a", "groups"),
+            place_among_its_kind: 0,
+        };
+        let change = try_in(&sample(), first).unwrap();
+        assert_eq!(saved(&change), ["b: a groups, c groups"]);
+        assert_eq!(
+            change.verb,
+            Verb::AddEdge,
+            "undone and shown as any new edge"
+        );
     }
 
     #[test]

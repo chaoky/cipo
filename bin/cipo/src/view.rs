@@ -1,6 +1,7 @@
 //! What the window shows, worked out from the model.
 
 use crate::{
+    dragging::TreeRowDropRules,
     dragging::from_card_dot::NewEdgeRulesForCardDotDrop,
     edges,
     edges::Field,
@@ -51,8 +52,12 @@ pub(crate) struct WindowContents {
     /// The selected node is archived.
     pub read_only: bool,
     pub rows: Vec<TreeRow>,
+    /// How many of the rows are pinned ones, flat at the top, apart from the rest of the tree.
+    pub pinned_row_count: usize,
     /// Nodes without an edge of that kind.
     pub loose: Vec<TreeRow>,
+    /// Where a dragged row would land, for the line the tree shows while it moves.
+    pub tree_row_drop_rules: TreeRowDropRules,
     pub map: Map,
     /// How many nodes need the user.
     pub needing: usize,
@@ -144,9 +149,9 @@ pub enum Focus {
         start: bool,
     },
     Text {
-        /// The block that's edited in place, by its first line, and what it says without its marks.
-        block: Option<(usize, String)>,
         blocks: Vec<TextBlock>,
+        /// The markdown that the blocks are made from, for what a drag would do to it.
+        markdown: String,
         /// It's a note's.
         editable: bool,
         /// What to know before the text, or why there's none. Often empty.
@@ -157,6 +162,8 @@ pub enum Focus {
         text: String,
         /// Where the cursor starts, in bytes.
         caret: usize,
+        /// The line with the cursor, whose marks show fully.
+        cursor_line: usize,
     },
 }
 
@@ -192,10 +199,12 @@ pub(crate) fn view(model: &Model) -> WindowContents {
             .iter()
             .map(|row| tree_row(model, &inside, &rows, row, selected))
             .collect(),
+        pinned_row_count: rows.iter().filter(|row| row.is_in_pinned_section).count(),
         loose: loose
             .iter()
             .map(|row| tree_row(model, &inside, &[], row, selected))
             .collect(),
+        tree_row_drop_rules: TreeRowDropRules::from_model(model),
         table: table(model, on_map, &map),
         renamed: model.renamed.clone(),
         map: self::map(model, on_map, map),
@@ -506,18 +515,9 @@ fn focus(model: &Model, node: &Node) -> Focus {
         // A text that isn't saved yet is still the user's.
         let draft = model.typing.drafts.get(&node.id);
         let text = draft.map_or(&node.body, |draft| &draft.text);
-        let block = model
-            .typing
-            .block
-            .as_ref()
-            .filter(|block| block.node == node.id);
-        let block = block.and_then(|block| {
-            let inside = crate::editing::text::inside(text, block.line, block.lines)?;
-            Some((block.line, inside))
-        });
         Focus::Text {
-            block,
             blocks: crate::editing::text::blocks(text),
+            markdown: text.clone(),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),
         }

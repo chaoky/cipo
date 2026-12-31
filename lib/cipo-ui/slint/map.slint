@@ -552,9 +552,12 @@ export component Map inherits Rectangle {
                 card-let-go(shift-held) => {
                     root.let-go-of-dragged-card(shift-held);
                 }
-                card-drag-cancelled => {
-                    root.dragged-card-node = "";
-                    Cipo.card-drag-cancelled();
+                // Without a drop first, the drag was cancelled, or came back within a slip of the hand.
+                card-drag-ended => {
+                    if (root.dragged-card-node != "") {
+                        root.dragged-card-node = "";
+                        Cipo.card-drag-cancelled();
+                    }
                 }
                 card-dot-let-go(window-x, window-y) => {
                     root.let-go-of-card-dot(card, window-x, window-y);

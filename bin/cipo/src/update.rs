@@ -59,14 +59,14 @@ pub enum Message {
     },
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
-    /// Edits this block of the selected note where it's shown.
-    EditBlock {
-        line: usize,
-        lines: usize,
+    /// The block of the selected note that starts on this line was dragged in front of the block that starts
+    /// on `before_line`, or to the end, keeping its level or a level under the section above. A heading takes
+    /// its section along.
+    MoveSection {
+        from_line: usize,
+        before_line: Option<usize>,
+        nest_under_section_above: bool,
     },
-    /// The block says this now.
-    BlockDone(String),
-    BlockCancelled,
     /// A card was dragged this far on the map, in the map's own pixels.
     PlaceCard {
         node: String,
@@ -141,6 +141,8 @@ pub enum Message {
     /// Edits the text of the selected note, from a place in it or its end.
     EditText(Option<TextClick>),
     TextTyped(String),
+    /// The cursor in the source of a note is on another line now.
+    NoteSourceCursorMovedToLine(usize),
     TextDone,
     /// The user turns to something else, so what they typed is saved.
     StopTyping,
@@ -364,6 +366,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             let unsaved = model.typing.type_text(text);
             return unsaved.then_some(Effect::SaveSoon).into_iter().collect();
         }
+        Message::NoteSourceCursorMovedToLine(line) => model.typing.move_cursor_to_line(line),
         Message::TextDone | Message::StopTyping => return stop_typing(model),
         Message::Save => return save(model, None),
         Message::KeepMine(node) => {
@@ -408,11 +411,18 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::CardDragCancelled => model.card_being_dragged = None,
         Message::PutCardBackInLayout(node) => return put_card_back_in_layout(model, &node),
-        Message::EditBlock { line, lines } => {
-            return crate::editing::update::edit_block(model, line, lines);
+        Message::MoveSection {
+            from_line,
+            before_line,
+            nest_under_section_above,
+        } => {
+            use crate::editing::text::NestingOfMovedSection::*;
+            let nesting = match nest_under_section_above {
+                true => NestUnderSectionAbove,
+                false => KeepLevel,
+            };
+            return crate::editing::update::move_section(model, from_line, before_line, nesting);
         }
-        Message::BlockDone(text) => return crate::editing::update::block_done(model, &text),
-        Message::BlockCancelled => model.typing.block = None,
         Message::SaveSettings(chosen) => return vec![Effect::SaveSettings(chosen)],
         Message::ChooseColorTheme(choice) => {
             model.local.color_theme = choice;
@@ -464,7 +474,7 @@ impl Message {
             | Self::Rename { .. }
             | Self::EditText(_)
             | Self::Tick(_)
-            | Self::EditBlock { .. }
+            | Self::MoveSection { .. }
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -472,6 +482,7 @@ impl Message {
             | Self::NameCancelled
             | Self::NameLeft
             | Self::TextTyped(_)
+            | Self::NoteSourceCursorMovedToLine(_)
             | Self::TextDone
             | Self::StopTyping
             // The user can go on typing after it.
@@ -480,8 +491,6 @@ impl Message {
             | Self::PlaceCard { .. }
             | Self::CardDragged { .. }
             | Self::CardDragCancelled
-            | Self::BlockDone(_)
-            | Self::BlockCancelled
             | Self::SaveSettings(_)
             | Self::ChooseColorTheme(_)
             | Self::HideNotice
@@ -757,6 +766,9 @@ fn applied(model: &mut Model, mut done: AppliedChange) -> Vec<Effect> {
 fn undone(model: &mut Model, change: UndoableChange, done: AppliedChange) -> Vec<Effect> {
     let node = done.node.clone();
     let mut effects = use_done(model, done);
+    effects.extend(
+        crate::dragging::unpin_row_moved_to_the_top_level_once_its_edge_is_back(model, &change),
+    );
     if matches!(change.did, Verb::Delete | Verb::Archive) {
         effects.extend(stop_typing(model));
         effects.extend(show_back(model, &node));

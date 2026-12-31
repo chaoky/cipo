@@ -39,7 +39,44 @@ pub fn start() {
     let keybinds = KeybindsForWindow::default();
     let app =
         open_with_keybinds(Path::new(PROJECT), keybinds).expect("the example can't be opened");
+    #[cfg(target_arch = "wasm32")]
+    if let Some(note) = demo_note_in_address(&address_query()) {
+        open_demo_note_as_it_looks(&app, Path::new(PROJECT), note)
+            .expect("the demo note can't be added");
+    }
     app.window().run().expect("the window can't run");
+}
+
+/// The part of a demo page's address that asks for a note, such as `?open-demo-note=try-the-editor`.
+const DEMO_NOTE_QUERY_KEY: &str = "open-demo-note";
+
+/// The demo note that the address asks for, if there is one by that ID.
+pub fn demo_note_in_address(query: &str) -> Option<&'static str> {
+    let asked = query.trim_start_matches('?').split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        (key == DEMO_NOTE_QUERY_KEY).then_some(value)
+    })?;
+    DEMO_NOTES.iter().map(|(id, _)| *id).find(|id| *id == asked)
+}
+
+/// Adds a demo note to the example and opens it as it looks, as a page that shows off the editor wants. A
+/// double click opens its source.
+pub fn open_demo_note_as_it_looks(app: &App, folder: &Path, id: &str) -> Result<()> {
+    let Some((_, bytes)) = DEMO_NOTES.iter().find(|(note, _)| *note == id) else {
+        return Ok(());
+    };
+    write_file(&folder.join(".cipo/nodes").join(format!("{id}.md")), bytes)?;
+    app.reload();
+    app.send(Message::Open(id.into()));
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn address_query() -> String {
+    js_sys::eval("location.search")
+        .ok()
+        .and_then(|query| query.as_string())
+        .unwrap_or_default()
 }
 
 /// Writes the example into `folder` and opens it, with the stand-ins and the default keys.
@@ -115,18 +152,41 @@ fn browser_clock() -> std::time::Duration {
 
 fn write_example(folder: &Path) -> Result<()> {
     for (name, bytes) in EXAMPLE {
-        let path = folder.join(name);
-        let parent = path.parent().unwrap_or(folder);
-        #[cfg(unix)]
-        {
-            std::fs::create_dir_all(parent)?;
-            std::fs::write(&path, bytes)?;
-        }
-        #[cfg(not(unix))]
-        {
-            cipo_core::memory::create_dir_all(parent)?;
-            cipo_core::memory::write(&path, bytes)?;
-        }
+        write_file(&folder.join(name), bytes)?;
     }
     Ok(())
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().unwrap_or(path);
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(parent)?;
+        std::fs::write(path, bytes)?;
+    }
+    #[cfg(not(unix))]
+    {
+        cipo_core::memory::create_dir_all(parent)?;
+        cipo_core::memory::write(path, bytes)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_demo_note_is_found_from_the_address() {
+        assert_eq!(
+            demo_note_in_address("?open-demo-note=try-the-editor"),
+            Some("try-the-editor")
+        );
+        assert_eq!(
+            demo_note_in_address("?x=1&open-demo-note=try-the-editor"),
+            Some("try-the-editor")
+        );
+        assert_eq!(demo_note_in_address("?open-demo-note=missing"), None);
+        assert_eq!(demo_note_in_address(""), None);
+    }
 }

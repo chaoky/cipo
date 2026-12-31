@@ -1,8 +1,9 @@
-//! Pinned nodes lead the tree, for every kind of edge, newest first. Only the order of rows changes. A pin
-//! only means something to whoever set it, so it's kept in `.local/`.
+//! Pinned nodes lead the tree, for every kind of edge, newest first, flat and apart from the rest, which doesn't
+//! show them again. A pin only means something to whoever set it, so it's kept in `.local/`.
 
-use crate::{Graph, LocalRunningState, Node};
+use crate::{Graph, LocalRunningState};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
@@ -54,19 +55,16 @@ impl LocalRunningState {
 }
 
 impl<'a> Graph<'a> {
-    /// With pinned top-level nodes first, in this order, and everything inside them. A pinned node inside
-    /// another keeps its place, so nothing looks incomplete. A pinned node without edges goes up too.
-    pub fn pinned(mut self, order: &[&str]) -> Self {
-        let place = |node: &&Node| order.iter().position(|id| *id == node.id);
-        let (mut up, rest): (Vec<_>, Vec<_>) =
-            self.roots.into_iter().partition(|n| place(n).is_some());
-        let (loose_up, loose): (Vec<_>, Vec<_>) =
-            self.loose.into_iter().partition(|n| place(n).is_some());
-        up.extend(loose_up);
-        up.sort_by_key(|node| place(node));
-        self.roots = up.into_iter().chain(rest).collect();
-        self.loose = loose;
-        self
+    /// With the pinned nodes in this order, apart from the rest: the roots, the loose nodes and what's inside them
+    /// are worked out without them, so a node that only a pinned one led to is a root now.
+    pub fn pinned(self, order: &[&str]) -> Self {
+        let every_node = self.in_order();
+        let find = |id: &&str| every_node.iter().copied().find(|node| node.id == *id);
+        let pinned: Vec<_> = order.iter().filter_map(find).collect();
+        let left_out: HashSet<&str> = pinned.iter().map(|node| &node.id[..]).collect();
+        let mut graph = self.without_nodes(&left_out);
+        graph.pinned = pinned;
+        graph
     }
 }
 
@@ -76,19 +74,30 @@ mod tests {
     use crate::map::graph::tests::project;
 
     #[test]
-    fn pinned_rows_lead_newest_first_and_a_new_one_goes_with_its_first_edit() {
+    fn pinned_rows_lead_newest_first_apart_from_the_rest_and_a_new_one_goes_with_its_first_edit() {
         let project = project(&[("a", "b"), ("b", ""), ("c", "d"), ("d", ""), ("e", "")]);
         let mut local = LocalRunningState::default();
         local.pin("c", 1, false);
         local.pin("e", 2, true);
         local.pin("b", 3, false);
-        fn ids(graph: &Graph) -> (Vec<String>, Vec<String>) {
-            let all = |nodes: &[&Node]| nodes.iter().map(|node| node.id.clone()).collect();
-            (all(&graph.roots), all(&graph.loose))
+        fn ids(nodes: &[&crate::Node]) -> Vec<String> {
+            nodes.iter().map(|node| node.id.clone()).collect()
         }
         let graph = Graph::new(&project, "leads to").pinned(&local.pinned());
-        assert_eq!(ids(&graph).0, ["e", "c", "a"], "b is inside a");
-        assert!(ids(&graph).1.is_empty());
+        assert_eq!(
+            ids(&graph.pinned),
+            ["b", "e", "c"],
+            "b leaves a, and is pinned flat"
+        );
+        assert!(
+            graph.roots.is_empty(),
+            "a leads to nothing else, and d had only c"
+        );
+        assert_eq!(ids(&graph.loose), ["a", "d"]);
+        assert_eq!(
+            graph.way_to("b", &Default::default()).map(|way| ids(&way)),
+            Some(vec!["b".into()])
+        );
 
         local.used("e");
         local.used("c");

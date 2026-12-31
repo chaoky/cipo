@@ -144,10 +144,10 @@ export component CardView inherits Rectangle {
     callback card-dot-clicked();
     // The card itself is held, with the pointer at a place in the window, this far from where it pressed, in the
     // map's own pixels. The map moves the card under the pointer and scrolls near its edge. It ends when the card is
-    // let go, with or without Shift held, or the drag is cancelled.
+    // let go, with or without Shift held, and `card-drag-ended` comes after that, or alone when the drag is cancelled.
     callback card-dragged(pointer-window-x: length, pointer-window-y: length, dx: float, dy: float, shift-held: bool);
     callback card-let-go(shift-held: bool);
-    callback card-drag-cancelled();
+    callback card-drag-ended();
     // Zoomed far out, names are drawn larger than scale so they can still be read.
     private property <bool> far: root.zoom < 0.65;
     private property <bool> resting: root.card.node.status == Status.resting;
@@ -204,14 +204,14 @@ export component CardView inherits Rectangle {
         // Free placement: it follows the pointer and stays where it's let go, lined up with a card nearby unless
         // Shift is held, and off the other cards.
         draggable: true;
-        drag-moved(dx, dy, keys-held, pointer-window-x, pointer-window-y) => {
+        dragging(dx, dy, keys-held, pointer-window-x, pointer-window-y) => {
             root.card-dragged(pointer-window-x, pointer-window-y, dx / root.zoom / 1px, dy / root.zoom / 1px, keys-held.shift);
         }
         dropped(dx, dy, keys-held) => {
             root.card-let-go(keys-held.shift);
         }
-        drag-cancelled => {
-            root.card-drag-cancelled();
+        drag-ended => {
+            root.card-drag-ended();
         }
         key-pressed(event) => {
             if (Cipo.command-for-key(KeyScope.map-card, event) == WindowCommand.rename-node) {

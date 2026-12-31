@@ -51,5 +51,6 @@ pub(crate) fn editor(model: &Model) -> Option<Focus> {
         node: editing.node.clone(),
         text: draft.text.clone(),
         caret: editing.caret,
+        cursor_line: editing.cursor_line,
     })
 }

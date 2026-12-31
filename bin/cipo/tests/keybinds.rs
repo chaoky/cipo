@@ -69,3 +69,24 @@ fn without_a_config_the_keys_are_the_ones_cipo_always_had() {
     shop.ctrl("k");
     assert_eq!(shop.cipo().get_keyboard(), Keyboard::Search);
 }
+
+#[test]
+fn going_on_with_a_list_in_a_note_is_a_command_on_whatever_key_the_config_gives() {
+    let shop = open_with_keybinds_config(Some(
+        r#"cipo.keymap.set("note_editor", "ctrl+return", "note_editor.continue_list")
+           cipo.keymap.del("note_editor", "return")"#,
+    ));
+    assert_eq!(shop.cipo().get_problems(), "");
+    shop.edit("t");
+    shop.keys(&[Key::Control, Key::Return]);
+    assert_eq!(shop.cipo().get_draft(), "- [ ] One\n- [x] Two\n- [ ] ");
+    shop.write("Three");
+    // Enter is only a new line now.
+    shop.keys(&[Key::Return]);
+    assert_eq!(
+        shop.cipo().get_draft(),
+        "- [ ] One\n- [x] Two\n- [ ] Three\n"
+    );
+    let continue_list = shop.keys_for(KeyScope::NoteEditor, WindowCommand::ContinueNoteList);
+    assert_eq!(continue_list, "Ctrl+Enter");
+}
