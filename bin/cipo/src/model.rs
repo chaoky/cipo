@@ -5,6 +5,7 @@ use crate::{
     edges::Table, editing::Typing, programs::ObservedActivity, programs::ProgramActivity,
     search::Search, undo_toast::Notice,
 };
+use cipo_core::hand_placed_cards::TopLeftCorner;
 use cipo_core::{
     Action, Actor, ChangeableFile, Collapsed, ConversationState, ConversationStates, DEFAULT_EDGE,
     FileProblem, Graph, Kind, Link, LoadedProject, LocalRunningState, Node, NodeRunState,
@@ -29,6 +30,9 @@ pub(crate) struct Model {
     /// When the window last looked. Changes with a higher ID are news.
     pub at: u64,
     pub notice: Option<Notice>,
+    /// The card that's being dragged on the map, if one is: where it's drawn under the pointer, and where it would
+    /// come to rest if it were let go now.
+    pub card_being_dragged: Option<CardBeingDragged>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, ObservedActivity>,
@@ -72,6 +76,14 @@ pub(crate) struct Model {
 pub(crate) struct PinFromMovingRowToTheTopLevel {
     pub pinned_node: String,
     pub source_that_lost_its_edge: String,
+}
+
+/// A card held on the map: it follows the pointer, lined up as it goes, and comes to rest off the other cards.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CardBeingDragged {
+    pub node: String,
+    pub drawn_at: TopLeftCorner,
+    pub comes_to_rest_at: TopLeftCorner,
 }
 
 /// Whether the window may close.
@@ -169,6 +181,7 @@ impl Model {
             undo,
             at,
             notice: None,
+            card_being_dragged: None,
             programs: BTreeMap::new(),
             auto_sleep: Default::default(),
             transcripts: BTreeSet::new(),

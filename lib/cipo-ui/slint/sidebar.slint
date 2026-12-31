@@ -94,14 +94,14 @@ component Row inherits Rectangle {
         }
         draggable: !Cipo.archive;
         // After Escape, the rest of the drag is ignored.
-        dragging(dx, dy, ctrl) => {
+        dragging(dx, dy, keys-held) => {
             if (!Cipo.tree-row-drag-was-cancelled) {
-                root.drag-moved-to(self.absolute-position.y + self.pressed-y + dy, dx, ctrl);
+                root.drag-moved-to(self.absolute-position.y + self.pressed-y + dy, dx, keys-held.control);
             }
         }
-        dropped(dx, dy, ctrl) => {
+        dropped(dx, dy, keys-held) => {
             if (!Cipo.tree-row-drag-was-cancelled) {
-                root.let-go-at(self.absolute-position.y + self.pressed-y + dy, dx, ctrl);
+                root.let-go-at(self.absolute-position.y + self.pressed-y + dy, dx, keys-held.control);
             }
         }
         drag-ended => {

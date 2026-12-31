@@ -269,10 +269,11 @@ An agent's title and its Claude session name are the same thing, whichever side 
 | A pinned row | Between rows in the tree | Unpinned, with an edge there. With Ctrl, it stays pinned too |
 | A node's dot, on the map | A node | Opens a menu of kinds, and adds an edge |
 | | Empty map | Opens the menu for a new node |
+| A card, on the map | Anywhere | It stays there, on this computer only. Near another card, it lines up with it, or sits one row or column from it, as on Obsidian's Canvas. With Shift held, it doesn't line up; Ctrl is for adding, as on rows. It never comes to rest over another card: it moves to the nearest free place, and so does a placed card that the layout grows under. While it's dragged, the card itself follows the pointer, lining up as it goes; held over another card, a yellow outline shows the free place where it will come to rest. **Back to layout** in its menu puts it back, with a toast to undo it |
 
 While a row is dragged, the tree shows where it would land as a line between rows, indented to the level it would take. A drop that would change nothing shows no line. Rows under `No edges` drag like the others. Held near the tree's top or bottom edge, a dragged row scrolls the tree, and Escape cancels the drag.
 
-While a node's dot is dragged, holding it near an edge of the map scrolls the map, faster the closer it is, as far as the map goes. So a card out of view can still get an edge. An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
+While a node's dot or a card is dragged, holding it near an edge of the map scrolls the map, faster the closer it is, as far as the map goes. So a card out of view can still get an edge, and a card can be placed out of view. An edge can't lead to its own node, but edges can form a loop. Escape cancels. Clicking the dot opens the edges table. Alt and the arrow keys do the same as dragging: up and down reorder, right moves a node into the one above, left moves it out.
 
 ### Names and notes
 

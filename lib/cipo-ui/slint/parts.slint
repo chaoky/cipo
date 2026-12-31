@@ -62,11 +62,12 @@ export component Press inherits Rectangle {
     in property <color> ring: Theme.yellow;
     in property <length> ring-radius: self.border-radius;
     out property <bool> hovered: touch.has-hover;
-    // It can be dragged, and tells how far it has gone while it moves, and when it's let go. `drag-ended` comes after
-    // either a drop or a drag that was cancelled or came back within a slip of the hand.
+    // It can be dragged, and tells how far it has gone while it moves, with the keys held and where the pointer is in
+    // the window, and when it's let go. `drag-ended` comes after either a drop or a drag that was cancelled or came
+    // back within a slip of the hand.
     in property <bool> draggable;
-    callback dragging(dx: length, dy: length, ctrl: bool);
-    callback dropped(dx: length, dy: length, ctrl: bool);
+    callback dragging(dx: length, dy: length, keys-held: KeyboardModifiers, pointer-window-x: length, pointer-window-y: length);
+    callback dropped(dx: length, dy: length, keys-held: KeyboardModifiers);
     callback drag-ended();
     // Where in it the pointer went down, for one that's dragged.
     out property <length> pressed-y: touch.pressed-y;
@@ -82,11 +83,14 @@ export component Press inherits Rectangle {
         root.clicked();
     }
 
-    // Further than a slip of the hand.
+    // Further than a slip of the hand, measured in the window, not on the part, because a part that follows the hand
+    // stays under it.
     function has-gone-past-a-slip() -> bool {
-        max(abs(touch.mouse-x - touch.pressed-x), abs(touch.mouse-y - touch.pressed-y)) > 12px
+        max(abs(touch.absolute-position.x + touch.mouse-x - root.pressed-window-x), abs(touch.absolute-position.y + touch.mouse-y - root.pressed-window-y)) > 12px
     }
     private property <bool> is-being-dragged;
+    private property <length> pressed-window-x;
+    private property <length> pressed-window-y;
 
     public function take-keyboard() {
         scope.focus();
@@ -165,12 +169,16 @@ export component Press inherits Rectangle {
             if (!root.draggable) {
                 return;
             }
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.pressed-window-x = self.absolute-position.x + self.mouse-x;
+                root.pressed-window-y = self.absolute-position.y + self.mouse-y;
+            }
             if (event.kind == PointerEventKind.move && self.pressed && root.has-gone-past-a-slip()) {
                 root.is-being-dragged = true;
-                root.dragging(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
+                root.dragging(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left && root.has-gone-past-a-slip()) {
-                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers.control);
+                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers);
             }
             if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.is-being-dragged) {
                 root.is-being-dragged = false;

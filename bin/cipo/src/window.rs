@@ -31,6 +31,7 @@ use crate::{
     view::WindowContents,
 };
 use anyhow::Result;
+use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
 use cipo_core::{ColorThemeChoice, SettingsScreenValues};
 use cipo_core::{EdgeColor, EdgeLinePattern, Kind, Verb, layout};
 #[cfg(feature = "native")]
@@ -468,6 +469,15 @@ impl Window {
         cipo.set_has_selected_card(selected.is_some());
         cipo.set_selected_card(selected.unwrap_or_default());
         replace(&self.cards, map.cards, |a, b| a.node.id == b.node.id);
+        cipo.set_card_drag_landing(match map.card_drag_landing {
+            Some(corner) => ui::CardDragLanding {
+                shown: true,
+                x: corner.x,
+                y: corner.y,
+            },
+            None => ui::CardDragLanding::default(),
+        });
+        cipo.set_card_held_on_map(map.card_held_on_map.unwrap_or_default().into());
         *self.new_edge_rules_for_card_dot_drop.borrow_mut() = map.new_edge_rules_for_card_dot_drop;
     }
 
@@ -519,14 +529,27 @@ impl Window {
         cipo.on_pin(with_text(Message::Pin));
         cipo.on_place_card({
             let send = send.clone();
-            move |node, dx, dy| {
+            move |node, dx, dy, shift_held| {
                 send(Message::PlaceCard {
                     node: node.into(),
                     dx,
                     dy,
+                    how: how_a_dropped_card_is_placed(shift_held),
                 })
             }
         });
+        cipo.on_card_dragged({
+            let send = send.clone();
+            move |node, dx, dy, shift_held| {
+                send(Message::CardDragged {
+                    node: node.into(),
+                    dx,
+                    dy,
+                    how: how_a_dropped_card_is_placed(shift_held),
+                })
+            }
+        });
+        cipo.on_card_drag_cancelled(alone(|| Message::CardDragCancelled));
         cipo.on_save_settings({
             let send = send.clone();
             move |max, sleep| {
@@ -607,10 +630,7 @@ impl Window {
         on_table(&cipo, send.clone());
         cipo.on_act({
             let send = send.clone();
-            move |action, node| {
-                let (verb, node) = (verb(action), node.into());
-                send(Message::Do { verb, node });
-            }
+            move |action, node| send(message_for_node_menu_choice(action, node.into()))
         });
         cipo.on_name_typed(with_text(Message::NameTyped));
         cipo.on_name_done(alone(|| Message::NameDone));
@@ -956,8 +976,19 @@ fn kind(kind: ui::Kind) -> Kind {
     }
 }
 
-fn verb(verb: ui::Verb) -> Verb {
-    match verb {
+/// Shift held while letting go keeps a card out of line. Ctrl is for adding, elsewhere in the window.
+fn how_a_dropped_card_is_placed(shift_held: bool) -> HowADroppedCardIsPlaced {
+    if shift_held {
+        HowADroppedCardIsPlaced::ExactlyWhereLetGo
+    } else {
+        HowADroppedCardIsPlaced::LinedUpWithNearbyCards
+    }
+}
+
+/// Putting a card back in the layout changes nothing in the project, so it's no [`Verb`].
+fn message_for_node_menu_choice(choice: ui::Verb, node: String) -> Message {
+    let verb = match choice {
+        ui::Verb::BackToLayout => return Message::PutCardBackInLayout(node),
         ui::Verb::Resume => Verb::Resume,
         ui::Verb::Fork => Verb::Fork,
         ui::Verb::Worktree => Verb::Worktree,
@@ -966,7 +997,8 @@ fn verb(verb: ui::Verb) -> Verb {
         ui::Verb::Archive => Verb::Archive,
         ui::Verb::Restore => Verb::Restore,
         ui::Verb::Delete => Verb::Delete,
-    }
+    };
+    Message::Do { verb, node }
 }
 
 /// Every value, for something that has to be worked out again when their number changes.

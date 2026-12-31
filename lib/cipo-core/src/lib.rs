@@ -28,6 +28,7 @@ pub use edges::moves::{EdgeMove, Moved};
 pub use edges::offers::offers;
 pub use files::{map_above, map_has_started};
 pub use map::graph::{Collapsed, Graph};
+pub use map::hand_placed_cards;
 pub use map::layout;
 pub use pins::Pin;
 pub use programs::conversation_state::{ConversationState, ConversationStates, conversation_state};

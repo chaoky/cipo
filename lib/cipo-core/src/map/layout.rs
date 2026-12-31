@@ -1,6 +1,9 @@
 //! Where nodes go: the rows of the tree, and the cards and lines of the map.
 
-use crate::{Collapsed, Edge, Graph, Link, Node, Project, map::graph::Tree};
+use crate::{
+    Collapsed, Edge, Graph, Link, Node, Project,
+    map::{graph::Tree, hand_placed_cards::hand_placed_cards_moved_off_other_cards},
+};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     iter,
@@ -144,14 +147,16 @@ pub fn map(graph: &Graph, collapsed: &Collapsed) -> Map {
     }
 }
 
-/// With the cards that the user has put somewhere themselves, as in `places`, there instead. The map
-/// grows to hold them. What's left where it was laid out stays there.
+/// With the cards that the user has put somewhere themselves, as in `places`, there instead, or as near as they
+/// can be without covering another card. The map grows to hold them. What's left where it was laid out stays
+/// there.
 pub fn placed(mut map: Map, places: &std::collections::BTreeMap<String, [i32; 2]>) -> Map {
     for card in &mut map.cards {
         if let Some([x, y]) = places.get(&card.id) {
             (card.x, card.y) = ((*x).max(0) as f32, (*y).max(0) as f32);
         }
     }
+    hand_placed_cards_moved_off_other_cards(&mut map.cards, |card| places.contains_key(&card.id));
     let right = map
         .cards
         .iter()

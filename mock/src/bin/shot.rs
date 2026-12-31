@@ -14,6 +14,7 @@ fn main() {
 #[cfg(not(target_arch = "wasm32"))]
 mod shot {
     use cipo_core::Verb;
+    use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
     use cipo_mock::Message;
     use slint::{
         ComponentHandle, EventLoopError, PhysicalSize,
@@ -57,6 +58,16 @@ mod shot {
         Press(Vec<Key>, &'static str),
         /// Adds a note from `mock/demo-notes` and opens it as it looks.
         OpenDemoNote(&'static str),
+    }
+
+    /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
+    fn dragging_dev_server(dx: f32, dy: f32) -> Act {
+        Act::Send(Box::new(Message::CardDragged {
+            node: "dev".into(),
+            dx,
+            dy,
+            how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+        }))
     }
 
     /// A name, and what happens before the picture. `root` holds the example and the other projects of the made-up
@@ -144,6 +155,38 @@ mod shot {
             (
                 "20-settings-with-the-folder-scanned-for-maps",
                 vec![Act::Press(vec![Key::Control], ",")],
+            ),
+            // Back in the bike shop, dragging "Dev server" on the map: held where it lines up, held over another card, let
+            // go, then back in the layout.
+            (
+                "21-card-dragged-lines-up-with-checkout",
+                vec![
+                    Act::Press(vec![], "\u{1b}"),
+                    Act::Send(Box::new(Message::OpenOtherProject {
+                        folder: root.join("bike-shop"),
+                        node: Some("dev".into()),
+                    })),
+                    dragging_dev_server(-310., -268.),
+                ],
+            ),
+            (
+                "22-card-dragged-over-photo-gallery",
+                vec![dragging_dev_server(330., 194.)],
+            ),
+            (
+                "23-card-let-go-beside-photo-gallery",
+                vec![Act::Send(Box::new(Message::PlaceCard {
+                    node: "dev".into(),
+                    dx: 330.,
+                    dy: 194.,
+                    how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+                }))],
+            ),
+            (
+                "24-card-back-in-layout",
+                vec![Act::Send(Box::new(Message::PutCardBackInLayout(
+                    "dev".into(),
+                )))],
             ),
         ]
     }
