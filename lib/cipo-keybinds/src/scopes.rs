@@ -97,7 +97,12 @@ impl KeyScope {
                 UndoLastChange,
             ],
             KeyScope::Note => &[StartEditingNote],
-            KeyScope::NoteEditor => &[StopEditingNote],
+            KeyScope::NoteEditor => &[
+                StopEditingNote,
+                ContinueNoteList,
+                IndentNoteListItems,
+                OutdentNoteListItems,
+            ],
             KeyScope::WhileDraggingNoteBlock => &[CancelNoteBlockDrag],
             KeyScope::NameField => &[ConfirmName, CancelName],
             KeyScope::EdgesTable => &[

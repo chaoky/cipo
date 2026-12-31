@@ -51,6 +51,9 @@ window_commands! {
     ClearOrLeaveSearch => "search.clear_or_leave", "Empty the search, or leave it when it's empty.";
     StartEditingNote => "note.start_editing", "Start editing the note in Focus.";
     StopEditingNote => "note.stop_editing", "Stop editing the note, which is saved.";
+    ContinueNoteList => "note_editor.continue_list", "In a list item of the note's source, start the next item; in an empty one, move it out a level or end the list.";
+    IndentNoteListItems => "note_editor.indent_list_items", "Move the list items that the selection touches in a level.";
+    OutdentNoteListItems => "note_editor.outdent_list_items", "Move the list items that the selection touches out a level.";
     CancelNoteBlockDrag => "note.cancel_block_drag", "Leave the block of the note that's being dragged where it was.";
     ConfirmName => "name.confirm", "Keep the name being typed.";
     CancelName => "name.cancel", "Go back to the name from before.";

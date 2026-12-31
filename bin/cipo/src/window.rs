@@ -575,20 +575,38 @@ impl Window {
         cipo.on_line_number_at_byte_offset(|text, offset| {
             line_number_at_byte_offset(&text, offset.max(0) as usize) as i32
         });
-        cipo.on_text_after_markdown_key(|text, anchor, cursor, key, shift| {
-            text_after_markdown_key(&text, (anchor, cursor), &key, shift)
+        cipo.on_text_after_markdown_key(|text, anchor, cursor, key| {
+            text_after_markdown_key(&text, (anchor, cursor), &key)
+        });
+        cipo.on_text_after_markdown_command(|text, anchor, cursor, command| {
+            text_after_markdown_command(&text, (anchor, cursor), command)
         });
         let window = self.ui.as_weak();
-        cipo.on_type_into_focused_field(move |text| {
+        cipo.on_type_into_focused_field(move |text, held| {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            use slint::platform::WindowEvent;
+            use slint::platform::{Key, WindowEvent};
             let window = window.window();
+            let held_keys: Vec<SharedString> = [
+                (held.control, Key::Control),
+                (held.alt, Key::Alt),
+                (held.meta, Key::Meta),
+            ]
+            .into_iter()
+            .filter(|(is_held, _)| *is_held)
+            .map(|(_, key)| key.into())
+            .collect();
+            for key in &held_keys {
+                window.dispatch_event(WindowEvent::KeyReleased { text: key.clone() });
+            }
             for piece in keys_with_new_lines_apart(&text) {
                 let text = SharedString::from(piece);
                 window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
                 window.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+            for key in held_keys {
+                window.dispatch_event(WindowEvent::KeyPressed { text: key });
             }
         });
     }
@@ -640,18 +658,42 @@ pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
     }
 }
 
-/// What a key pressed in the source of a note does, for the field to carry out.
+/// What a key typed in the source of a note does, for the field to carry out: Backspace, or a mark that
+/// comes in pairs. Enter and Tab are commands, which `text_after_markdown_command` answers.
 fn text_after_markdown_key(
     text: &str,
-    (anchor, cursor): (i32, i32),
+    selection: (i32, i32),
     key: &str,
-    shift: bool,
+) -> ui::TextAfterMarkdownKey {
+    text_after_markdown_typing(text, selection, markdown_typing_key(key))
+}
+
+/// What a list command does to the source of a note, for the field to carry out.
+fn text_after_markdown_command(
+    text: &str,
+    selection: (i32, i32),
+    command: ui::WindowCommand,
+) -> ui::TextAfterMarkdownKey {
+    use smart_typing::MarkdownTypingKey as Typed;
+    let key = match command {
+        ui::WindowCommand::ContinueNoteList => Some(Typed::Enter),
+        ui::WindowCommand::IndentNoteListItems => Some(Typed::Tab),
+        ui::WindowCommand::OutdentNoteListItems => Some(Typed::ShiftTab),
+        _ => None,
+    };
+    text_after_markdown_typing(text, selection, key)
+}
+
+fn text_after_markdown_typing(
+    text: &str,
+    (anchor, cursor): (i32, i32),
+    key: Option<smart_typing::MarkdownTypingKey>,
 ) -> ui::TextAfterMarkdownKey {
     let unchanged = ui::TextAfterMarkdownKey {
         effect: ui::MarkdownKeyEffect::None,
         ..Default::default()
     };
-    let Some(key) = markdown_typing_key(key, shift) else {
+    let Some(key) = key else {
         return unchanged;
     };
     let offset = |offset: i32| offset.max(0) as usize;
@@ -681,17 +723,13 @@ fn keys_with_new_lines_apart(text: &str) -> impl Iterator<Item = &str> {
         .filter(|piece| !piece.is_empty())
 }
 
-/// Slint's text for a key, as the field gets it. Shift+Enter is a plain new line.
-fn markdown_typing_key(key: &str, shift: bool) -> Option<smart_typing::MarkdownTypingKey> {
+/// Slint's text for a key, as the field gets it: Backspace, or a letter that may come in pairs.
+fn markdown_typing_key(key: &str) -> Option<smart_typing::MarkdownTypingKey> {
     use slint::platform::Key;
     use smart_typing::MarkdownTypingKey as Typed;
     let mut letters = key.chars();
     let letter = letters.next().filter(|_| letters.next().is_none())?;
     Some(match letter {
-        _ if letter == char::from(Key::Return) && !shift => Typed::Enter,
-        _ if letter == char::from(Key::Tab) && shift => Typed::ShiftTab,
-        _ if letter == char::from(Key::Backtab) => Typed::ShiftTab,
-        _ if letter == char::from(Key::Tab) => Typed::Tab,
         _ if letter == char::from(Key::Backspace) => Typed::Backspace,
         // Arrows and the like, which Slint gives letters of the private use area.
         _ if letter.is_control() || ('\u{F700}'..='\u{F8FF}').contains(&letter) => return None,

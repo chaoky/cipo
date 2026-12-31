@@ -258,6 +258,9 @@ export enum WindowCommand {
     clear-or-leave-search,
     start-editing-note,
     stop-editing-note,
+    continue-note-list,
+    indent-note-list-items,
+    outdent-note-list-items,
     cancel-note-block-drag,
     confirm-name,
     cancel-name,
@@ -696,11 +699,16 @@ export global Cipo {
     // The cursor of the source is on another line, whose marks show fully. The others are faint.
     callback note-source-cursor-moved-to-line(line: int);
     pure callback line-number-at-byte-offset(text: string, offset: int) -> int;
-    // A key that can do more than type itself, as in Obsidian: Enter goes on with a list, Tab moves list
-    // items in, and brackets, backticks and bold come in pairs.
+    // A key that can do more than type itself, as in Obsidian: Backspace takes a list mark or an empty pair
+    // away, and brackets, backticks and bold come in pairs. Going on with a list and moving items in and out
+    // are commands, on Enter, Tab and Shift+Tab unless the config says otherwise.
     // Types into the field with the keyboard as if the user had, which keeps its undo.
-    callback type-into-focused-field(text: string);
-    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string, shift: bool) -> TextAfterMarkdownKey;
+    // Keys held down, such as Ctrl from a key that the config gives a command, are let go of meanwhile,
+    // because the field would take the text for a shortcut.
+    callback type-into-focused-field(text: string, held: KeyboardModifiers);
+    pure callback text-after-markdown-key(text: string, anchor: int, cursor: int, key: string) -> TextAfterMarkdownKey;
+    // The same for the list commands of the note's source, whichever key the config gives them.
+    pure callback text-after-markdown-command(text: string, anchor: int, cursor: int, command: WindowCommand) -> TextAfterMarkdownKey;
 
     // One picture per row, in physical pixels.
     in property <[image]> screen;

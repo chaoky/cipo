@@ -509,11 +509,11 @@ component Editor inherits ScrollView {
             // The change is typed as keys, so that the field's undo takes it back as it does any typing.
             // Its own keys go straight to the field.
             property <bool> carrying-out;
-            function carry-out(after: TextAfterMarkdownKey) {
+            function carry-out(after: TextAfterMarkdownKey, held: KeyboardModifiers) {
                 self.carrying-out = true;
                 if (after.replace-start != after.replace-end || after.replacement != "") {
                     self.set-selection-offsets(after.replace-start, after.replace-end);
-                    Cipo.type-into-focused-field(after.replacement == "" ? Key.Backspace : after.replacement);
+                    Cipo.type-into-focused-field(after.replacement == "" ? Key.Backspace : after.replacement, held);
                 }
                 self.set-selection-offsets(after.anchor, after.cursor);
                 self.carrying-out = false;
@@ -550,18 +550,31 @@ component Editor inherits ScrollView {
                 }
             }
             key-pressed(event) => {
-                if (Cipo.command-for-key(KeyScope.note-editor, event) == WindowCommand.stop-editing-note) {
+                let command = Cipo.command-for-key(KeyScope.note-editor, event);
+                if (command == WindowCommand.stop-editing-note) {
                     Cipo.text-done();
                     return accept;
                 }
-                if (self.carrying-out || self.composing || event.modifiers.control || event.modifiers.meta) {
+                if (self.carrying-out || self.composing) {
                     return reject;
                 }
-                let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text, event.modifiers.shift);
+                // Enter and Tab by default. Without a list item there, the key does what it always does.
+                if (command == WindowCommand.continue-note-list || command == WindowCommand.indent-note-list-items || command == WindowCommand.outdent-note-list-items) {
+                    let listed = Cipo.text-after-markdown-command(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, command);
+                    if (listed.effect != MarkdownKeyEffect.change-text) {
+                        return reject;
+                    }
+                    self.carry-out(listed, event.modifiers);
+                    return accept;
+                }
+                if (event.modifiers.control || event.modifiers.meta) {
+                    return reject;
+                }
+                let after = Cipo.text-after-markdown-key(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.text);
                 if (after.effect != MarkdownKeyEffect.change-text) {
                     return reject;
                 }
-                self.carry-out(after);
+                self.carry-out(after, event.modifiers);
                 return accept;
             }
             cursor-position-changed(place) => {
