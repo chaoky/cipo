@@ -156,6 +156,7 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (Everywhere, "ctrl+k", FocusSearchField),
     (Everywhere, "ctrl+,", ToggleSettings),
     (WhileDraggingCardDot, "escape", CancelCardDotDrag),
+    (WhileDraggingTreeRow, "escape", CancelTreeRowDrag),
     (WhileMenuOpen, "escape", CloseMenu),
     (OutsideFields, "f2", RenameNode),
     (OutsideFields, "ctrl+z", UndoLastChange),

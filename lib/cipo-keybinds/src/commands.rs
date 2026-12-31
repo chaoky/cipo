@@ -39,6 +39,7 @@ window_commands! {
     FocusSearchField => "search.focus_field", "Put the cursor in the search, showing the sidebar if it's hidden.";
     ToggleSettings => "settings.toggle", "Open the settings, or close them.";
     CancelCardDotDrag => "map.cancel_card_dot_drag", "Stop dragging a new edge from a card's dot.";
+    CancelTreeRowDrag => "tree.cancel_row_drag", "Stop dragging a tree row, leaving it where it was.";
     CloseMenu => "menu.close", "Close the open menu or dialog.";
     RenameNode => "node.rename", "Rename the node whose row, card or title has the keyboard, or else the selected one.";
     UndoLastChange => "undo.last_change", "Undo the change that the toast names.";
