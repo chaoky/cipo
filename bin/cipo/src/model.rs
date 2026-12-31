@@ -108,6 +108,8 @@ pub(crate) struct Problems {
     pub files: Option<String>,
     /// There is no connection to Rex.
     pub offline: Option<String>,
+    /// `config.lua` has a mistake, so the keys are the defaults.
+    pub keybinds_config: Option<String>,
     /// The nodes whose terminal didn't open, the latest first.
     pub unopened: Vec<OpenFailure>,
     /// What's wrong in the project's files, one for each. Everything else works.
@@ -345,6 +347,7 @@ impl Problems {
             .chain(&self.broken)
             .chain(&self.files)
             .chain(&self.offline)
+            .chain(&self.keybinds_config)
             .chain(unopened)
             .chain(self.mistakes.iter().map(|flaw| &flaw.reason))
             .map(String::as_str)

@@ -284,6 +284,7 @@ While a node's dot or a card is dragged, holding it near an edge of the map scro
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
 - **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, also from a terminal, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. A click on a row or a card moves the keyboard there, or into what it opens in Focus if that can be typed in. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
+- **Keys are the user's:** every key calls a named command, such as `search.focus_field`, in a scope, such as `everywhere` or `tree_row`, and `config.lua` in the XDG config folder changes which, in Lua. The keybind layer only finds the command; whatever has the keyboard runs it, the same way its button does. Tips show the keys as the config has them. A mistake in the config leaves every key as it is by default, and the bar shows it with its line. Typing and moving the cursor in a field, and Tab between controls, stay as the system has them.
 
 ## Storage
 

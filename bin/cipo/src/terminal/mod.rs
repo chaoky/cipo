@@ -6,11 +6,13 @@ mod keys;
 mod links;
 
 use crate::{
+    keybinds::KeybindsForWindow,
     programs::{ConnectionRequest, ShownTerminal},
     ui::AppWindow,
     view::Focus,
 };
 use cipo_core::Node;
+use cipo_keybinds::{KeyScope, WindowCommand};
 use input::{Mode, Pointer, TerminalAction, Wheel};
 use links::{Opening, opening};
 use rex_client::{CellPosition, Input, Size};
@@ -42,6 +44,8 @@ pub(crate) struct Pane {
     /// One picture per row.
     pub rows: Rc<VecModel<Image>>,
     state: RefCell<State>,
+    /// What the keys that the terminal keeps from its program call.
+    keybinds: KeybindsForWindow,
 }
 
 #[derive(Default)]
@@ -103,9 +107,11 @@ impl Pane {
     pub(crate) fn new(
         window: Weak<AppWindow>,
         ask: UnboundedSender<ConnectionRequest>,
+        keybinds: KeybindsForWindow,
         events: impl Fn(Event) + Send + 'static,
     ) -> Self {
         Self {
+            keybinds,
             window,
             screen: Arc::new(TerminalThread::new(FONT.into(), FONT_SIZE, events)),
             ask,
@@ -279,7 +285,7 @@ impl Pane {
             return;
         }
         let mode = self.state.borrow().mode;
-        self.run(input::key(event, down, mode), (0., 0.));
+        self.run(input::key(event, down, mode, &self.keybinds), (0., 0.));
     }
 
     /// Text that an input method or a dead key put together, which no single key typed. It goes where a
@@ -337,27 +343,25 @@ impl Pane {
         }
     }
 
-    /// While searching, the keys are for the search: letters change it, Enter goes to the next older
-    /// match, Shift+Enter to the newer one, and Escape stops.
+    /// While searching, the keys are for the search: letters change it, and the keybind layer says which
+    /// go to the next older match or the newer one, and which stops. By default Enter, Shift+Enter and Escape.
     fn find_key(&self, event: &KeyEvent) {
         use slint::platform::Key as Named;
+        match self.keybinds.command_for(KeyScope::TerminalSearch, event) {
+            Some(WindowCommand::CloseTerminalSearch) => return self.close_terminal_search(),
+            Some(WindowCommand::GoToOlderTerminalMatch) => {
+                return self.go_to_terminal_search_match(true);
+            }
+            Some(WindowCommand::GoToNewerTerminalMatch) => {
+                return self.go_to_terminal_search_match(false);
+            }
+            _ => {}
+        }
         let text = event.text.as_str();
         let mut state = self.state.borrow_mut();
         let Some(needle) = &mut state.finding else {
             return;
         };
-        if keys::is(text, Named::Escape) {
-            state.finding = None;
-            drop(state);
-            self.screen.find(None);
-            self.show_found("");
-            return;
-        }
-        if keys::is(text, Named::Return) {
-            drop(state);
-            self.go_to_terminal_search_match(!event.modifiers.shift);
-            return;
-        }
         if keys::is(text, Named::Backspace) {
             needle.pop();
             drop(state);
@@ -366,6 +370,12 @@ impl Pane {
             drop(state);
             self.add_to_search(text);
         }
+    }
+
+    fn close_terminal_search(&self) {
+        self.state.borrow_mut().finding = None;
+        self.screen.find(None);
+        self.show_found("");
     }
 
     /// To the next older match, or the next newer one, while a search is open.
@@ -403,7 +413,8 @@ impl Pane {
         cipo.set_find_count(count.into());
     }
 
-    /// While the list of links shows, the keys are for it.
+    /// While the list of links shows, the keys are for it: a number opens its link, and the keybind layer
+    /// says which key opens one that was asked about and which closes the list. By default Enter and Escape.
     fn link_key(&self, event: &KeyEvent) {
         let text = event.text.as_str();
         let asking = self
@@ -412,12 +423,13 @@ impl Pane {
             .links
             .as_ref()
             .and_then(|listed| listed.asking);
-        match (text.parse::<usize>(), asking) {
-            (Ok(number), _) => self.open_link(number),
-            (_, Some(number)) if keys::is(text, slint::platform::Key::Return) => {
+        let command = self.keybinds.command_for(KeyScope::TerminalLinks, event);
+        match (text.parse::<usize>(), asking, command) {
+            (Ok(number), _, _) => self.open_link(number),
+            (_, Some(number), Some(WindowCommand::OpenTerminalLinkAnyway)) => {
                 self.open_anyway(number)
             }
-            _ if keys::is(text, slint::platform::Key::Escape) => self.close_links(),
+            (_, _, Some(WindowCommand::CloseTerminalLinks)) => self.close_links(),
             _ => {}
         }
     }

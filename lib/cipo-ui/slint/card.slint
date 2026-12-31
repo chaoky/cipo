@@ -1,5 +1,13 @@
 import { Theme } from "theme.slint";
-import { Card, Keyboard, Kind, Status, Cipo } from "types.slint";
+import {
+    Card,
+    Keyboard,
+    KeyScope,
+    Kind,
+    Status,
+    Cipo,
+    WindowCommand,
+} from "types.slint";
 import { KindIcon, Press, Tip } from "parts.slint";
 
 // Slint's own borders can't be dashed.
@@ -206,7 +214,7 @@ export component CardView inherits Rectangle {
             Cipo.card-drag-cancelled();
         }
         key-pressed(event) => {
-            if (event.text == Key.F2) {
+            if (Cipo.command-for-key(KeyScope.map-card, event) == WindowCommand.rename-node) {
                 Cipo.rename(root.card.node.id, "");
                 return accept;
             }

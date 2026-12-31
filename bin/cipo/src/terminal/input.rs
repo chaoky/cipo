@@ -1,10 +1,11 @@
 //! What a key, a click or the wheel does in a terminal.
 
 use super::keys;
+use crate::keybinds::KeybindsForWindow;
+use cipo_keybinds::{KeyScope, WindowCommand};
 use rex_client::{Action, Button, CellPosition, Input, Key, Modifiers, Mouse};
-use slint::{
-    language::{KeyEvent, KeyboardModifiers, PointerEvent, PointerEventButton, PointerEventKind},
-    platform::Key as Named,
+use slint::language::{
+    KeyEvent, KeyboardModifiers, PointerEvent, PointerEventButton, PointerEventKind,
 };
 
 #[derive(Debug, PartialEq)]
@@ -41,11 +42,18 @@ pub(super) struct Mode {
     pub rows: usize,
 }
 
-pub(super) fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<TerminalAction> {
+pub(super) fn key(
+    event: &KeyEvent,
+    down: bool,
+    mode: Mode,
+    keybinds: &KeybindsForWindow,
+) -> Option<TerminalAction> {
     if mode.ended {
-        return (down && keys::is(&event.text, Named::Return)).then_some(TerminalAction::Restart);
+        let command = keybinds.command_for(KeyScope::EndedTerminal, event);
+        let starts_again = command == Some(WindowCommand::StartTerminalProgramAgain);
+        return (down && starts_again).then_some(TerminalAction::Restart);
     }
-    if let Some(act) = shortcut(event, mode) {
+    if let Some(act) = shortcut(event, mode, keybinds) {
         return down.then_some(act);
     }
     let action = match (down, event.repeat) {
@@ -71,19 +79,21 @@ pub(super) fn text_from_input_method(text: &str, mode: Mode) -> Option<TerminalA
     Some(TerminalAction::Type(Input::Key(key)))
 }
 
-/// The keys other terminals keep for themselves too.
-fn shortcut(event: &KeyEvent, mode: Mode) -> Option<TerminalAction> {
-    let (shift, ctrl) = (event.modifiers.shift, event.modifiers.control);
-    let is = |key| keys::is(&event.text, key);
+/// The keys the terminal keeps from its program, as other terminals do: the commands that the keybind layer
+/// says they call. Scrolling is left to a full-screen program, which has no history to move through.
+fn shortcut(event: &KeyEvent, mode: Mode, keybinds: &KeybindsForWindow) -> Option<TerminalAction> {
     let page = mode.rows.max(2) as isize - 1;
-    match event.text.to_lowercase().as_str() {
-        "c" if ctrl && shift => Some(TerminalAction::Copy),
-        "v" if ctrl && shift => Some(TerminalAction::Paste),
-        "o" if ctrl && shift => Some(TerminalAction::Links),
-        "f" if ctrl && shift => Some(TerminalAction::Find),
-        _ if shift && is(Named::Insert) => Some(TerminalAction::Paste),
-        _ if shift && !mode.alternate && is(Named::PageUp) => Some(TerminalAction::Scroll(-page)),
-        _ if shift && !mode.alternate && is(Named::PageDown) => Some(TerminalAction::Scroll(page)),
+    match keybinds.command_for(KeyScope::Terminal, event)? {
+        WindowCommand::CopyTerminalSelection => Some(TerminalAction::Copy),
+        WindowCommand::PasteIntoTerminal => Some(TerminalAction::Paste),
+        WindowCommand::ListTerminalLinks => Some(TerminalAction::Links),
+        WindowCommand::SearchTerminal => Some(TerminalAction::Find),
+        WindowCommand::ScrollTerminalPageUp if !mode.alternate => {
+            Some(TerminalAction::Scroll(-page))
+        }
+        WindowCommand::ScrollTerminalPageDown if !mode.alternate => {
+            Some(TerminalAction::Scroll(page))
+        }
         _ => None,
     }
 }
@@ -205,6 +215,7 @@ fn button(button: PointerEventButton) -> Option<Button> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::platform::Key as Named;
 
     const SHELL: Mode = Mode {
         ended: false,
@@ -220,6 +231,11 @@ mod tests {
         mouse: true,
         ..EDITOR
     };
+
+    /// With the default keys.
+    fn key(event: &KeyEvent, down: bool, mode: Mode) -> Option<TerminalAction> {
+        super::key(event, down, mode, &KeybindsForWindow::default())
+    }
 
     fn typed(text: impl Into<char>, shift: bool, control: bool) -> KeyEvent {
         let mut event = KeyEvent::default();
@@ -283,6 +299,27 @@ mod tests {
         );
         let interrupt = key(&typed('c', false, true), true, SHELL);
         assert!(matches!(interrupt, Some(TerminalAction::Type(_))));
+    }
+
+    #[test]
+    fn the_keys_are_the_ones_the_config_gives() {
+        let mut keybinds = cipo_keybinds::Keybinds::default();
+        keybinds.unbind_by_name("terminal", "ctrl+shift+c").unwrap();
+        keybinds
+            .bind_by_name("terminal", "alt+c", "terminal.copy_selection")
+            .unwrap();
+        let keybinds = KeybindsForWindow {
+            keybinds: std::rc::Rc::new(keybinds),
+            config_mistake: None,
+        };
+        let mut alt_c = typed('c', false, false);
+        alt_c.modifiers.alt = true;
+        assert_eq!(
+            super::key(&alt_c, true, SHELL, &keybinds),
+            Some(TerminalAction::Copy)
+        );
+        let ctrl_shift_c = super::key(&typed('C', true, true), true, SHELL, &keybinds);
+        assert!(matches!(ctrl_shift_c, Some(TerminalAction::Type(_))));
     }
 
     #[test]

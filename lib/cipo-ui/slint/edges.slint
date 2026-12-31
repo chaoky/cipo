@@ -1,6 +1,15 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { EdgeKind, EdgeRow, Hue, Keyboard, LinkList, Cipo } from "types.slint";
+import {
+    EdgeKind,
+    EdgeRow,
+    Hue,
+    Keyboard,
+    KeyScope,
+    LinkList,
+    Cipo,
+    WindowCommand,
+} from "types.slint";
 import { Icon, KindIcon, NameField, Press, Tip } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -70,16 +79,22 @@ component EdgeRowView inherits Rectangle {
         }
     }
 
+    // What the keybind layer says a key in this row calls. `control` is the part of the row with the keyboard.
     function key(event: KeyEvent, control: string) -> EventResult {
-        if (event.text == Key.UpArrow) {
+        let command = Cipo.command-for-key(KeyScope.edges-table, event);
+        if (command == WindowCommand.move-to-edge-row-above) {
             root.move(-1, control);
             return accept;
         }
-        if (event.text == Key.DownArrow) {
+        if (command == WindowCommand.move-to-edge-row-below) {
             root.move(1, control);
             return accept;
         }
-        if (event.text == Key.Escape) {
+        if (command == WindowCommand.rename-edge-kind && control == "kind" && !Cipo.read-only) {
+            Cipo.rename-kind(root.item.key);
+            return accept;
+        }
+        if (command == WindowCommand.close-edges-table) {
             Cipo.close-table();
             return accept;
         }
@@ -160,7 +175,7 @@ component EdgeRowView inherits Rectangle {
             min-width: 0;
             preferred-width: 0;
             label: root.item.kind.label;
-            more: "Double-click or press F2 to rename";
+            more: Cipo.how-to-rename(KeyScope.edges-table, WindowCommand.rename-edge-kind);
             tip-more: "";
             enabled: !Cipo.read-only;
             part: Keyboard.edge;
@@ -181,10 +196,6 @@ component EdgeRowView inherits Rectangle {
                 Cipo.rename-kind(root.item.key);
             }
             key-pressed(event) => {
-                if (event.text == Key.F2 && self.enabled) {
-                    Cipo.rename-kind(root.item.key);
-                    return accept;
-                }
                 return root.key(event, "kind");
             }
 
@@ -303,27 +314,29 @@ component SearchField inherits Rectangle {
         root.take-back();
     }
 
+    // What the keybind layer says a key in this box calls.
     function key(event: KeyEvent) -> EventResult {
-        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+        let command = Cipo.command-for-key(KeyScope.edge-picker, event);
+        if (command == WindowCommand.mark-next-edge-choice || command == WindowCommand.mark-previous-edge-choice) {
             if (root.listed) {
-                Cipo.move-mark(event.text == Key.DownArrow ? 1 : -1);
+                Cipo.move-mark(command == WindowCommand.mark-next-edge-choice ? 1 : -1);
             } else {
                 root.open();
             }
             return accept;
         }
-        if (event.text == Key.Return) {
+        if (command == WindowCommand.choose-marked-edge-choice-or-add-edge) {
             // Held down, it's still about the name before.
             if (!event.repeat) {
                 Cipo.choose-marked();
             }
             return accept;
         }
-        if (event.text == Key.Tab && root.listed && Cipo.marked >= 0) {
+        if (command == WindowCommand.choose-marked-edge-choice && root.listed && Cipo.marked >= 0) {
             Cipo.choose-marked();
             return accept;
         }
-        if (event.text == Key.Escape) {
+        if (command == WindowCommand.close-edge-choices-or-table) {
             if (root.listed) {
                 Cipo.close-list();
             } else {
@@ -331,8 +344,8 @@ component SearchField inherits Rectangle {
             }
             return accept;
         }
-        // There's no typing to undo here.
-        if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && root.text == "") {
+        // Only when there's no typing to undo here.
+        if (command == WindowCommand.undo-last-change && root.text == "") {
             if (!event.repeat) {
                 Cipo.undo();
             }
@@ -412,8 +425,9 @@ component NewEdge inherits Rectangle {
 
     height: !self.visible ? 0px : root.narrow ? 80px : 40px;
 
+    // The keys of the last row, which adds an edge, are those of the other rows that make sense here.
     function key(event: KeyEvent) -> EventResult {
-        if (event.text == Key.Escape) {
+        if (Cipo.command-for-key(KeyScope.edges-table, event) == WindowCommand.close-edges-table) {
             Cipo.close-table();
             return accept;
         }
