@@ -703,6 +703,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cipo-core",
+ "cipo-keybinds",
  "cipo-ui",
  "rex-client",
  "serde_json",
@@ -724,12 +725,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cipo-keybinds"
+version = "0.1.0"
+
+[[package]]
 name = "cipo-mock"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "cipo",
  "cipo-core",
+ "cipo-keybinds",
  "fontdue",
  "i-slint-core",
  "js-sys",

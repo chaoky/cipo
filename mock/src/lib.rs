@@ -5,6 +5,7 @@
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
+mod keybinds_from_page_address;
 mod projects_on_this_computer;
 mod rex;
 mod screen;
@@ -12,7 +13,7 @@ mod script;
 mod search;
 
 use anyhow::Result;
-use app::{App, Outside};
+use app::{App, KeybindsForWindow, Outside};
 use slint::ComponentHandle;
 use std::{
     cell::RefCell,
@@ -22,6 +23,7 @@ use std::{
 };
 
 pub use app::Message;
+pub use keybinds_from_page_address::keybinds_from_demo_text;
 
 include!(concat!(env!("OUT_DIR"), "/example.rs"));
 
@@ -37,19 +39,29 @@ pub fn start() {
         std::panic::set_hook(Box::new(|info| console::error(&info.to_string())));
         use_software_renderer_when_browser_has_no_webgl2();
     }
-    let app = open(Path::new(PROJECT)).expect("the example can't be opened");
+    #[cfg(target_arch = "wasm32")]
+    let keybinds = keybinds_from_page_address::keybinds_in_browser_address();
+    #[cfg(not(target_arch = "wasm32"))]
+    let keybinds = KeybindsForWindow::default();
+    let app =
+        open_with_keybinds(Path::new(PROJECT), keybinds).expect("the example can't be opened");
     app.window().run().expect("the window can't run");
 }
 
-/// Writes the example into `folder` and opens it, with the stand-ins. The folder that holds it gets the other
-/// projects of the made-up computer, which have sections in the sidebar.
+/// Writes the example into `folder` and opens it, with the stand-ins and the default keys. The folder that holds
+/// it gets the other projects of the made-up computer, which have sections in the sidebar.
 pub fn open(folder: &Path) -> Result<Rc<App>> {
+    open_with_keybinds(folder, KeybindsForWindow::default())
+}
+
+/// The same, with these keys.
+pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<Rc<App>> {
     write_example(folder)?;
     let root = folder.parent().unwrap_or(folder);
     projects_on_this_computer::write_projects_on_this_computer(root, folder)?;
     // One stand-in for each project, kept while the window shows another, as Rex keeps its programs running.
     let stand_ins: RefCell<BTreeMap<PathBuf, rex::Rex>> = RefCell::default();
-    let app = App::with(folder, move |ui, project| {
+    let app = App::with_keybinds(folder, keybinds, move |ui, project| {
         let mut stand_ins = stand_ins.borrow_mut();
         stand_ins.values().for_each(rex::Rex::disconnect);
         let rex = stand_ins

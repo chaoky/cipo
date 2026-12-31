@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, Cipo } from "types.slint";
+import { Keyboard, KeyScope, Cipo, WindowCommand } from "types.slint";
 import { Icon, Press } from "parts.slint";
 
 // One of the two arrows beside the terminal's search. A click leaves the keyboard with the terminal, so
@@ -202,7 +202,7 @@ export component Terminal inherits Rectangle {
 
             TerminalSearchMatchButton {
                 label: "Older match";
-                more: "Enter";
+                more: Cipo.keys-for(KeyScope.terminal-search, WindowCommand.go-to-older-terminal-match);
                 icon: @image-url("icons/up.svg");
                 clicked => {
                     Cipo.go-to-terminal-search-match(true);
@@ -211,7 +211,7 @@ export component Terminal inherits Rectangle {
 
             TerminalSearchMatchButton {
                 label: "Newer match";
-                more: "Shift+Enter";
+                more: Cipo.keys-for(KeyScope.terminal-search, WindowCommand.go-to-newer-terminal-match);
                 icon: @image-url("icons/open.svg");
                 clicked => {
                     Cipo.go-to-terminal-search-match(false);

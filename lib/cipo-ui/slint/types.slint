@@ -202,6 +202,84 @@ export struct Toast {
     more: int,
 }
 
+// Where a key was pressed, which decides what it does. The same as `KeyScope` in `cipo-keybinds`, which says
+// what each one is, and as `config.lua` names them, in snake case.
+export enum KeyScope {
+    everywhere,
+    while-dragging-card-dot,
+    while-menu-open,
+    outside-fields,
+    tree-row,
+    map-card,
+    search-field,
+    note,
+    note-editor,
+    note-block-editor,
+    name-field,
+    edges-table,
+    edge-picker,
+    menu-items,
+    button,
+    terminal,
+    terminal-search,
+    terminal-links,
+    ended-terminal,
+}
+
+// What a key asks the window to do, or `none`. The same as `WindowCommand` in `cipo-keybinds`. Where a key was
+// pressed runs the command, as a button for it does.
+export enum WindowCommand {
+    none,
+    switch-map-and-focus,
+    toggle-edges-table,
+    focus-search-field,
+    toggle-settings,
+    cancel-card-dot-drag,
+    close-menu,
+    rename-node,
+    undo-last-change,
+    move-tree-row-up,
+    move-tree-row-down,
+    move-tree-row-into-row-above,
+    move-tree-row-out-of-parent,
+    go-to-next-search-match,
+    go-to-previous-search-match,
+    clear-or-leave-search,
+    start-editing-note,
+    stop-editing-note,
+    finish-editing-note-block,
+    cancel-editing-note-block,
+    confirm-name,
+    cancel-name,
+    move-to-edge-row-above,
+    move-to-edge-row-below,
+    rename-edge-kind,
+    close-edges-table,
+    mark-next-edge-choice,
+    mark-previous-edge-choice,
+    choose-marked-edge-choice-or-add-edge,
+    choose-marked-edge-choice,
+    close-edge-choices-or-table,
+    mark-next-menu-item,
+    mark-previous-menu-item,
+    mark-first-menu-item,
+    mark-last-menu-item,
+    choose-marked-menu-item,
+    press-button,
+    copy-terminal-selection,
+    paste-into-terminal,
+    list-terminal-links,
+    search-terminal,
+    scroll-terminal-page-up,
+    scroll-terminal-page-down,
+    go-to-older-terminal-match,
+    go-to-newer-terminal-match,
+    close-terminal-search,
+    open-terminal-link-anyway,
+    close-terminal-links,
+    start-terminal-program-again,
+}
+
 // What the window shows, and what it asks for. The `app` crate fills this in.
 export global Cipo {
     // The kinds of edge, and the one that the tree and the map follow.
@@ -421,6 +499,16 @@ export global Cipo {
     in-out property <int> keyboard-turn;
     // Who had it before the toast.
     in-out property <Keyboard> before-toast;
+    // The keybind layer: the command that a key calls where it was pressed. It only names the command, and
+    // whatever has the keyboard runs it. The keys come from `config.lua`, or the defaults.
+    callback command-for-key(scope: KeyScope, event: KeyEvent) -> WindowCommand;
+    // The keys that call a command there, as tips show them: "Ctrl+Shift+E". Empty when no key does.
+    pure callback keys-for(scope: KeyScope, command: WindowCommand) -> string;
+    // "Double-click or press F2 to rename", as the keys for renaming are.
+    public pure function how-to-rename(scope: KeyScope, command: WindowCommand) -> string {
+        let keys = root.keys-for(scope, command);
+        return keys == "" ? "Double-click to rename" : "Double-click or press " + keys + " to rename";
+    }
     public function give-keyboard(to: Keyboard) {
         root.keyboard = to;
         root.keyboard-turn += 1;

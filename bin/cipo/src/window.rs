@@ -9,6 +9,8 @@ use crate::{
     edges::Field,
     edges::TableMessage,
     editing::source,
+    keybinds,
+    keybinds::KeybindsForWindow,
     projects_in_sidebar::{ProjectSectionShown, ProjectSectionsShown},
     ui,
     ui::AppWindow,
@@ -53,7 +55,7 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    pub(crate) fn new(project: &str) -> Result<Self> {
+    pub(crate) fn new(project: &str, keys: &KeybindsForWindow) -> Result<Self> {
         let window = Self {
             ui: AppWindow::new()?,
             kinds: Rc::default(),
@@ -83,6 +85,7 @@ impl Window {
         cipo.set_lines(ModelRc::from(window.lines.clone()));
         cipo.set_edges(ModelRc::from(window.edges.clone()));
         cipo.set_offers(ModelRc::from(window.offers.clone()));
+        keybinds::answer_keys_in_window(&cipo, keys);
         window.tell_what_is_there();
         window.answer_card_dot_drops();
         window.color_the_draft_again_when_the_theme_changes();

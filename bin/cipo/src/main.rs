@@ -12,7 +12,8 @@ const USAGE: &str = "usage: cipo [project folder]
        cipo mcp      Claude's tools, started by Claude Code
        cipo session  Notes which conversation is open, also started by Claude Code
        cipo turn     Notes that a conversation is in use, also started by Claude Code
-       cipo message  Says whether a message may be sent now, also started by Claude Code";
+       cipo message  Says whether a message may be sent now, also started by Claude Code
+       cipo default-config  Prints a config.lua that sets every key, to start your own from";
 const NOT_FROM_HARNESS: &str = "this isn't from the harness";
 
 fn main() -> Result<()> {
@@ -92,6 +93,10 @@ fn main() -> Result<()> {
             if let Err(reason) = runtime.block_on(cipo::check_message(&config, &receiver))? {
                 println!("{}", harness.refusal(&reason));
             }
+            Ok(())
+        }
+        Some(arg) if arg == "default-config" => {
+            print!("{}", cipo_keybinds::default_config_lua());
             Ok(())
         }
         Some(arg) if arg.to_string_lossy().starts_with('-') => bail!(USAGE),

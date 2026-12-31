@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Pattern } from "types.slint";
+import { Cipo, KeyScope, Pattern, WindowCommand } from "types.slint";
 import { Icon, Press } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -95,18 +95,20 @@ export component Menu inherits TouchArea {
         init => {
             self.focus();
         }
+        // What the keybind layer says a key in the menu calls.
         key-pressed(event) => {
-            if (event.text == Key.DownArrow) {
+            let command = Cipo.command-for-key(KeyScope.menu-items, event);
+            if (command == WindowCommand.mark-next-menu-item) {
                 root.current = mod(root.current + 1, max(1, root.count));
-            } else if (event.text == Key.UpArrow) {
+            } else if (command == WindowCommand.mark-previous-menu-item) {
                 root.current = mod(root.current + root.count - 1, max(1, root.count));
-            } else if (event.text == Key.Home) {
+            } else if (command == WindowCommand.mark-first-menu-item) {
                 root.current = 0;
-            } else if (event.text == Key.End) {
+            } else if (command == WindowCommand.mark-last-menu-item) {
                 root.current = root.count - 1;
-            } else if (event.text == Key.Tab || event.text == Key.Backtab) {
+            } else if (command == WindowCommand.close-menu) {
                 root.dismissed();
-            } else if (event.text == Key.Return || event.text == " ") {
+            } else if (command == WindowCommand.choose-marked-menu-item) {
                 if (!event.repeat) {
                     root.choose(root.current);
                 }

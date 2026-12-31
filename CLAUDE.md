@@ -37,6 +37,8 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
     (the toast), `search.rs`, `programs/` (starting and ending agents and terminals), `terminal/` (the
     terminal in Focus) and `projects_in_sidebar.rs` (a section for each project, and opening another one). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
+- `cipo-keybinds` has the commands a key can call (`commands.rs`), the scopes they run in (`scopes.rs`), the
+  default keys (`keybinds.rs`) and `config.lua` (`lua_config.rs`). It knows nothing of Slint.
 - `mcp-tools-server` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
 - `harness-client` starts and talks with the program an agent runs in. Callers go through `Harness` and never
   name Claude Code: its command line, plugin, hook input and screen are in `claude_code/`. Another harness is
@@ -64,6 +66,11 @@ Write for the reader: the flow of data should be clear at a glance.
 - `app.rs` runs that loop, and `window.rs` puts the result into Slint.
 - `editing/` holds names and texts that aren't saved yet. A message that ends typing (`ends_typing`) is
   preceded by `StopTyping`, which saves. Never drop a draft before its file has it.
+- **Keys go through the keybind layer.** A Slint handler asks `Cipo.command-for-key(scope, event)` and runs the
+  `WindowCommand` it gets, calling what a button for it would; the terminal asks `KeybindsForWindow` in Rust.
+  Never compare `event.text` with a key. A new key is a command in `commands.rs`, a line in `scopes.rs` and
+  `DEFAULT_KEYBINDS`, the same variant in `types.slint` and `keybinds.rs` in `cipo`, and a branch where it runs.
+  Tips that name a key take it from `Cipo.keys-for`, so they follow the config.
 - `Cipo.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.

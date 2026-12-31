@@ -3,9 +3,9 @@ use crate::{
     Config, programs, terminal::Pane, terminal::Unreadable, watch::watch, window::terminal_theme,
 };
 use crate::{
-    backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model,
-    programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow, update::Effect,
-    update::Failed, update::Message, update::update, view::view, window::Window,
+    backend::Rex, backend::Screen, editing::Save, keybinds::KeybindsForWindow, model::Closing,
+    model::Model, programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow,
+    update::Effect, update::Failed, update::Message, update::update, view::view, window::Window,
 };
 use anyhow::Result;
 use cipo_core::{
@@ -150,12 +150,20 @@ impl App {
     /// Builds the window without showing it, connected to Rex.
     #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        Self::with(&config.project.clone(), move |ui, project| {
+        let keybinds = KeybindsForWindow::from_config_file(config.keybinds_config_file.as_deref());
+        let keybinds_for_terminal = keybinds.clone();
+        Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
             let config = config.for_project(project);
+            let keybinds_for_terminal = keybinds_for_terminal.clone();
             let ask = programs::start(config.clone(), terminal_theme(ui), tell);
-            let pane = Rc::new(Pane::new(ui.as_weak(), ask.clone(), |event| {
-                post(|app| app.terminal_event(event));
-            }));
+            let pane = Rc::new(Pane::new(
+                ui.as_weak(),
+                ask.clone(),
+                keybinds_for_terminal,
+                |event| {
+                    post(|app| app.terminal_event(event));
+                },
+            ));
             let (harness, harness_folder) = (config.harness, config.harness_folder);
             Outside {
                 rex: Box::new(Real {
@@ -169,13 +177,23 @@ impl App {
         })
     }
 
-    /// Builds the window without showing it, connected to what `connect` gives.
+    /// Builds the window without showing it, connected to what `connect` gives, with the default keys.
     pub fn with(
         project: &Path,
         connect: impl Fn(&AppWindow, &Path) -> Outside + 'static,
     ) -> Result<Rc<Self>> {
-        let model = Model::new(store::load(project)?);
-        let window = Window::new(&model.project.name())?;
+        Self::with_keybinds(project, KeybindsForWindow::default(), connect)
+    }
+
+    /// The same, with these keys.
+    pub fn with_keybinds(
+        project: &Path,
+        keybinds: KeybindsForWindow,
+        connect: impl Fn(&AppWindow, &Path) -> Outside + 'static,
+    ) -> Result<Rc<Self>> {
+        let mut model = Model::new(store::load(project)?);
+        model.problems.keybinds_config = keybinds.config_mistake.clone();
+        let window = Window::new(&model.project.name(), &keybinds)?;
         let outside = connect(&window.ui, project);
         let app = Rc::new(Self {
             project: RefCell::new(project.to_owned()),
