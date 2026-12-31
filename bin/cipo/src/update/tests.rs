@@ -1023,3 +1023,91 @@ fn a_card_that_is_dragged_stays_where_it_was_let_go() {
     update(&mut model, far);
     assert!(card(&model, "mail").2 > width, "the map grows to hold it");
 }
+
+#[test]
+fn undoing_a_row_moved_to_the_top_level_takes_its_pin_off_too() {
+    let mut model = sample();
+    let rows: Vec<_> = layout::rows(&model.tree(), &model.collapsed)
+        .into_iter()
+        .map(|row| row.key)
+        .collect();
+    let key = rows
+        .iter()
+        .find(|key| key.split('/').count() == 2)
+        .expect("bike-shop has a row under a root")
+        .clone();
+    let way: Vec<String> = key.split('/').map(String::from).collect();
+    let (source, moved_node) = (&way[0], &way[1]);
+    // The pins are saved, so what's loaded after each change keeps them.
+    let with_its_edge = model.project.clone();
+    let to_the_top_level = Drop {
+        at: 0.0,
+        levels_moved_sideways: -10,
+        ctrl: false,
+    };
+    let effects = update(&mut model, Message::DropRow(key.clone(), to_the_top_level));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Apply(Command::RemoveEdge(_)))),
+        "{effects:?}"
+    );
+    assert!(model.local.is_pinned(moved_node));
+
+    let mut without_its_edge = with_its_edge.clone();
+    let source_node = without_its_edge
+        .nodes
+        .iter_mut()
+        .find(|node| &node.id == source)
+        .unwrap();
+    source_node.edges.retain(|edge| &edge.to != moved_node);
+    let removed = made(
+        &model,
+        Verb::RemoveEdge,
+        source,
+        LoadedProject {
+            local: model.local.clone(),
+            ..loaded(without_its_edge)
+        },
+    );
+    update(&mut model, removed);
+    assert!(
+        model.local.is_pinned(moved_node),
+        "still pinned after the drop"
+    );
+
+    let change = UndoableChange {
+        id: 1,
+        by: Actor::User,
+        did: Verb::RemoveEdge,
+        node: source.clone(),
+        title: String::new(),
+        detail: None,
+    };
+    let Message::Applied(done) = made(
+        &model,
+        Verb::Undo,
+        source,
+        LoadedProject {
+            local: model.local.clone(),
+            ..loaded(with_its_edge)
+        },
+    ) else {
+        unreachable!()
+    };
+    let effects = update(&mut model, Message::Undone(change, done));
+    assert!(
+        !model.local.is_pinned(moved_node),
+        "the pin went with the undo"
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::SavePins))
+    );
+    let rows_now = layout::rows(&model.tree(), &model.collapsed);
+    assert!(
+        rows_now.into_iter().any(|row| row.key == key),
+        "back where it was"
+    );
+}

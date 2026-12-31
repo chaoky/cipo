@@ -8,8 +8,10 @@
 
 pub(crate) mod from_card_dot;
 
-use crate::{model::Model, update::Effect};
+use crate::model::{Model, PinFromMovingRowToTheTopLevel};
+use crate::update::Effect;
 use cipo_core::{Command, EdgeDirection, EdgeMove, Link, Moved, NewEdge, OtherEnd, clock, layout};
+use cipo_core::{UndoableChange, Verb};
 use std::collections::{HashMap, HashSet};
 
 /// Alt with an arrow key.
@@ -74,6 +76,9 @@ pub(crate) fn dropped(model: &mut Model, key: &str, drop: Drop) -> Vec<Effect> {
     if let Some(node) = &landing.pins_node_at_the_top {
         // As `New node` pins a node that has no edge into it, so that it isn't lost among the loose ones.
         model.local.pin(node, clock::seconds(), true);
+        if let Some(Command::RemoveEdge(removed)) = &landing.command {
+            remember_pin_from_moving_row_to_the_top_level(model, node, &removed.from);
+        }
     }
     if let Some(node) = &landing.unpins_node {
         model.local.unpin(node);
@@ -83,6 +88,52 @@ pub(crate) fn dropped(model: &mut Model, key: &str, drop: Drop) -> Vec<Effect> {
     }
     effects.extend(landing.command.map(Effect::Apply));
     effects
+}
+
+/// How many rows moved to the top level are remembered, so that undoing one takes its pin off.
+const REMEMBERED_PINS_FROM_MOVING_ROWS_TO_THE_TOP_LEVEL: usize = 20;
+
+fn remember_pin_from_moving_row_to_the_top_level(
+    model: &mut Model,
+    pinned_node: &str,
+    source: &str,
+) {
+    let remembered = &mut model.pins_from_moving_rows_to_the_top_level;
+    remembered.retain(|pin| pin.pinned_node != pinned_node);
+    remembered.push(PinFromMovingRowToTheTopLevel {
+        pinned_node: pinned_node.into(),
+        source_that_lost_its_edge: source.into(),
+    });
+    let too_many = remembered
+        .len()
+        .saturating_sub(REMEMBERED_PINS_FROM_MOVING_ROWS_TO_THE_TOP_LEVEL);
+    remembered.drain(..too_many);
+}
+
+/// The edge that a row lost when it was dragged to the top level is back, through Undo, so its pin goes too and
+/// the row is back where it was. Only while the node is still pinned and its source leads to it again.
+pub(crate) fn unpin_row_moved_to_the_top_level_once_its_edge_is_back(
+    model: &mut Model,
+    change: &UndoableChange,
+) -> Option<Effect> {
+    if change.did != Verb::RemoveEdge {
+        return None;
+    }
+    let source = model.project.get(&change.node)?;
+    let led_to_again = |pin: &PinFromMovingRowToTheTopLevel| {
+        pin.source_that_lost_its_edge == change.node
+            && source.edges.iter().any(|edge| edge.to == pin.pinned_node)
+    };
+    let at = model
+        .pins_from_moving_rows_to_the_top_level
+        .iter()
+        .rposition(led_to_again)?;
+    let pin = model.pins_from_moving_rows_to_the_top_level.remove(at);
+    if !model.local.is_pinned(&pin.pinned_node) {
+        return None;
+    }
+    model.local.unpin(&pin.pinned_node);
+    Some(Effect::SavePins)
 }
 
 /// The line that the tree shows while a row is dragged: against one row, indented to the level that the dragged row
