@@ -4,9 +4,11 @@ import {
     BlockKind,
     TextAfterMarkdownKey,
     Keyboard,
+    KeyScope,
     Cipo,
     MarkdownKeyEffect,
     TextBlock,
+    WindowCommand,
 } from "types.slint";
 import { Icon, Press } from "parts.slint";
 
@@ -160,7 +162,7 @@ component SectionHandle inherits Rectangle {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(event) => {
-            if (event.text == Key.Escape && root.dragging) {
+            if (root.dragging && Cipo.command-for-key(KeyScope.while-dragging-note-block, event) == WindowCommand.cancel-note-block-drag) {
                 root.cancelled = true;
                 root.stop-dragging();
                 return accept;
@@ -548,7 +550,7 @@ component Editor inherits ScrollView {
                 }
             }
             key-pressed(event) => {
-                if (event.text == Key.Escape) {
+                if (Cipo.command-for-key(KeyScope.note-editor, event) == WindowCommand.stop-editing-note) {
                     Cipo.text-done();
                     return accept;
                 }
@@ -629,7 +631,8 @@ export component Document inherits Rectangle {
             self.by-tab = reason == FocusReason.tab-navigation;
         }
         key-pressed(event) => {
-            if (Cipo.editable && !Cipo.writing && !event.repeat && (event.text == Key.Return || event.text == Key.F2)) {
+            let command = Cipo.command-for-key(KeyScope.note, event);
+            if (command == WindowCommand.start-editing-note && Cipo.editable && !Cipo.writing && !event.repeat) {
                 Cipo.edit-text();
                 return accept;
             }

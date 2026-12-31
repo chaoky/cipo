@@ -1,6 +1,6 @@
 import { SpinBox, CheckBox, ScrollView } from "std-widgets.slint";
 import { ColorThemeChoice, Theme } from "theme.slint";
-import { Cipo, EdgeKind, Hue } from "types.slint";
+import { Cipo, EdgeKind, Hue, KeyScope, WindowCommand } from "types.slint";
 import { Press } from "parts.slint";
 import { Sample } from "lines.slint";
 
@@ -295,7 +295,7 @@ export component Settings inherits TouchArea {
                         width: 90px;
                         height: 34px;
                         label: "Close";
-                        more: "Escape";
+                        more: Cipo.keys-for(KeyScope.while-menu-open, WindowCommand.close-menu);
                         tip-more: "";
                         part-key: "settings-close";
                         border-radius: 8px;

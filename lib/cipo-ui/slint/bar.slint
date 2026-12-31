@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, Cipo } from "types.slint";
+import { Keyboard, KeyScope, Cipo, WindowCommand } from "types.slint";
 import { IconButton, KindIcon, NameField, Press } from "parts.slint";
 import { Meter } from "meter.slint";
 
@@ -32,7 +32,7 @@ export component Bar inherits Rectangle {
 
         if Cipo.has-selection || root.naming: title := Press {
             label: Cipo.selected.title;
-            more: Cipo.read-only ? "" : "Double-click or press F2 to rename";
+            more: Cipo.read-only ? "" : Cipo.how-to-rename(KeyScope.outside-fields, WindowCommand.rename-node);
             tip-more: "";
             part: Keyboard.title;
             horizontal-stretch: root.naming ? 1 : 0;
@@ -168,7 +168,7 @@ export component Bar inherits Rectangle {
 
         IconButton {
             label: !Cipo.has-selection ? "Select a node first" : Cipo.table ? "Hide edges" : "Show edges";
-            more: "Ctrl+Shift+E";
+            more: Cipo.keys-for(KeyScope.everywhere, WindowCommand.toggle-edges-table);
             tip-more: self.enabled ? self.more : "";
             icon: @image-url("icons/edges.svg");
             enabled: Cipo.has-selection;
@@ -180,7 +180,7 @@ export component Bar inherits Rectangle {
 
         IconButton {
             label: !Cipo.has-selection ? "Select a node first" : Cipo.focus ? "Back to the map" : "Focus on this node";
-            more: "Ctrl+Shift+Space";
+            more: Cipo.keys-for(KeyScope.everywhere, WindowCommand.switch-map-and-focus);
             tip: !self.enabled ? self.label : Cipo.focus ? "Map" : "Focus";
             tip-more: self.enabled ? self.more : "";
             icon: @image-url("icons/map.svg");

@@ -1,6 +1,7 @@
 //! Draws the mock into PNG files, without a display: `cargo run --bin shot -- <out dir>`.
 //! Each picture is the window after a few clicks, listed in `STEPS`.
 //! The window is 1280 × 800 unless `CIPO_MOCK_SHOT_WINDOW_SIZE` names another size, such as `560x320`.
+//! `CIPO_MOCK_SHOT_DEMO_KEYBINDS` changes the keys, as `?demo-keybinds=` does in a page's address.
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -100,12 +101,25 @@ mod shot {
             ),
             ("11-search-older-match", vec![enter]),
             ("12-search-kept-in-another-terminal", vec![open("card")]),
+            // Through the keybind layer: the settings' key, then Escape while a dialog is open.
             (
-                "13-note-blocks-that-drag-by-their-dots",
+                "13-settings-by-their-key",
+                vec![Act::Press(vec![Key::Control], ",")],
+            ),
+            (
+                "14-settings-closed-by-escape",
+                vec![Act::Press(vec![], "\u{1b}")],
+            ),
+            (
+                "15-search-by-its-key",
+                vec![Act::Press(vec![Key::Control], "k")],
+            ),
+            (
+                "16-note-blocks-that-drag-by-their-dots",
                 vec![Act::OpenDemoNote("try-the-editor")],
             ),
             (
-                "14-note-source-after-a-double-click",
+                "17-note-source-after-a-double-click",
                 vec![Act::Send(Box::new(Message::EditText(None)))],
             ),
         ]
@@ -155,8 +169,11 @@ mod shot {
         };
         slint::platform::set_platform(Box::new(platform)).unwrap();
         let folder = tempfile::tempdir().unwrap();
+        // Keys as a page's address gives them, to see what a config would change.
+        let demo_keybinds = std::env::var("CIPO_MOCK_SHOT_DEMO_KEYBINDS").unwrap_or_default();
+        let keybinds = cipo_mock::keybinds_from_demo_text(&demo_keybinds);
         let project = folder.path().join("bike-shop");
-        let app = cipo_mock::open(&project).unwrap();
+        let app = cipo_mock::open_with_keybinds(&project, keybinds).unwrap();
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps() {

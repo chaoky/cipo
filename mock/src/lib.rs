@@ -5,17 +5,19 @@
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
+mod keybinds_from_page_address;
 mod rex;
 mod screen;
 mod script;
 mod search;
 
 use anyhow::Result;
-use app::{App, Outside};
+use app::{App, KeybindsForWindow, Outside};
 use slint::ComponentHandle;
 use std::{path::Path, rc::Rc};
 
 pub use app::Message;
+pub use keybinds_from_page_address::keybinds_from_demo_text;
 
 include!(concat!(env!("OUT_DIR"), "/example.rs"));
 
@@ -31,7 +33,12 @@ pub fn start() {
         std::panic::set_hook(Box::new(|info| console::error(&info.to_string())));
         use_software_renderer_when_browser_has_no_webgl2();
     }
-    let app = open(Path::new(PROJECT)).expect("the example can't be opened");
+    #[cfg(target_arch = "wasm32")]
+    let keybinds = keybinds_from_page_address::keybinds_in_browser_address();
+    #[cfg(not(target_arch = "wasm32"))]
+    let keybinds = KeybindsForWindow::default();
+    let app =
+        open_with_keybinds(Path::new(PROJECT), keybinds).expect("the example can't be opened");
     #[cfg(target_arch = "wasm32")]
     if let Some(note) = demo_note_in_address(&address_query()) {
         open_demo_note_as_it_looks(&app, Path::new(PROJECT), note)
@@ -72,11 +79,16 @@ fn address_query() -> String {
         .unwrap_or_default()
 }
 
-/// Writes the example into `folder` and opens it, with the stand-ins.
+/// Writes the example into `folder` and opens it, with the stand-ins and the default keys.
 pub fn open(folder: &Path) -> Result<Rc<App>> {
+    open_with_keybinds(folder, KeybindsForWindow::default())
+}
+
+/// The same, with these keys.
+pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<Rc<App>> {
     write_example(folder)?;
     let rex = rex::Rex::new(folder);
-    let app = App::with(folder, |ui| Outside {
+    let app = App::with_keybinds(folder, keybinds, |ui| Outside {
         rex: Box::new(rex.clone()),
         screen: Rc::new(screen::Screen::new(ui.as_weak(), rex.clone())),
     })?;
