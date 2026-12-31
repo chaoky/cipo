@@ -80,51 +80,77 @@ fn centre_of(element: &ElementHandle) -> LogicalPosition {
     LogicalPosition::new(at.x + size.width / 2., at.y + size.height / 2.)
 }
 
+fn distance(from: LogicalPosition, to: LogicalPosition) -> f32 {
+    ((from.x - to.x).powi(2) + (from.y - to.y).powi(2)).sqrt()
+}
+
 #[test]
-fn a_dragged_card_shows_where_it_would_land_until_it_is_let_go() {
+fn a_held_card_moves_with_the_pointer_and_stays_where_it_is_let_go() {
     let shop = open();
     let alpha = shop.card_centre("Alpha");
-    let below = LogicalPosition::new(alpha.x, alpha.y + 300.);
+    let below = LogicalPosition::new(alpha.x + 40., alpha.y + 300.);
     shop.drag_card("Alpha", below);
-    assert!(shop.cipo().get_card_drag_landing().shown);
+    // It may line up with a card nearby, which moves it a few pixels from the hand at most.
+    let held = shop.card_centre("Alpha");
+    assert!(
+        distance(held, below) < 20.,
+        "the card itself is under the hand: {held:?} by {below:?}"
+    );
+    assert!(
+        !shop.cipo().get_card_drag_landing().shown,
+        "nothing is in the way, so nothing else is drawn"
+    );
     shop.let_go(below);
+    assert!(distance(shop.card_centre("Alpha"), held) < 1.);
+}
+
+#[test]
+fn a_card_held_over_another_shows_the_free_spot_where_it_will_come_to_rest() {
+    let shop = open();
+    let beta = shop.card_centre("Beta");
+    shop.drag_card("Alpha", beta);
+    assert!(shop.cipo().get_card_drag_landing().shown);
+    shop.let_go(beta);
     assert!(!shop.cipo().get_card_drag_landing().shown);
+    assert!(
+        distance(shop.card_centre("Alpha"), shop.card_centre("Beta")) > 30.,
+        "it comes to rest off the other card"
+    );
 }
 
 #[test]
 fn holding_a_dragged_card_at_the_edge_of_a_map_wider_than_its_view_scrolls_the_map() {
     let shop = Shop::open_zoomed_in_past_the_view();
-    // Held at the right edge, below the cards' row, where nothing is in the way: where it would land is only a
-    // matter of how far it has gone over the map.
+    // Held at the right edge, below the cards' row, where nothing is in the way.
     let alpha = shop.card_centre("Alpha");
     let right_edge = shop.right_edge_of_map_beside("Alpha");
     let below_the_cards_at_the_right_edge = LogicalPosition::new(right_edge.x, alpha.y + 200.);
     let empty_before = shop.card_centre("Empty");
     shop.drag_card("Alpha", below_the_cards_at_the_right_edge);
-    let landing_before_scrolling = shop.cipo().get_card_drag_landing();
-    // The hand stays still: the map moves under it by itself.
+    let held_before_scrolling = shop.card_centre("Alpha");
+    // The hand stays still: the map moves under it by itself, and the card stays under the hand.
     shop.wait_frames(30);
     let empty_scrolled = shop.card_centre("Empty");
     assert!(
         empty_scrolled.x < empty_before.x - 20.,
         "the map scrolls left, from {empty_before:?} to {empty_scrolled:?}"
     );
-    let landing_after_scrolling = shop.cipo().get_card_drag_landing();
+    let held_after_scrolling = shop.card_centre("Alpha");
     assert!(
-        landing_after_scrolling.x > landing_before_scrolling.x,
-        "the card has gone further over the map, and its outline with it: from {} to {}",
-        landing_before_scrolling.x,
-        landing_after_scrolling.x
+        distance(held_after_scrolling, held_before_scrolling) < 20.,
+        "the card stays under the hand while the map goes by: from {held_before_scrolling:?} to \
+         {held_after_scrolling:?}"
     );
 
-    // Let go there, it lands under the hand, not where the map was before it scrolled.
+    // Let go there, it lands where it was held, not where the map was before it scrolled. Measured at once, because
+    // the map then glides to show all of it.
     shop.wait_frames(200);
+    let held = shop.card_centre("Alpha");
     shop.let_go(below_the_cards_at_the_right_edge);
-    shop.wait_frames(10);
-    let alpha_after = shop.card_centre("Alpha");
+    let landed = shop.card_centre("Alpha");
     assert!(
-        (alpha_after.x - right_edge.x).abs() < 60.,
-        "it lands under the hand: {alpha_after:?} by {right_edge:?}"
+        distance(landed, held) < 30.,
+        "it lands where it was held: {landed:?} by {held:?}"
     );
 }
 

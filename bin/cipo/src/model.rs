@@ -30,8 +30,9 @@ pub(crate) struct Model {
     /// When the window last looked. Changes with a higher ID are news.
     pub at: u64,
     pub notice: Option<Notice>,
-    /// Where the card that's being dragged on the map would land if it were let go now.
-    pub card_drag_landing: Option<TopLeftCorner>,
+    /// The card that's being dragged on the map, if one is: where it's drawn under the pointer, and where it would
+    /// come to rest if it were let go now.
+    pub card_being_dragged: Option<CardBeingDragged>,
     pub problems: Problems,
     /// The nodes that have a program, as Rex last told.
     pub programs: BTreeMap<String, ObservedActivity>,
@@ -63,6 +64,14 @@ pub(crate) struct Model {
     /// An edge that the user has just added, for the tree to show.
     pub born: Option<Link>,
     pub closing: Closing,
+}
+
+/// A card held on the map: it follows the pointer, lined up as it goes, and comes to rest off the other cards.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CardBeingDragged {
+    pub node: String,
+    pub drawn_at: TopLeftCorner,
+    pub comes_to_rest_at: TopLeftCorner,
 }
 
 /// Whether the window may close.
@@ -159,7 +168,7 @@ impl Model {
             undo,
             at,
             notice: None,
-            card_drag_landing: None,
+            card_being_dragged: None,
             programs: BTreeMap::new(),
             auto_sleep: Default::default(),
             transcripts: BTreeSet::new(),

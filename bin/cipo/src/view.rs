@@ -127,8 +127,11 @@ pub(crate) struct Map {
     pub lines: Vec<MapLine>,
     /// For the menu of kinds that opens when a card's dot is let go on another card.
     pub new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop,
-    /// Where the card that's being dragged would land if it were let go now.
+    /// Where the card that's being dragged would come to rest if it were let go now, when that isn't where it's
+    /// drawn under the pointer: it's over another card, so it would go to the free spot beside it.
     pub card_drag_landing: Option<TopLeftCorner>,
+    /// The card that's held, drawn on top of the others.
+    pub card_held_on_map: Option<String>,
 }
 
 pub enum Focus {
@@ -170,6 +173,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
     let loose = layout::loose_rows(&tree);
     let selected = selected_row(model, rows.iter().chain(&loose));
     let map = layout::placed(layout::map(&graph, &model.collapsed), &model.local.places);
+    let map = with_card_being_dragged_under_the_pointer(map, model);
     let kinds = kinds(model);
     let followed = kinds
         .iter()
@@ -434,6 +438,24 @@ fn lines(model: &Model, map: &layout::Map) -> Vec<MapLine> {
     lines.into_iter().map(line).collect()
 }
 
+/// The card that's held is drawn where the pointer has it, with its lines, instead of in its place.
+fn with_card_being_dragged_under_the_pointer(mut map: layout::Map, model: &Model) -> layout::Map {
+    let Some(dragged) = &model.card_being_dragged else {
+        return map;
+    };
+    if let Some(card) = map.cards.iter_mut().find(|card| card.id == dragged.node) {
+        (card.x, card.y) = (dragged.drawn_at.x, dragged.drawn_at.y);
+    }
+    map
+}
+
+fn dragged_card_comes_to_rest_where_drawn(model: &Model) -> bool {
+    model.card_being_dragged.as_ref().is_none_or(|dragged| {
+        let (drawn, rest) = (dragged.drawn_at, dragged.comes_to_rest_at);
+        (drawn.x - rest.x).abs() < 1. && (drawn.y - rest.y).abs() < 1.
+    })
+}
+
 fn map(model: &Model, inside: &Descendants, map: layout::Map) -> Map {
     Map {
         width: map.width,
@@ -445,7 +467,15 @@ fn map(model: &Model, inside: &Descendants, map: layout::Map) -> Map {
             .filter_map(|place| Some(card(model, inside, model.project.get(&place.id)?, place)))
             .collect(),
         new_edge_rules_for_card_dot_drop: NewEdgeRulesForCardDotDrop::from_model(model),
-        card_drag_landing: model.card_drag_landing,
+        card_drag_landing: model
+            .card_being_dragged
+            .as_ref()
+            .map(|dragged| dragged.comes_to_rest_at)
+            .filter(|_| !dragged_card_comes_to_rest_where_drawn(model)),
+        card_held_on_map: model
+            .card_being_dragged
+            .as_ref()
+            .map(|dragged| dragged.node.clone()),
     }
 }
 

@@ -1,7 +1,8 @@
 //! Cards that the user has dragged somewhere on the map themselves. A card that's let go near another one lines
 //! up with it, as on Obsidian's Canvas, and no card ever comes to rest over another one. Holding Shift while
 //! letting go keeps it out of line, but still off the other cards. Ctrl stays for adding, as on rows of the tree.
-//! While a card is dragged, the same rules show where it would land.
+//! While a card is dragged, it follows the pointer and lines up as it goes; only where it would land on another
+//! card does the map show the free spot beside it where it will come to rest.
 
 use super::layout::{CARD, Card};
 
@@ -37,14 +38,24 @@ pub fn resting_place_of_dropped_card(
     other_cards: &[Card],
     how: HowADroppedCardIsPlaced,
 ) -> TopLeftCorner {
+    let drawn_at = place_of_card_while_it_is_dragged(wanted, other_cards, how);
+    nearest_place_covering_no_card(drawn_at, other_cards)
+}
+
+/// Where a card is drawn while it's still held: under the pointer, lined up with a card nearby unless Shift is held,
+/// and never above or left of the map. Unlike where it comes to rest, it may cover another card for a moment.
+pub fn place_of_card_while_it_is_dragged(
+    wanted: TopLeftCorner,
+    other_cards: &[Card],
+    how: HowADroppedCardIsPlaced,
+) -> TopLeftCorner {
     let wanted = inside_the_map(wanted);
-    let lined_up = match how {
+    match how {
         HowADroppedCardIsPlaced::LinedUpWithNearbyCards => {
             lined_up_with_nearby_cards(wanted, other_cards)
         }
         HowADroppedCardIsPlaced::ExactlyWhereLetGo => wanted,
-    };
-    nearest_place_covering_no_card(lined_up, other_cards)
+    }
 }
 
 /// The cards that the user has put somewhere themselves, as in `places`, are moved off the laid out cards and off
@@ -243,6 +254,33 @@ mod tests {
             HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
         );
         assert_eq!(rest, wanted);
+    }
+
+    #[test]
+    fn a_held_card_lines_up_as_it_moves_but_may_cover_another_until_it_is_let_go() {
+        let others = [card_at("a", 100., 100.)];
+        let close_to_its_line = corner(400., 107.);
+        let how = HowADroppedCardIsPlaced::LinedUpWithNearbyCards;
+        assert_eq!(
+            place_of_card_while_it_is_dragged(close_to_its_line, &others, how),
+            corner(400., 100.)
+        );
+        let over_it = corner(110., 110.);
+        let drawn_at = place_of_card_while_it_is_dragged(over_it, &others, how);
+        assert_eq!(
+            drawn_at,
+            corner(100., 100.),
+            "lined up onto it, covering it"
+        );
+        assert_ne!(
+            resting_place_of_dropped_card(over_it, &others, how),
+            drawn_at
+        );
+        let exactly = HowADroppedCardIsPlaced::ExactlyWhereLetGo;
+        assert_eq!(
+            place_of_card_while_it_is_dragged(over_it, &others, exactly),
+            over_it
+        );
     }
 
     #[test]

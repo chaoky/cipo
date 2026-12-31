@@ -1114,8 +1114,63 @@ fn back_to_layout_is_offered_only_for_a_card_placed_by_hand_and_puts_it_back() {
     assert!(!offers_back_to_layout(&mut model));
 }
 
+/// Where the window draws the card, which is under the pointer while it's held.
+fn card_drawn_on_map(model: &Model, id: &str) -> (f32, f32) {
+    let map = crate::view::view(model).map;
+    let card = map
+        .cards
+        .into_iter()
+        .find(|card| card.node.id == id)
+        .unwrap();
+    (card.x, card.y)
+}
+
 #[test]
-fn a_card_that_is_being_dragged_shows_where_it_would_land_and_lands_there() {
+fn a_held_card_follows_the_pointer_lined_up_and_shows_no_outline_where_nothing_is_in_the_way() {
+    let mut model = sample();
+    // Over to the column of the "pay" card, between it and the card below it, where there's room.
+    let (other_x, other_y, _) = card_on_map(&model, "pay");
+    let (x, y, _) = card_on_map(&model, "mail");
+    let between_it_and_the_card_below = other_y + 116. - y;
+    update(
+        &mut model,
+        Message::CardDragged {
+            node: "mail".into(),
+            dx: other_x - x + 7.,
+            dy: between_it_and_the_card_below,
+            how: HowADroppedCardIsPlaced::LinedUpWithNearbyCards,
+        },
+    );
+    assert_eq!(
+        card_drawn_on_map(&model, "mail"),
+        (other_x, y + between_it_and_the_card_below),
+        "drawn under the pointer, lined up under the other card as it goes"
+    );
+    assert_eq!(
+        crate::view::view(&model).map.card_drag_landing,
+        None,
+        "it comes to rest where it's drawn, so nothing else is shown"
+    );
+    assert_eq!(card_on_map(&model, "mail").0, x, "nothing is placed yet");
+
+    update(
+        &mut model,
+        Message::CardDragged {
+            node: "mail".into(),
+            dx: other_x - x + 7.,
+            dy: between_it_and_the_card_below,
+            how: HowADroppedCardIsPlaced::ExactlyWhereLetGo,
+        },
+    );
+    assert_eq!(
+        card_drawn_on_map(&model, "mail"),
+        (other_x + 7., y + between_it_and_the_card_below),
+        "with Shift held it moves freely"
+    );
+}
+
+#[test]
+fn a_card_held_over_another_shows_where_it_would_come_to_rest_and_comes_to_rest_there() {
     let mut model = sample();
     let (other_x, other_y, _) = card_on_map(&model, "cart");
     let (x, y, _) = card_on_map(&model, "mail");
@@ -1129,9 +1184,15 @@ fn a_card_that_is_being_dragged_shows_where_it_would_land_and_lands_there() {
         update(&mut model, onto_the_other).is_empty(),
         "nothing is saved yet"
     );
-    let landing = model
+    assert_eq!(
+        card_drawn_on_map(&model, "mail"),
+        (other_x, other_y),
+        "it's drawn over the other card while it's held"
+    );
+    let landing = crate::view::view(&model)
+        .map
         .card_drag_landing
-        .expect("it shows where it would land");
+        .expect("it shows where it would come to rest");
     assert_ne!(
         (landing.x, landing.y),
         (other_x, other_y),
@@ -1140,7 +1201,7 @@ fn a_card_that_is_being_dragged_shows_where_it_would_land_and_lands_there() {
     assert_eq!(
         card_on_map(&model, "mail").0,
         x,
-        "the card stays put until let go"
+        "nothing is placed until it's let go"
     );
     update(
         &mut model,
@@ -1153,12 +1214,14 @@ fn a_card_that_is_being_dragged_shows_where_it_would_land_and_lands_there() {
     );
     let (new_x, new_y, _) = card_on_map(&model, "mail");
     assert_eq!((new_x, new_y), (landing.x.round(), landing.y.round()));
-    assert_eq!(model.card_drag_landing, None, "letting go hides it");
+    assert_eq!(model.card_being_dragged, None, "letting go ends the drag");
+    assert_eq!(card_drawn_on_map(&model, "mail"), (new_x, new_y));
 }
 
 #[test]
-fn a_card_drag_that_is_cancelled_hides_where_it_would_land() {
+fn a_card_drag_that_is_cancelled_puts_the_card_back_where_it_was() {
     let mut model = sample();
+    let before = card_drawn_on_map(&model, "mail");
     update(
         &mut model,
         Message::CardDragged {
@@ -1168,9 +1231,10 @@ fn a_card_drag_that_is_cancelled_hides_where_it_would_land() {
             how: HowADroppedCardIsPlaced::ExactlyWhereLetGo,
         },
     );
-    assert!(model.card_drag_landing.is_some());
+    assert_ne!(card_drawn_on_map(&model, "mail"), before);
     assert!(update(&mut model, Message::CardDragCancelled).is_empty());
-    assert_eq!(model.card_drag_landing, None);
+    assert_eq!(model.card_being_dragged, None);
+    assert_eq!(card_drawn_on_map(&model, "mail"), before);
     assert!(model.local.places.is_empty(), "nothing was placed");
 }
 

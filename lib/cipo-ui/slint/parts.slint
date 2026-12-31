@@ -156,7 +156,10 @@ export component Press inherits Rectangle {
     touch := TouchArea {
         // It has gone further than a slip of the hand since the button went down.
         property <bool> is-dragged-past-a-slip;
-        property <bool> is-past-a-slip: max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 12px;
+        // Measured in the window, not on the part, because a part that follows the hand stays under it.
+        property <length> pressed-window-x;
+        property <length> pressed-window-y;
+        property <bool> is-past-a-slip: max(abs(self.absolute-position.x + self.mouse-x - self.pressed-window-x), abs(self.absolute-position.y + self.mouse-y - self.pressed-window-y)) > 12px;
         mouse-cursor: root.enabled ? pointer : not-allowed;
         pointer-event(event) => {
             if (!root.draggable) {
@@ -164,6 +167,8 @@ export component Press inherits Rectangle {
             }
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                 self.is-dragged-past-a-slip = false;
+                self.pressed-window-x = self.absolute-position.x + self.mouse-x;
+                self.pressed-window-y = self.absolute-position.y + self.mouse-y;
             } else if (event.kind == PointerEventKind.move && self.pressed && self.is-past-a-slip) {
                 self.is-dragged-past-a-slip = true;
                 root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, event.modifiers, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);

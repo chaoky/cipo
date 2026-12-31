@@ -382,6 +382,7 @@ impl Window {
             },
             None => ui::CardDragLanding::default(),
         });
+        cipo.set_card_held_on_map(map.card_held_on_map.unwrap_or_default().into());
         *self.new_edge_rules_for_card_dot_drop.borrow_mut() = map.new_edge_rules_for_card_dot_drop;
     }
 

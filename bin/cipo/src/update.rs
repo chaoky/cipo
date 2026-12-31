@@ -12,6 +12,7 @@ use crate::{
     editing::update::{
         edit_text, leave_name, rename, save, saved, start_naming, stop_typing, tick, use_done,
     },
+    model::CardBeingDragged,
     model::Closing,
     model::LostName,
     model::Model,
@@ -22,7 +23,8 @@ use crate::{
     search, undo_toast,
 };
 use cipo_core::hand_placed_cards::{
-    HowADroppedCardIsPlaced, TopLeftCorner, resting_place_of_dropped_card,
+    HowADroppedCardIsPlaced, TopLeftCorner, place_of_card_while_it_is_dragged,
+    resting_place_of_dropped_card,
 };
 use cipo_core::{
     AppliedChange, Collapsed, Command, Effect as Outside, FileProblem, Graph, Kind, LoadedProject,
@@ -402,9 +404,9 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             return place_card(model, node, dx, dy, how);
         }
         Message::CardDragged { node, dx, dy, how } => {
-            model.card_drag_landing = resting_place_of_dragged_card(model, &node, dx, dy, how);
+            model.card_being_dragged = card_being_dragged(model, node, dx, dy, how);
         }
-        Message::CardDragCancelled => model.card_drag_landing = None,
+        Message::CardDragCancelled => model.card_being_dragged = None,
         Message::PutCardBackInLayout(node) => return put_card_back_in_layout(model, &node),
         Message::EditBlock { line, lines } => {
             return crate::editing::update::edit_block(model, line, lines);
@@ -545,27 +547,29 @@ fn place_card(
     dy: f32,
     how: HowADroppedCardIsPlaced,
 ) -> Vec<Effect> {
-    model.card_drag_landing = None;
-    let Some(rest) = resting_place_of_dragged_card(model, &node, dx, dy, how) else {
+    model.card_being_dragged = None;
+    let Some(dragged) = card_being_dragged(model, node, dx, dy, how) else {
         return vec![];
     };
+    let rest = dragged.comes_to_rest_at;
     let place = [rest.x.round() as i32, rest.y.round() as i32];
+    let node = dragged.node;
     model.local.places.insert(node, place);
     vec![Effect::SavePlaces]
 }
 
 /// Where the card would come to rest if it were let go this far from where the map shows it now.
-fn resting_place_of_dragged_card(
+fn card_being_dragged(
     model: &Model,
-    node: &str,
+    node: String,
     dx: f32,
     dy: f32,
     how: HowADroppedCardIsPlaced,
-) -> Option<TopLeftCorner> {
+) -> Option<CardBeingDragged> {
     let map = layout::map(&model.graph(), &model.collapsed);
     let map = layout::placed(map, &model.local.places);
     let card = map.cards.iter().find(|card| card.id == node)?;
-    let let_go_at = TopLeftCorner {
+    let under_the_pointer = TopLeftCorner {
         x: card.x + dx,
         y: card.y + dy,
     };
@@ -575,7 +579,11 @@ fn resting_place_of_dragged_card(
         .filter(|card| card.id != node)
         .cloned()
         .collect();
-    Some(resting_place_of_dropped_card(let_go_at, &other_cards, how))
+    Some(CardBeingDragged {
+        drawn_at: place_of_card_while_it_is_dragged(under_the_pointer, &other_cards, how),
+        comes_to_rest_at: resting_place_of_dropped_card(under_the_pointer, &other_cards, how),
+        node,
+    })
 }
 
 /// Only on this computer, like placing it. The toast offers to put it back where the user had it.
