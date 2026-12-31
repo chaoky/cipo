@@ -3,9 +3,9 @@ use crate::{
     Config, programs, terminal::Pane, terminal::Unreadable, watch::watch, window::terminal_theme,
 };
 use crate::{
-    backend::Rex, backend::Screen, editing::Save, model::Closing, model::Model,
-    programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow, update::Effect,
-    update::Failed, update::Message, update::update, view::view, window::Window,
+    backend::Rex, backend::Screen, editing::Save, keybinds::KeybindsForWindow, model::Closing,
+    model::Model, programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow,
+    update::Effect, update::Failed, update::Message, update::update, view::view, window::Window,
 };
 use anyhow::Result;
 use cipo_core::{
@@ -14,6 +14,8 @@ use cipo_core::{
 #[cfg(feature = "native")]
 use notify::RecursiveMode;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+#[cfg(feature = "native")]
+use std::any::Any;
 #[cfg(feature = "native")]
 use std::collections::BTreeSet;
 use std::{
@@ -96,6 +98,9 @@ pub struct App {
     files_settle: Timer,
     /// Once a minute, for automatic sleep.
     minute: Timer,
+    /// The watch on a map's files, once its first node has made them. See `watch`.
+    #[cfg(feature = "native")]
+    files_of_the_map_that_started: RefCell<Option<Box<dyn Any>>>,
 }
 
 /// The real Rex, through the thread that talks to it.
@@ -127,11 +132,18 @@ impl App {
     /// Builds the window without showing it, connected to Rex.
     #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        Self::with(&config.project.clone(), |ui| {
+        let keybinds = KeybindsForWindow::from_config_file(config.keybinds_config_file.as_deref());
+        let keybinds_for_terminal = keybinds.clone();
+        Self::with_keybinds(&config.project.clone(), keybinds, |ui| {
             let ask = programs::start(config.clone(), terminal_theme(ui), tell);
-            let pane = Rc::new(Pane::new(ui.as_weak(), ask.clone(), |event| {
-                post(|app| app.terminal_event(event));
-            }));
+            let pane = Rc::new(Pane::new(
+                ui.as_weak(),
+                ask.clone(),
+                keybinds_for_terminal,
+                |event| {
+                    post(|app| app.terminal_event(event));
+                },
+            ));
             let (harness, harness_folder) = (config.harness, config.harness_folder);
             Outside {
                 rex: Box::new(Real {
@@ -145,10 +157,20 @@ impl App {
         })
     }
 
-    /// Builds the window without showing it, connected to what `connect` gives.
+    /// Builds the window without showing it, connected to what `connect` gives, with the default keys.
     pub fn with(project: &Path, connect: impl FnOnce(&AppWindow) -> Outside) -> Result<Rc<Self>> {
-        let model = Model::new(store::load(project)?);
-        let window = Window::new(&model.project.name())?;
+        Self::with_keybinds(project, KeybindsForWindow::default(), connect)
+    }
+
+    /// The same, with these keys.
+    pub fn with_keybinds(
+        project: &Path,
+        keybinds: KeybindsForWindow,
+        connect: impl FnOnce(&AppWindow) -> Outside,
+    ) -> Result<Rc<Self>> {
+        let mut model = Model::new(store::load(project)?);
+        model.problems.keybinds_config = keybinds.config_mistake.clone();
+        let window = Window::new(&model.project.name(), &keybinds)?;
         let outside = connect(&window.ui);
         let app = Rc::new(Self {
             project: project.to_owned(),
@@ -162,6 +184,8 @@ impl App {
             hide: Timer::default(),
             settle: Timer::default(),
             files_settle: Timer::default(),
+            #[cfg(feature = "native")]
+            files_of_the_map_that_started: RefCell::default(),
             minute: Timer::default(),
         });
         app.minute
@@ -178,9 +202,35 @@ impl App {
         &self.window.ui
     }
 
-    /// Follows what other programs do to the project's files, for as long as the answer is kept.
+    /// Follows what other programs do to the project's files, for as long as the answer is kept. A map without
+    /// its first node has no files yet, so its folder is watched until they appear.
     #[cfg(feature = "native")]
-    pub fn watch(&self) -> Result<impl Sized + use<>> {
+    pub fn watch(&self) -> Result<Box<dyn Any>> {
+        if cipo_core::map_has_started(&self.project) {
+            return self.watch_the_map_files();
+        }
+        let project = self.project.clone();
+        let has_started = move |_: &Path| cipo_core::map_has_started(&project);
+        let watcher = watch(
+            &self.project,
+            RecursiveMode::NonRecursive,
+            has_started,
+            || post(Self::follow_the_map_that_started),
+        )?;
+        Ok(Box::new(watcher))
+    }
+
+    /// Its first node has made the map's files, which are followed from now on like any other map's.
+    #[cfg(feature = "native")]
+    fn follow_the_map_that_started(&self) {
+        let mut watching = self.files_of_the_map_that_started.borrow_mut();
+        if watching.is_none() {
+            *watching = self.watch_the_map_files().ok();
+        }
+    }
+
+    #[cfg(feature = "native")]
+    fn watch_the_map_files(&self) -> Result<Box<dyn Any>> {
         let local = LocalRunningState::folder(&self.project)?;
         // With what's in it: git can add the folder of the archive, or make one anew.
         let shared = local.parent().unwrap_or(&local).to_owned();
@@ -190,10 +240,10 @@ impl App {
         };
         let is_running = |file: &Path| file.ends_with(LocalRunningState::FILE);
         let (all, only) = (RecursiveMode::Recursive, RecursiveMode::NonRecursive);
-        Ok((
+        Ok(Box::new((
             watch(&shared, all, is_shared, || post(Self::reload))?,
             watch(&local, only, is_running, || post(Self::follow_local))?,
-        ))
+        )))
     }
 
     /// An agent that another program has started is only noted there after Rex has told about it.

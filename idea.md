@@ -286,6 +286,7 @@ While a node's dot is dragged, holding it near an edge of the map scrolls the ma
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
 - **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, also from a terminal, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. A click on a row or a card moves the keyboard there, or into what it opens in Focus if that can be typed in. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
+- **Keys are the user's:** every key calls a named command, such as `search.focus_field`, in a scope, such as `everywhere` or `tree_row`, and `config.lua` in the XDG config folder changes which, in Lua. The keybind layer only finds the command; whatever has the keyboard runs it, the same way its button does. Tips show the keys as the config has them. A mistake in the config leaves every key as it is by default, and the bar shows it with its line. Typing and moving the cursor in a field, and Tab between controls, stay as the system has them.
 
 ## Storage
 
@@ -300,6 +301,10 @@ Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 - **The change log**, `.local/log.jsonl`, has one JSON object per change: when, who, what, and the exact text of each file before and after. At 8 MiB it becomes `log.old.jsonl`, and a new one starts. If a change can't be added, the user is told, and `.local/log.behind` is there until the next one is: meanwhile nothing can be undone, because the last one in the log isn't the latest.
 - Whoever applied a command runs its effects. An effect is recorded before it runs, so the app can finish an interrupted one. For a program to close, that's `closing` in `running.toml`, which the app works through each time it connects or reads the project again, leaving out nodes that are back. Whoever closes one first takes it from its node, under the lock, and gives it back if closing fails. A program is never closed only because its node's file is missing: git may have switched to another branch.
 - On startup, the app compares nodes with the sessions Rex really has, and corrects them.
+
+**A new map writes nothing until its first node.** Opening a folder without `.cipo/` shows an empty map, and the first change, such as a new node or a setting, makes `.cipo/` with its `nodes` folder. Until then nothing about this computer is saved either, so opening a folder by mistake leaves nothing behind. A folder with `.cipo/` but no `nodes` folder is still refused, because git may be halfway through a checkout, and an empty map would close every terminal.
+
+**Opening a folder inside a project.** The folder the user named wins: it opens as a new map, like any folder without one. Like git looking for a repository's root, Cipó looks upward for the nearest folder with `.cipo/`, and if there is one it prints where, with the command that opens it.
 
 ## Stack
 

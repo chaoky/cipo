@@ -2,11 +2,13 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import {
     Keyboard,
+    KeyScope,
     SearchStep,
     Status,
     Cipo,
     TreeRow,
     TreeRowDropLineShape,
+    WindowCommand,
 } from "types.slint";
 import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
 
@@ -112,18 +114,37 @@ component Row inherits Rectangle {
             }
         }
         key-pressed(event) => {
-            if (event.text == Key.F2) {
-                root.rename();
-                return accept;
-            }
-            if (event.modifiers.alt && !Cipo.archive) {
-                if (event.text == Key.UpArrow) { Cipo.move-row(root.item.key, "up"); return accept; }
-                if (event.text == Key.DownArrow) { Cipo.move-row(root.item.key, "down"); return accept; }
-                if (event.text == Key.RightArrow) { Cipo.move-row(root.item.key, "in"); return accept; }
-                if (event.text == Key.LeftArrow) { Cipo.move-row(root.item.key, "out"); return accept; }
-            }
+            return root.run-tree-row-command(Cipo.command-for-key(KeyScope.tree-row, event));
+        }
+    }
+
+    // What the keybind layer says a key in this row calls.
+    function run-tree-row-command(command: WindowCommand) -> EventResult {
+        if (command == WindowCommand.rename-node) {
+            root.rename();
+            return accept;
+        }
+        // The archive's rows stay where they are.
+        if (Cipo.archive) {
             return reject;
         }
+        if (command == WindowCommand.move-tree-row-up) {
+            Cipo.move-row(root.item.key, "up");
+            return accept;
+        }
+        if (command == WindowCommand.move-tree-row-down) {
+            Cipo.move-row(root.item.key, "down");
+            return accept;
+        }
+        if (command == WindowCommand.move-tree-row-into-row-above) {
+            Cipo.move-row(root.item.key, "in");
+            return accept;
+        }
+        if (command == WindowCommand.move-tree-row-out-of-parent) {
+            Cipo.move-row(root.item.key, "out");
+            return accept;
+        }
+        return reject;
     }
 
     function rename() {
@@ -300,12 +321,18 @@ component SearchBox inherits Rectangle {
         root.take-keyboard();
     }
 
+    // What the keybind layer says a key in the search calls.
     function key(event: KeyEvent) -> EventResult {
-        if (event.text == Key.Return) {
-            Cipo.next-match(event.modifiers.shift);
+        let command = Cipo.command-for-key(KeyScope.search-field, event);
+        if (command == WindowCommand.go-to-next-search-match) {
+            Cipo.next-match(false);
             return accept;
         }
-        if (event.text == Key.Escape) {
+        if (command == WindowCommand.go-to-previous-search-match) {
+            Cipo.next-match(true);
+            return accept;
+        }
+        if (command == WindowCommand.clear-or-leave-search) {
             if (Cipo.search != "") {
                 Cipo.clear-search();
             } else if (!event.repeat) {
@@ -313,8 +340,8 @@ component SearchBox inherits Rectangle {
             }
             return accept;
         }
-        // There's no typing to undo here.
-        if (event.text.to-lowercase() == "z" && event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt && Cipo.search == "") {
+        // Only when there's no typing to undo here.
+        if (command == WindowCommand.undo-last-change && Cipo.search == "") {
             if (!event.repeat) {
                 Cipo.undo();
             }
@@ -344,7 +371,7 @@ component SearchBox inherits Rectangle {
             selection-foreground-color: Theme.ink;
             accessible-role: text-input;
             accessible-label: "Search nodes";
-            accessible-description: "Titles, notes and recaps. Ctrl+K";
+            accessible-description: "Titles, notes and recaps. " + Cipo.keys-for(KeyScope.everywhere, WindowCommand.focus-search-field);
             accessible-placeholder-text: "Search";
             accessible-value: self.text;
             accessible-action-set-value(text) => {
@@ -384,7 +411,7 @@ component SearchBox inherits Rectangle {
 
             Tooltip {
                 Tip {
-                    name: "Ctrl+K";
+                    name: Cipo.keys-for(KeyScope.everywhere, WindowCommand.focus-search-field);
                 }
             }
         }
@@ -397,7 +424,7 @@ component SearchBox inherits Rectangle {
         border-radius: 16px;
         background: self.hovered ? Theme.hover : transparent;
         label: "Clear search";
-        more: "Escape";
+        more: Cipo.keys-for(KeyScope.search-field, WindowCommand.clear-or-leave-search);
         tip: "";
         tip-more: "";
         part: Keyboard.search;
@@ -746,7 +773,7 @@ export component Sidebar inherits Rectangle {
             part: Keyboard.sidebar;
             part-key: "settings";
             label: "Settings";
-            more: "Ctrl+comma";
+            more: Cipo.keys-for(KeyScope.everywhere, WindowCommand.toggle-settings);
             tip-more: "";
             border-radius: 8px;
             background: self.hovered ? Theme.hover : transparent;
@@ -774,7 +801,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 Text {
-                    text: "Ctrl+,";
+                    text: Cipo.keys-for(KeyScope.everywhere, WindowCommand.toggle-settings);
                     accessible-role: none;
                     vertical-alignment: center;
                     font-size: 13px;

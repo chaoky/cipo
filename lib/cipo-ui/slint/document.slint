@@ -1,6 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Keyboard, Cipo, TextBlock } from "types.slint";
+import {
+    BlockKind,
+    Keyboard,
+    KeyScope,
+    Cipo,
+    TextBlock,
+    WindowCommand,
+} from "types.slint";
 import { Icon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
@@ -167,12 +174,13 @@ component InPlace inherits Rectangle {
             }
         }
         key-pressed(event) => {
-            if (event.text == Key.Escape) {
+            let command = Cipo.command-for-key(KeyScope.note-block-editor, event);
+            if (command == WindowCommand.cancel-editing-note-block) {
                 root.done = true;
                 Cipo.block-cancelled();
                 return accept;
             }
-            if (event.text == Key.Return && !event.modifiers.shift) {
+            if (command == WindowCommand.finish-editing-note-block) {
                 root.finish();
                 return accept;
             }
@@ -376,7 +384,7 @@ component Editor inherits ScrollView {
                 }
             }
             key-pressed(event) => {
-                if (event.text == Key.Escape) {
+                if (Cipo.command-for-key(KeyScope.note-editor, event) == WindowCommand.stop-editing-note) {
                     Cipo.text-done();
                     return accept;
                 }
@@ -449,7 +457,8 @@ export component Document inherits Rectangle {
             self.by-tab = reason == FocusReason.tab-navigation;
         }
         key-pressed(event) => {
-            if (Cipo.editable && !Cipo.writing && !event.repeat && (event.text == Key.Return || event.text == Key.F2)) {
+            let command = Cipo.command-for-key(KeyScope.note, event);
+            if (command == WindowCommand.start-editing-note && Cipo.editable && !Cipo.writing && !event.repeat) {
                 Cipo.edit-text();
                 return accept;
             }

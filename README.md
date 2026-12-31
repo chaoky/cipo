@@ -37,7 +37,7 @@ Cipó writes only what Rex doesn't do:
 - [ ] Unique session names for agents with the same title
 - [ ] Links in terminals, with Ctrl+Shift+O to list them
 - [ ] Search in a terminal, with Ctrl+Shift+F
-- [ ] Offering the map above, for a folder inside a project
+- [x] A folder inside a project opens as a new map, saved at its first node
 - [ ] Automatic sleep
 - [ ] Git worktrees for parallel edits
 - [ ] A settings screen
@@ -60,8 +60,25 @@ Rex server. CI runs it that way on every pull request.
 `devenv up` keeps its copy in `.devenv/state/bike-shop`; delete it to start over. Saved `.slint`
 files reload without a rebuild.
 
-To open a project of your own, run `cipo [project folder]` (the current folder by default). The
-other subcommands, `cipo mcp`, `session`, `turn` and `message`, are started by Claude Code.
+To open a project of your own, run `cipo [project folder]` (the current folder by default). A folder
+without a map opens as a new, empty one, and its `.cipo` folder is made only with the first node. Inside a
+project that has a map, Cipó also prints where that map is and the command to open it. The other subcommands, `cipo mcp`, `session`, `turn` and
+`message`, are started by Claude Code.
+
+### Keys
+
+Every key calls a named command, and `$XDG_CONFIG_HOME/cipo/config.lua` (usually `~/.config/cipo/config.lua`)
+can change which. It's Lua, read when Cipó opens:
+
+```lua
+cipo.keymap.set("everywhere", "ctrl+p", "search.focus_field")   -- scope, keys, command
+cipo.keymap.set("tree_row", { "alt+k", "alt+up" }, "tree.move_row_up")
+cipo.keymap.del("terminal", "shift+insert")                     -- the key goes to the program instead
+```
+
+`cipo default-config` prints a config that sets every key to its default, with each scope and command
+explained, to start from. A mistake in the file is shown in the window with its line, and every key stays as
+it is by default until it's fixed.
 
 ### Rex
 
@@ -83,6 +100,7 @@ The tests that start a Rex server of their own need `rex` on the `PATH`.
 | `lib/mcp-tools-server` | Claude's tools: the MCP server behind `cipo mcp` |
 | `lib/terminal-renderer` | Terminal state from `ghostty-vt`, drawn to images |
 | `lib/cipo-ui` | Generated Slint code, from the files in `lib/cipo-ui/slint` |
+| `lib/cipo-keybinds` | The window's named commands, the keys that call them, and `config.lua` |
 | `examples/bike-shop` | A sample project |
 | `scripts/capped.sh` | The memory and CPU limits, for use outside `devenv shell` |
 

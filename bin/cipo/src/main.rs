@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use cipo::Config;
+use cipo::{Config, MapAboveNotice};
 use cipo_core::Actor;
 use harness_client::{Harness, Hook};
 use std::{
@@ -12,7 +12,8 @@ const USAGE: &str = "usage: cipo [project folder]
        cipo mcp      Claude's tools, started by Claude Code
        cipo session  Notes which conversation is open, also started by Claude Code
        cipo turn     Notes that a conversation is in use, also started by Claude Code
-       cipo message  Says whether a message may be sent now, also started by Claude Code";
+       cipo message  Says whether a message may be sent now, also started by Claude Code
+       cipo default-config  Prints a config.lua that sets every key, to start your own from";
 const NOT_FROM_HARNESS: &str = "this isn't from the harness";
 
 fn main() -> Result<()> {
@@ -94,18 +95,16 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Some(arg) if arg == "default-config" => {
+            print!("{}", cipo_keybinds::default_config_lua());
+            Ok(())
+        }
         Some(arg) if arg.to_string_lossy().starts_with('-') => bail!(USAGE),
         folder => {
             let folder = folder.map_or_else(|| PathBuf::from("."), PathBuf::from);
             let folder = folder.canonicalize().unwrap_or(folder);
-            if let Some(above) = cipo_core::map_above(&folder) {
-                bail!(
-                    "{} has no map, but {} has one. To open that: cipo {}\n\
-                     To start a map here anyway, make an empty .cipo folder in it.",
-                    folder.display(),
-                    above.display(),
-                    above.display()
-                );
+            if let Some(notice) = MapAboveNotice::for_folder(&folder) {
+                eprintln!("{}", notice.text_for_terminal());
             }
             cipo::run(folder)
         }

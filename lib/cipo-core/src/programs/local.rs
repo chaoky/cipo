@@ -1,6 +1,7 @@
 use crate::{
     ColorThemeChoice, Project, files::cipo_folder, files::inside, files::local_folder, files::lock,
-    files::write, fs, toml_errors::in_file, toml_errors::read_toml, toml_errors::unreadable,
+    files::map_has_started, files::write, fs, toml_errors::in_file, toml_errors::read_toml,
+    toml_errors::unreadable,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -158,8 +159,19 @@ impl LocalRunningState {
     /// Changes the file as it is now, because the window and every `cipo mcp` write to it. Returns
     /// what it says afterwards.
     pub fn update(folder: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
+        if !map_has_started(folder) {
+            return Ok(Self::changed_without_saving(folder, change));
+        }
         let _lock = lock(folder)?;
         Self::update_locked(folder, change)
+    }
+
+    /// Before a map has its first node, nothing about this computer is worth keeping, such as which Rex
+    /// server was seen, and saving it would start the map.
+    fn changed_without_saving(folder: &Path, change: impl FnOnce(&mut Self)) -> Self {
+        let mut local = Self::load(folder).unwrap_or_default();
+        change(&mut local);
+        local
     }
 
     /// For someone who holds the lock already. Taking it twice would wait for ever.
@@ -301,6 +313,8 @@ mod tests {
     #[test]
     fn a_picked_color_theme_is_kept_and_following_the_system_is_left_out() {
         let folder = tempfile::tempdir().unwrap();
+        // Before the map starts, nothing is saved.
+        fs::create_dir(folder.path().join(".cipo")).unwrap();
         let file = folder.path().join(".cipo/.local/running.toml");
         assert_eq!(
             LocalRunningState::load(folder.path()).unwrap().color_theme,
@@ -326,6 +340,8 @@ mod tests {
     #[test]
     fn is_kept_out_of_git() {
         let folder = tempfile::tempdir().unwrap();
+        // Before the map starts, nothing is saved.
+        fs::create_dir(folder.path().join(".cipo")).unwrap();
         assert_eq!(
             LocalRunningState::load(folder.path()).unwrap(),
             LocalRunningState::default()

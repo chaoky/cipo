@@ -1,0 +1,18 @@
+[package]
+name = "cipo-keybinds"
+version.workspace = true
+edition.workspace = true
+description = "The window's named commands, the keys that call them, and the Lua file that changes the keys"
+
+[features]
+# Reads `config.lua` from the XDG config folder. Off in the browser mock, which has no files and can't build Lua.
+lua-config = ["dep:mlua"]
+
+[dependencies]
+mlua = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
