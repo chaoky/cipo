@@ -738,6 +738,9 @@ fn applied(model: &mut Model, mut done: AppliedChange) -> Vec<Effect> {
 fn undone(model: &mut Model, change: UndoableChange, done: AppliedChange) -> Vec<Effect> {
     let node = done.node.clone();
     let mut effects = use_done(model, done);
+    effects.extend(
+        crate::dragging::unpin_row_moved_to_the_top_level_once_its_edge_is_back(model, &change),
+    );
     if matches!(change.did, Verb::Delete | Verb::Archive) {
         effects.extend(stop_typing(model));
         effects.extend(show_back(model, &node));

@@ -37,16 +37,26 @@ pub struct Row<'a> {
     pub key: String,
     /// It's listed with what's inside it somewhere else, at its main place, where the map has its card.
     pub repeated: bool,
+    /// One of the pinned rows, flat above the rest of the tree.
+    pub is_in_pinned_section: bool,
 }
 
 /// A node has a row under each node that leads to it, but what's inside it is only at its main place.
 /// Otherwise nodes with several sources would have a row for every way that leads there, and soon millions.
 /// A loop stops where it meets itself.
+/// The pinned rows come first, flat.
 pub fn rows<'a>(graph: &Graph<'a>, collapsed: &Collapsed) -> Vec<Row<'a>> {
+    let pinned = graph.pinned.iter().map(|node| Row {
+        node,
+        depth: 0,
+        key: node.id.clone(),
+        repeated: false,
+        is_in_pinned_section: true,
+    });
     let trees = graph.trees(collapsed);
     let trees = trees.iter();
-    trees
-        .flat_map(|tree| rows_from(graph, collapsed, tree, &[]))
+    pinned
+        .chain(trees.flat_map(|tree| rows_from(graph, collapsed, tree, &[])))
         .collect()
 }
 
@@ -57,6 +67,7 @@ pub fn loose_rows<'a>(graph: &Graph<'a>) -> Vec<Row<'a>> {
         depth: 0,
         key: node.id.clone(),
         repeated: false,
+        is_in_pinned_section: false,
     };
     graph.loose.iter().map(row).collect()
 }
@@ -74,6 +85,7 @@ fn rows_from<'a>(
         depth: way.len() - 1,
         key: way.join("/"),
         repeated,
+        is_in_pinned_section: false,
     };
     let below = graph.open_targets(tree.node, collapsed).iter();
     let below = below.filter(|target| !way.contains(&&target.id[..]));

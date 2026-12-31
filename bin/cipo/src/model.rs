@@ -62,6 +62,16 @@ pub(crate) struct Model {
     pub closing: Closing,
     /// A section of the sidebar for each project on this computer.
     pub projects_in_sidebar: crate::projects_in_sidebar::ProjectsInSidebar,
+    /// Rows dragged up to the top level, whose edges went and whose nodes were pinned. Undoing that edge's removal
+    /// takes the pin off again, so the row goes back where it was. Newest last.
+    pub pins_from_moving_rows_to_the_top_level: Vec<PinFromMovingRowToTheTopLevel>,
+}
+
+/// A node pinned because its row was dragged to the top level, and the node whose edge into it went then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PinFromMovingRowToTheTopLevel {
+    pub pinned_node: String,
+    pub source_that_lost_its_edge: String,
 }
 
 /// Whether the window may close.
@@ -147,6 +157,7 @@ impl Model {
         Self {
             table: Table::new(&followed),
             born: None,
+            pins_from_moving_rows_to_the_top_level: vec![],
             renamed: None,
             followed,
             problems: Problems {

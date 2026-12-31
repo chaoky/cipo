@@ -172,6 +172,7 @@ same_variants!(
     [
         Everywhere,
         WhileDraggingCardDot,
+        WhileDraggingTreeRow,
         WhileMenuOpen,
         OutsideFields,
         TreeRow,
@@ -203,6 +204,7 @@ same_variants!(
         FocusSearchField,
         ToggleSettings,
         CancelCardDotDrag,
+        CancelTreeRowDrag,
         CloseMenu,
         RenameNode,
         UndoLastChange,
