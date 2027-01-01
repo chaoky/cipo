@@ -16,14 +16,10 @@ mod search;
 use anyhow::Result;
 use app::{App, KeybindsForWindow, Outside};
 use slint::ComponentHandle;
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc};
 
 pub use app::Message;
+pub use desktop_notifications_drawn_in_page::have_the_next_program_ask_for_you_soon;
 pub use keybinds_from_page_address::keybinds_from_demo_text;
 
 include!(concat!(env!("OUT_DIR"), "/example.rs"));

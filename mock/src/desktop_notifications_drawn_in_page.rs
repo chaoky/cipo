@@ -7,7 +7,12 @@
 
 use crate::rex::Rex;
 use app::{App, DesktopNotification, DesktopNotifier};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
+
+thread_local! {
+    /// The example's made-up programs, which ask for the user when the page is left.
+    static EXAMPLE_PROGRAMS: RefCell<Option<Rex>> = const { RefCell::new(None) };
+}
 
 /// Shows the window's notifications in the page, and has the example's programs ask for the user whenever the page
 /// is left.
@@ -16,10 +21,19 @@ pub fn draw_desktop_notifications_in_page(app: &App, example: Rex) {
         Rc::new(NotificationsDrawnInPage),
         cipo_keybinds::DesktopNotificationSettings::default(),
     );
+    EXAMPLE_PROGRAMS.with(|programs| *programs.borrow_mut() = Some(example));
     #[cfg(target_arch = "wasm32")]
-    page::answer_the_page(example);
-    #[cfg(not(target_arch = "wasm32"))]
-    drop(example);
+    page::answer_the_page();
+}
+
+/// The page lost the keyboard: a moment later, the next of the example's programs in `script::attention_requests`
+/// asks for the user. `shot` calls it too, to draw what the window shows then.
+pub fn have_the_next_program_ask_for_you_soon() {
+    EXAMPLE_PROGRAMS.with(|programs| {
+        if let Some(programs) = &*programs.borrow() {
+            programs.window_left();
+        }
+    });
 }
 
 struct NotificationsDrawnInPage;
@@ -47,7 +61,6 @@ impl DesktopNotifier for NotificationsDrawnInPage {
 
 #[cfg(target_arch = "wasm32")]
 mod page {
-    use super::Rex;
     use app::{DesktopNotification, Message};
     use wasm_bindgen::{JsValue, closure::Closure, prelude::wasm_bindgen};
 
@@ -85,7 +98,7 @@ mod page {
         let _ = withdraw_all_in_page();
     }
 
-    pub(super) fn answer_the_page(example: Rex) {
+    pub(super) fn answer_the_page() {
         let send_about_node = |message: fn(String) -> Message| {
             move |node: String| {
                 if let Some(app) = app::current_app() {
@@ -105,7 +118,7 @@ mod page {
         );
         give_the_page(
             "cipoMockWindowLeft",
-            Closure::<dyn Fn()>::new(move || example.window_left()).into_js_value(),
+            Closure::<dyn Fn()>::new(super::have_the_next_program_ask_for_you_soon).into_js_value(),
         );
     }
 
