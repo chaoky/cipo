@@ -1,9 +1,9 @@
 //! Against a real Rex server that lives as long as the test.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rex_client::{
-    Action, Activity, Block, Client, Event, Input, Key, Modifiers, ProgramToRun, Size, Status,
-    TerminalOutputStream,
+    Action, Activity, Block, Client, Event, Input, Key, ListeningAddress, Modifiers, ProgramToRun,
+    Size, Status, TerminalOutputStream,
     testing::{Server, plain_shell, text_when},
 };
 use std::time::Duration;
@@ -93,6 +93,45 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     client.close(&block).await?;
     assert_eq!(client.blocks(&session).await?, []);
     while events.recv().await.expect("still connected") != Event::Closed(block.id.clone()) {}
+    Ok(())
+}
+
+/// The names that `listening_ports` and `Event::ListeningPortsChanged` use, checked against Rex itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_listens_shows_its_port() -> Result<()> {
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("Skipped: it needs python3, for a program that listens.");
+        return Ok(());
+    }
+    let server = Server::start().await?;
+    let (client, mut events) = Client::connect(&server.socket()).await?;
+    let session = client.open_session("cipo").await?;
+    let block = client.spawn(&session, &plain_shell()).await?;
+    assert_eq!(client.listening_ports(&block).await?, []);
+
+    // Port 0 lets the system pick a free one.
+    type_line(&client, &block, "python3 -m http.server 0 --bind 127.0.0.1").await?;
+    let told = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(event) = events.recv().await {
+            if let Event::ListeningPortsChanged { block: id, ports } = event
+                && id == block.id
+                && !ports.is_empty()
+            {
+                return Some(ports);
+            }
+        }
+        None
+    })
+    .await
+    .context("Rex didn't tell of the port")?
+    .context("the connection closed")?;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].bound_to, ListeningAddress::ThisComputerOnly);
+    assert_eq!(client.listening_ports(&block).await?, told);
     Ok(())
 }
 

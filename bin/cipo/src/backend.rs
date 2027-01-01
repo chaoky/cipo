@@ -17,6 +17,8 @@ pub trait Rex {
     /// Makes a git worktree for the node `id` from the repo that `dir` is in, and returns its folder as
     /// it's written in the node: from the project's folder.
     fn worktree(&self, project: &Path, dir: &Path, id: &str) -> anyhow::Result<String>;
+    /// Hands a web address to the browser: one that a program in Rex listens on, such as a dev server's.
+    fn open_in_browser(&self, address: &str) -> std::io::Result<()>;
 }
 
 /// The terminal in Focus: rows of pixels out, keys and the mouse in.

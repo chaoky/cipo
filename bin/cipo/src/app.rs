@@ -144,6 +144,10 @@ impl Rex for Real {
     fn worktree(&self, project: &Path, dir: &Path, id: &str) -> Result<String> {
         programs::worktree::make(project, dir, id)
     }
+
+    fn open_in_browser(&self, address: &str) -> std::io::Result<()> {
+        crate::terminal::open_in_browser(address)
+    }
 }
 
 impl App {
@@ -573,6 +577,12 @@ impl App {
             Effect::SaveLater => self.save_in(SAVE_AGAIN_AFTER),
             // If the thread has stopped, the terminal is noted in `running.toml`, so the next one closes it.
             Effect::Close(terminal) => self.rex.borrow().ask(ConnectionRequest::Close(terminal)),
+            Effect::OpenInBrowser(address) => {
+                if let Err(error) = self.rex.borrow().open_in_browser(&address) {
+                    let why = format!("The browser didn't open {address}: {error}");
+                    self.send(Message::News(ConnectionNews::Refused(why)));
+                }
+            }
             Effect::Start(node) => self.rex.borrow().ask(ConnectionRequest::Start(node)),
             Effect::Sleep(node) => self.rex.borrow().ask(ConnectionRequest::Sleep(node)),
             Effect::Doze(node) => self.rex.borrow().ask(ConnectionRequest::Doze(node)),

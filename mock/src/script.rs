@@ -2,6 +2,7 @@
 
 use app::ProgramActivity;
 use cipo_core::Kind;
+use rex_client::{ListeningAddress, ListeningPort};
 
 /// A line of a terminal, with its colour.
 #[derive(Clone)]
@@ -90,6 +91,68 @@ pub fn recap(title: &str) -> String {
 
 pub fn recapped() -> Line {
     line("● Wrote the recap into the node.", CYAN)
+}
+
+/// What the programs of a terminal listen on when the mock opens: Vite, as the dev server prints it.
+pub fn listening_ports(id: &str) -> Vec<ListeningPort> {
+    match id {
+        "dev" => vec![listening("vite", 5173)],
+        _ => vec![],
+    }
+}
+
+fn listening(program: &str, number: u16) -> ListeningPort {
+    ListeningPort {
+        number,
+        bound_to: ListeningAddress::ThisComputerOnly,
+        program_name: Some(program.into()),
+    }
+}
+
+fn listening_everywhere(program: &str, number: u16) -> ListeningPort {
+    ListeningPort {
+        bound_to: ListeningAddress::EveryAddress,
+        ..listening(program, number)
+    }
+}
+
+/// What a command typed in a shell prints, and the ports it then listens on, if it starts a server.
+pub fn server_started_by(typed: &str) -> Option<(Vec<Line>, Vec<ListeningPort>)> {
+    let typed = typed.trim();
+    let (printed, ports): (&[(&str, [u8; 3])], _) = match typed {
+        "npm run preview" => (
+            &[
+                ("", TEXT),
+                ("  ➜  Local:   http://localhost:4173/", TEXT),
+                ("  ➜  Network: use --host to expose", SOFT),
+            ],
+            vec![listening("vite", 4173)],
+        ),
+        "docker compose up" => (
+            &[
+                (" ✔ Container bike-shop-db-1   Started", CYAN),
+                (" ✔ Container bike-shop-web-1  Started", CYAN),
+                (
+                    "db-1   | database system is ready to accept connections",
+                    SOFT,
+                ),
+                ("web-1  | start worker processes", SOFT),
+            ],
+            vec![
+                listening_everywhere("postgres", 5432),
+                listening_everywhere("nginx", 8080),
+            ],
+        ),
+        _ => return None,
+    };
+    let mut lines = vec![line(&format!("~/bike-shop $ {typed}"), PINK)];
+    lines.extend(printed.iter().map(|(text, color)| line(text, *color)));
+    Some((lines, ports))
+}
+
+/// The prompt of a shell that waits for a command.
+pub fn is_bare_prompt(line: &Line) -> bool {
+    line.text == "~/bike-shop $ "
 }
 
 fn shell(id: &str) -> Vec<Line> {

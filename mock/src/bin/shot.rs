@@ -93,6 +93,31 @@ mod shot {
             ("3-note", vec![open("paynote")]),
             ("4-agent-asks", vec![open("card")]),
             ("5-terminal", vec![open("dev")]),
+            // The ports that terminals listen on: Vite's on "Dev server", then two more once Deploy starts its
+            // containers, and what a click on one does in the mock.
+            (
+                "5a-dev-server-card-and-bar-show-its-port",
+                vec![Act::Send(Box::new(Message::SwitchView))],
+            ),
+            (
+                "5b-deploy-starts-two-servers",
+                vec![
+                    open("ship"),
+                    typed("docker compose up"),
+                    Act::Press(vec![], "\n"),
+                ],
+            ),
+            (
+                "5c-deploy-card-shows-both-ports",
+                vec![Act::Send(Box::new(Message::SwitchView))],
+            ),
+            (
+                "5d-a-port-opened-from-its-card",
+                vec![Act::Send(Box::new(Message::OpenListeningPort {
+                    node: "ship".into(),
+                    number: Some(8080),
+                }))],
+            ),
             ("6-fresh-agent", vec![open("hours")]),
             ("7-recap", vec![open("cart"), doing(Verb::Recap, "cart")]),
             ("8-asleep", vec![doing(Verb::Sleep, "cart")]),

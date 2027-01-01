@@ -8,6 +8,7 @@ use cipo_core::{
     Actor, Command, Edit, Effect, Kind, LocalRunningState, ProgramStatus, ProgramStatuses,
     RexTerminalAddress, store,
 };
+use rex_client::ListeningPort;
 use slint::Timer;
 use std::{
     cell::RefCell,
@@ -44,6 +45,8 @@ struct Running {
     doing: ProgramActivity,
     lines: Vec<Line>,
     typed: String,
+    /// Empty once it has ended.
+    listening_ports: Vec<ListeningPort>,
 }
 
 impl Rex {
@@ -145,7 +148,12 @@ impl Rex {
             return;
         };
         let typed = std::mem::take(&mut running.typed);
-        if kind != Kind::Agent || typed.trim().is_empty() {
+        if kind != Kind::Agent {
+            drop(state);
+            self.run_in_shell(id, &typed);
+            return;
+        }
+        if typed.trim().is_empty() {
             return;
         }
         running.lines.push(script::said(&typed));
@@ -166,6 +174,27 @@ impl Rex {
                 running.lines.extend(script::answer(&typed));
                 running.doing = ProgramActivity::Idle;
             });
+        });
+    }
+
+    /// A command that the script knows starts a server, which Rex tells the window about a moment later, as
+    /// it does once the server listens.
+    fn run_in_shell(&self, id: &str, typed: &str) {
+        let Some((lines, ports)) = script::server_started_by(typed) else {
+            return;
+        };
+        self.change(id, |running| {
+            // The command is printed after the prompt it was typed at.
+            if running.lines.last().is_some_and(script::is_bare_prompt) {
+                running.lines.pop();
+            }
+            running.lines.extend(lines);
+            running.doing = ProgramActivity::Working(String::new());
+        });
+        let rex = self.clone();
+        let id = id.to_owned();
+        Timer::single_shot(STARTING, move || {
+            rex.change(&id, |running| running.listening_ports = ports);
         });
     }
 
@@ -208,6 +237,10 @@ impl Rex {
             doing: doing.clone().unwrap_or(ProgramActivity::Starting),
             lines: script::screen(id, kind, ended),
             typed: String::new(),
+            listening_ports: match ended {
+                true => Vec::new(),
+                false => script::listening_ports(id),
+            },
         };
         state.programs.insert(id.into(), running);
         drop(state);
@@ -249,6 +282,7 @@ impl Rex {
             let seen = ObservedActivity {
                 doing: running.doing.clone(),
                 terminal: running.terminal.clone(),
+                listening_ports: running.listening_ports.clone(),
             };
             (id.clone(), seen)
         });
@@ -375,6 +409,14 @@ impl app::Rex for Rex {
 
     fn transcript_ids(&self) -> BTreeSet<String> {
         self.0.borrow().sessions.clone()
+    }
+
+    /// Nothing listens in the browser, so this says what Cipó would do.
+    fn open_in_browser(&self, address: &str) -> std::io::Result<()> {
+        self.tell(ConnectionNews::Refused(format!(
+            "The mock can't open {address}, because nothing runs behind it. Cipó opens it in your browser."
+        )));
+        Ok(())
     }
 
     /// Only the folder: there's no git in the browser.

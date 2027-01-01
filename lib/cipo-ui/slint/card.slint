@@ -8,7 +8,7 @@ import {
     Cipo,
     WindowCommand,
 } from "types.slint";
-import { KindIcon, Press, Tip } from "parts.slint";
+import { KindIcon, ListeningPortButton, Press, Tip } from "parts.slint";
 
 // Slint's own borders can't be dashed.
 component DashedOutline inherits Path {
@@ -218,6 +218,10 @@ export component CardView inherits Rectangle {
                 Cipo.rename(root.card.node.id, "");
                 return accept;
             }
+            if (Cipo.command-for-key(KeyScope.map-card, event) == WindowCommand.open-listening-port) {
+                Cipo.open-listening-port(root.card.node.id, 0);
+                return accept;
+            }
             return reject;
         }
 
@@ -256,6 +260,36 @@ export component CardView inherits Rectangle {
                 overflow: elide;
                 font-size: (root.far ? 21px : 14px) * root.zoom;
                 color: root.card.selected ? Theme.ink-soft : Theme.yellow;
+            }
+
+            // Far out, they're drawn larger, like the name, and there's only room for them without a second line above.
+            // The tip lists the ports anyway.
+            if root.card.node.first-listening-port.number != 0 && !(root.far && root.card.node.attention != ""): HorizontalLayout {
+                padding-top: 4px * root.zoom;
+                padding-left: (root.far ? 31px : 25px) * root.zoom;
+                spacing: 5px * root.zoom;
+                alignment: start;
+
+                ListeningPortButton {
+                    port: root.card.node.first-listening-port;
+                    node-id: root.card.node.id;
+                    zoom: root.zoom * (root.far ? 1.45 : 1);
+                    on-selected-card: root.card.selected;
+                }
+
+                if root.card.node.second-listening-port.number != 0: ListeningPortButton {
+                    port: root.card.node.second-listening-port;
+                    node-id: root.card.node.id;
+                    zoom: root.zoom * (root.far ? 1.45 : 1);
+                    on-selected-card: root.card.selected;
+                }
+
+                if root.card.node.more-listening-ports > 0: Text {
+                    text: "+" + root.card.node.more-listening-ports;
+                    vertical-alignment: center;
+                    font-size: (root.far ? 19px : 13px) * root.zoom;
+                    color: root.card.selected ? Theme.ink-soft : Theme.text;
+                }
             }
         }
     }

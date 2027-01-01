@@ -61,6 +61,18 @@ export struct MapLine {
     length: length,
 }
 
+// A port that the node's terminal listens on, such as a dev server's. A click opens it in the browser.
+export struct ListeningPortChip {
+    // 0 for none.
+    number: int,
+    // ":5173".
+    label: string,
+    // Its tip: the program, whom it takes connections from, and what a click does.
+    about: string,
+    // The browser can reach it by its address.
+    can-open: bool,
+}
+
 export struct NodeInfo {
     id: string,
     kind: Kind,
@@ -70,6 +82,10 @@ export struct NodeInfo {
     tip: string,
     // "Needs you", or how many inside do when they're hidden.
     attention: string,
+    // The first two ports that its terminal listens on, lowest first, and how many more there are.
+    first-listening-port: ListeningPortChip,
+    second-listening-port: ListeningPortChip,
+    more-listening-ports: int,
 }
 
 // A link that the terminal shows, numbered for the keyboard.
@@ -285,6 +301,7 @@ export enum WindowCommand {
     cancel-tree-row-drag,
     close-menu,
     rename-node,
+    open-listening-port,
     undo-last-change,
     move-tree-row-up,
     move-tree-row-down,
@@ -417,6 +434,8 @@ export global Cipo {
     callback open(id: string);
     callback toggle(id: string);
     callback pin(id: string);
+    // Opens a port that the node's terminal listens on in the browser, or the first it can reach for 0.
+    callback open-listening-port(id: string, number: int);
     // A card was dragged this far, in the map's own pixels, and let go there.
     // With Shift held, it isn't lined up with the cards nearby. It never ends up over one.
     callback place-card(id: string, dx: float, dy: float, shift-held: bool);

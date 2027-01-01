@@ -2,6 +2,7 @@
 
 use crate::auto_sleep;
 use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
+use crate::listening_ports;
 use crate::undo_toast::ForgottenCardPlace;
 use crate::{
     edges,
@@ -43,6 +44,12 @@ pub enum Message {
     Deselect,
     /// Selects a node and shows it at full size.
     Open(String),
+    /// Open a port that the node's terminal listens on in the browser: this one, or without a number the first
+    /// that the browser can reach.
+    OpenListeningPort {
+        node: String,
+        number: Option<u16>,
+    },
     /// Hides or shows what's inside a node.
     Toggle(String),
     /// Pins the node, or takes its pin away.
@@ -237,6 +244,8 @@ pub(crate) enum Effect {
     SaveLater,
     /// End the program of a node that was deleted or archived.
     Close(RexTerminalAddress),
+    /// Hand this web address to the browser.
+    OpenInBrowser(String),
     /// Change the pins, as the model has them now.
     SavePins,
     /// The same for the places of cards.
@@ -343,6 +352,9 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             open(model);
         }
         Message::ToggleArchive => return toggle_archive(model),
+        Message::OpenListeningPort { node, number } => {
+            return listening_ports::open_listening_port(model, &node, number);
+        }
         Message::NextNeeding => {
             let next = search::next(model, &model.graph(), false, |node| model.needs_you(node));
             if let Some(id) = next {
@@ -556,6 +568,8 @@ impl Message {
             | Self::RemoveProjectFromSidebar(_)
             | Self::ChooseFolderScannedForMaps(_)
             | Self::HideNotice
+            // The browser opens beside the window.
+            | Self::OpenListeningPort { .. }
             | Self::Settled
             | Self::FilesSettled
             // Its field ends typing as soon as it has the keyboard.

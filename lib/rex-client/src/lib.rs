@@ -14,6 +14,7 @@
 mod client;
 mod event;
 mod input;
+mod listening_ports;
 mod spawn;
 #[cfg(feature = "client")]
 mod stream;
@@ -25,6 +26,7 @@ pub mod testing;
 pub use client::{Client, Events, socket_path};
 pub use event::Event;
 pub use input::{Action, Button, CellPosition, Input, Key, Modifiers, Mouse};
+pub use listening_ports::{ListeningAddress, ListeningPort};
 pub use spawn::{ProgramToRun, Rgb, SpawnRequest, Theme};
 #[cfg(feature = "client")]
 pub use stream::TerminalOutputStream;

@@ -3,6 +3,7 @@ use crate::programs::{ObservedActivity, ProgramActivity};
 use crate::undo_toast::Loss;
 use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
 use cipo_core::{Actor, NodeRunState, ProgramStatus};
+use rex_client::{ListeningAddress, ListeningPort};
 use std::{iter, path::Path};
 
 pub(crate) fn sample() -> Model {
@@ -45,9 +46,68 @@ pub(crate) fn terminal_of(node: &str) -> RexTerminalAddress {
 pub(crate) fn says<'a>(doing: impl IntoIterator<Item = (&'a str, ProgramActivity)>) -> Message {
     let seen = |(id, doing): (&str, ProgramActivity)| {
         let terminal = terminal_of(id);
-        (id.to_owned(), ObservedActivity { doing, terminal })
+        let listening_ports = Vec::new();
+        let seen = ObservedActivity {
+            doing,
+            terminal,
+            listening_ports,
+        };
+        (id.to_owned(), seen)
     };
     Message::News(ConnectionNews::Doing(doing.into_iter().map(seen).collect()))
+}
+
+/// What Rex tells of one node whose terminal listens on these ports, such as a dev server.
+pub(crate) fn listens(node: &str, ports: Vec<ListeningPort>) -> Message {
+    let seen = ObservedActivity {
+        doing: ProgramActivity::Working(String::new()),
+        terminal: terminal_of(node),
+        listening_ports: ports,
+    };
+    Message::News(ConnectionNews::Doing([(node.to_owned(), seen)].into()))
+}
+
+pub(crate) fn port(number: u16, bound_to: ListeningAddress) -> ListeningPort {
+    ListeningPort {
+        number,
+        bound_to,
+        program_name: Some("vite".into()),
+    }
+}
+
+#[test]
+fn a_port_opens_in_the_browser_by_its_number_or_the_first_that_can() {
+    let mut model = sample();
+    let ports = vec![
+        port(1234, ListeningAddress::Unusable),
+        port(5173, ListeningAddress::ThisComputerOnly),
+        port(8080, ListeningAddress::EveryAddress),
+    ];
+    update(&mut model, listens("dev", ports));
+    let open = |model: &mut Model, number| {
+        let node = "dev".into();
+        let effects = update(model, Message::OpenListeningPort { node, number });
+        match effects.as_slice() {
+            [Effect::OpenInBrowser(address)] => address.clone(),
+            [] => String::new(),
+            _ => panic!("one effect at most: {}", effects.len()),
+        }
+    };
+    assert_eq!(open(&mut model, Some(8080)), "http://localhost:8080/");
+    assert_eq!(open(&mut model, None), "http://localhost:5173/");
+    assert_eq!(
+        open(&mut model, Some(1234)),
+        "",
+        "the browser can't reach it"
+    );
+    assert_eq!(open(&mut model, Some(9999)), "", "nothing listens there");
+
+    update(&mut model, says([("dev", ProgramActivity::Ended)]));
+    assert_eq!(
+        open(&mut model, None),
+        "",
+        "ended, so the ports are old news"
+    );
 }
 
 /// "mail" with a conversation that can go on.

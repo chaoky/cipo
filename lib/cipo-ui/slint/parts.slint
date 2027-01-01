@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Keyboard, KeyScope, Kind, Cipo, WindowCommand } from "types.slint";
+import { Keyboard, KeyScope, Kind, Cipo, ListeningPortChip, WindowCommand } from "types.slint";
 
 export component Icon inherits Image {
     in property <color> color: Theme.text;
@@ -312,5 +312,36 @@ export component IconButton inherits Press {
         source: root.icon;
         width: 20px;
         height: 20px;
+    }
+}
+
+// A port that a node's terminal listens on, as ":5173". A click opens it in the browser.
+export component ListeningPortButton inherits Press {
+    in property <ListeningPortChip> port;
+    in property <string> node-id;
+    in property <float> zoom: 1;
+    // On a pink, selected card, where the usual colours can't be read.
+    in property <bool> on-selected-card;
+    label: "Open port " + root.port.number + " in the browser";
+    more: root.port.about;
+    tip: root.port.label;
+    enabled: root.port.can-open;
+    height: 20px * root.zoom;
+    width: words.preferred-width + 12px * root.zoom;
+    border-radius: self.height / 2;
+    ring-radius: self.border-radius;
+    background: root.on-selected-card ? Theme.ink-soft.transparentize(70%) : self.hovered && root.enabled ? Theme.hover : Theme.stage;
+    border-width: max(1px, 1px * root.zoom);
+    border-color: root.on-selected-card ? Theme.ink-soft : Theme.working;
+    clicked => {
+        Cipo.open-listening-port(root.node-id, root.port.number);
+    }
+
+    words := Text {
+        text: root.port.label;
+        font-size: 13px * root.zoom;
+        font-weight: 700;
+        color: root.on-selected-card ? Theme.ink : Theme.working;
+        vertical-alignment: center;
     }
 }
