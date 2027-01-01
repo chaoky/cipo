@@ -47,6 +47,8 @@ use start::{StartRequest, StartedProgram};
 #[cfg(feature = "native")]
 use crate::Config;
 #[cfg(feature = "native")]
+use crate::desktop_notifications::AttentionRequestFromProgram;
+#[cfg(feature = "native")]
 use anyhow::{Result, ensure};
 #[cfg(feature = "native")]
 use cipo_core::{Actor, Command, Kind, LocalRunningState, NodeRunState, RexTerminalAddress, store};
@@ -325,12 +327,19 @@ impl<'a> RexConnection<'a> {
         let block = match event {
             Event::Changed(block) => block,
             Event::Closed(block) => return self.closed(block),
+            Event::RangTheBell(block) => {
+                let request = AttentionRequestFromProgram::RangTheBell;
+                return self.pass_on_attention_request(block, request);
+            }
+            Event::AskedForDesktopNotification { block, title, body } => {
+                let request = AttentionRequestFromProgram::AskedForDesktopNotification {
+                    title: title.clone(),
+                    body: body.clone(),
+                };
+                return self.pass_on_attention_request(block, request);
+            }
         };
-        if node_of(&self.local, block).is_none() {
-            // It may be an agent that `cipo mcp` has started. If that isn't noted yet, `look_at_new` finds it.
-            self.reload()?;
-        }
-        let Some(node) = node_of(&self.local, block) else {
+        let Some(node) = self.node_of_block(block)? else {
             return Ok(());
         };
         let before = self.seen.get(&node).cloned();
@@ -344,6 +353,28 @@ impl<'a> RexConnection<'a> {
             view.screen.data(ENDED.into());
         }
         self.report();
+        Ok(())
+    }
+
+    /// The node whose terminal this block is, if it's one of this project's.
+    fn node_of_block(&mut self, block: &str) -> Result<Option<String>> {
+        if node_of(&self.local, block).is_none() {
+            // It may be an agent that `cipo mcp` has started. If that isn't noted yet, `look_at_new` finds it.
+            self.reload()?;
+        }
+        Ok(node_of(&self.local, block))
+    }
+
+    /// The window decides whether it becomes a desktop notification. A terminal that isn't a node's is no concern
+    /// of Cipó's.
+    fn pass_on_attention_request(
+        &mut self,
+        block: &str,
+        request: AttentionRequestFromProgram,
+    ) -> Result<()> {
+        if let Some(node) = self.node_of_block(block)? {
+            (self.news)(ConnectionNews::ProgramAskedForAttention { node, request });
+        }
         Ok(())
     }
 

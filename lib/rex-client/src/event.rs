@@ -7,6 +7,15 @@ pub enum Event {
     Changed(String),
     /// It's gone.
     Closed(String),
+    /// Its program rang the terminal's bell.
+    RangTheBell(String),
+    /// Its program asked for a desktop notification, with OSC 9 or OSC 777. OSC 9 sends only a body, so its
+    /// title is empty.
+    AskedForDesktopNotification {
+        block: String,
+        title: String,
+        body: String,
+    },
 }
 
 impl Event {
@@ -26,6 +35,16 @@ impl Event {
             | "program_status_removed"
             | "child_exited" => Some(Self::Changed(block)),
             "block_closed" => Some(Self::Closed(block)),
+            "bell" => Some(Self::RangTheBell(block)),
+            "desktop_notification" => {
+                let said = &payload["payload"];
+                let text = |field: &str| said[field].as_str().unwrap_or_default().to_owned();
+                Some(Self::AskedForDesktopNotification {
+                    block,
+                    title: text("title"),
+                    body: text("body"),
+                })
+            }
             _ => None,
         }
     }
@@ -52,5 +71,26 @@ mod tests {
         assert_eq!(Event::read(&closed), Some(Event::Closed("b".into())));
         let other = message(json!({ "type": "window_focused", "payload": {} }));
         assert_eq!(Event::read(&other), None);
+    }
+
+    /// As `rex events` prints them for `printf '\a'` and `printf '\e]9;hello\a'`.
+    #[test]
+    fn reads_a_bell_and_a_programs_desktop_notification() {
+        let bell = message(json!({ "type": "block_event", "payload": {
+            "block_id": "b", "creator_name": "com.superlogical.terminal", "name": "bell", "payload": {},
+        }}));
+        assert_eq!(Event::read(&bell), Some(Event::RangTheBell("b".into())));
+        let notification = message(json!({ "type": "block_event", "payload": {
+            "block_id": "b", "creator_name": "com.superlogical.terminal", "name": "desktop_notification",
+            "payload": { "title": "", "body": "hello" },
+        }}));
+        assert_eq!(
+            Event::read(&notification),
+            Some(Event::AskedForDesktopNotification {
+                block: "b".into(),
+                title: String::new(),
+                body: "hello".into(),
+            })
+        );
     }
 }

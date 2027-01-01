@@ -4,6 +4,7 @@ use crate::auto_sleep;
 use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
 use crate::undo_toast::ForgottenCardPlace;
 use crate::{
+    desktop_notifications::{self, DesktopNotification},
     edges,
     edges::Field,
     edges::TableMessage,
@@ -191,6 +192,14 @@ pub enum Message {
     /// What became of something that was typed.
     Saved(Save, Result<AppliedChange, Failed>),
     News(ConnectionNews),
+    /// The window got the keyboard, or lost it to another window.
+    WindowFocusChanged(bool),
+    /// The user clicked the desktop notification about the node with this ID.
+    DesktopNotificationClicked(String),
+    /// The desktop took it away, or the user closed it.
+    DesktopNotificationClosed(String),
+    /// The desktop has no way to show them, for this reason.
+    DesktopNotificationsCantBeShown(String),
     /// What Rex sends for a node's terminal can't be shown.
     Unreadable {
         node: String,
@@ -303,6 +312,12 @@ pub(crate) enum Effect {
     SettleSoon,
     /// Send `Message::FilesSettled` in a moment, counted from now.
     FilesSettleSoon,
+    /// Show it on the desktop, in place of the node's last one.
+    ShowDesktopNotification(DesktopNotification),
+    /// Take the desktop notification of the node with this ID away.
+    WithdrawDesktopNotification(String),
+    /// Raise the window and give it the keyboard, after a click on a desktop notification.
+    BringWindowToFront,
 }
 
 pub(crate) fn update(model: &mut Model, message: Message) -> Vec<Effect> {
@@ -315,11 +330,14 @@ pub(crate) fn update(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::Table(message) => Message::Table(message.with_new_name(renamed.as_ref())),
         other => other,
     };
-    let effects = take(model, message);
+    let mut effects = take(model, message);
     end_opening(model);
     if let Some(reason) = edges::drop_renamed(model) {
         model.problems.lost_name = Some(LostName::Left(reason));
     }
+    effects.extend(desktop_notifications::withdraw_those_no_longer_needed(
+        model,
+    ));
     effects
 }
 
@@ -495,6 +513,25 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::News(ConnectionNews::Looked { command, programs }) => {
             return vec![Effect::ApplyKnowing(command, programs)];
         }
+        Message::News(ConnectionNews::ProgramAskedForAttention { node, request }) => {
+            return desktop_notifications::program_asked_for_attention(model, &node, &request);
+        }
+        Message::WindowFocusChanged(focused) => {
+            desktop_notifications::window_focus_changed(model, focused);
+        }
+        Message::DesktopNotificationClicked(node) => {
+            let mut effects = vec![Effect::BringWindowToFront];
+            if desktop_notifications::notification_is_gone(model, &node) {
+                effects.extend(take(model, Message::Open(node)));
+            }
+            return effects;
+        }
+        Message::DesktopNotificationClosed(node) => {
+            desktop_notifications::notification_is_gone(model, &node);
+        }
+        Message::DesktopNotificationsCantBeShown(reason) => {
+            desktop_notifications::cant_be_shown(model, &reason);
+        }
         Message::News(news) => take_in(model, news),
         Message::Unreadable { node, reason } => {
             unopened(model, node, OpenFailureReason::Unreadable, &reason)
@@ -532,6 +569,7 @@ impl Message {
             | Self::Tick(_)
             | Self::MoveSection { .. }
             | Self::OpenOtherProject { .. }
+            | Self::DesktopNotificationClicked(_)
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -571,6 +609,9 @@ impl Message {
             | Self::Undone(..)
             | Self::Saved(..)
             | Self::News(_)
+            | Self::WindowFocusChanged(_)
+            | Self::DesktopNotificationClosed(_)
+            | Self::DesktopNotificationsCantBeShown(_)
             | Self::Unreadable { .. } => false,
         }
     }
@@ -582,6 +623,7 @@ impl Message {
             Self::Select(_)
                 | Self::SelectRow { .. }
                 | Self::Open(_)
+                | Self::DesktopNotificationClicked(_)
                 | Self::GoTo(_)
                 | Self::GoToMain(_)
                 | Self::NextNeeding
@@ -1105,8 +1147,8 @@ fn take_in(model: &mut Model, news: ConnectionNews) {
         ConnectionNews::Online => model.problems.offline = None,
         ConnectionNews::Offline(reason) => model.problems.offline = Some(reason),
         ConnectionNews::Doing(programs) => model.programs = programs,
-        // It has an effect, so `take` does it.
-        ConnectionNews::Looked { .. } => {}
+        // They have effects, so `take` does them.
+        ConnectionNews::Looked { .. } | ConnectionNews::ProgramAskedForAttention { .. } => {}
         ConnectionNews::Refused(reason) => model.problems.refused = Some(reason),
         ConnectionNews::Unreached(node) => {
             let title = title_of(model, &node);

@@ -3,9 +3,11 @@ use crate::{
     Config, programs, terminal::Pane, terminal::Unreadable, watch::watch, window::terminal_theme,
 };
 use crate::{
-    backend::Rex, backend::Screen, editing::Save, keybinds::KeybindsForWindow, model::Closing,
-    model::Model, programs::ConnectionNews, programs::ConnectionRequest, ui::AppWindow,
-    update::Effect, update::Failed, update::Message, update::update, view::view, window::Window,
+    backend::Rex, backend::Screen, desktop_notifications::DesktopNotifier,
+    desktop_notifications::NoDesktopNotifications, editing::Save, keybinds::KeybindsForWindow,
+    model::Closing, model::Model, programs::ConnectionNews, programs::ConnectionRequest,
+    ui::AppWindow, update::Effect, update::Failed, update::Message, update::update, view::view,
+    window::Window,
 };
 use anyhow::Result;
 use cipo_core::{
@@ -116,6 +118,9 @@ pub struct App {
     files_settle: Timer,
     /// Once a minute, for automatic sleep.
     minute: Timer,
+    /// Shows desktop notifications about this window's nodes. Nothing shows until a real one or a stand-in is
+    /// given.
+    desktop_notifier: RefCell<Rc<dyn DesktopNotifier>>,
     /// The watch on a map's files, once its first node has made them. See `watch`.
     #[cfg(feature = "native")]
     files_of_the_map_that_started: RefCell<Option<Box<dyn Any>>>,
@@ -150,9 +155,11 @@ impl App {
     /// Builds the window without showing it, connected to Rex.
     #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        let keybinds = KeybindsForWindow::from_config_file(config.keybinds_config_file.as_deref());
+        let config_file =
+            cipo_keybinds::config_from_config_file(config.keybinds_config_file.as_deref());
+        let keybinds = KeybindsForWindow::from_config_file(&config_file);
         let keybinds_for_terminal = keybinds.clone();
-        Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
+        let app = Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
             let config = config.for_project(project);
             let keybinds_for_terminal = keybinds_for_terminal.clone();
             let ask = programs::start(config.clone(), terminal_theme(ui), tell);
@@ -174,7 +181,47 @@ impl App {
                 screen: pane.clone(),
                 pane: Some(pane),
             }
-        })
+        })?;
+        app.model.borrow_mut().desktop_notifications.settings =
+            config_file.config.desktop_notifications;
+        Ok(app)
+    }
+
+    /// Shows desktop notifications on this computer's desktop, over D-Bus, unless `config.lua` turns them off. Only
+    /// the real program does: a test's window has no desktop.
+    #[cfg(feature = "native")]
+    pub fn show_desktop_notifications_on_this_desktop(&self) {
+        let settings = self.model.borrow().desktop_notifications.settings;
+        if !settings.show_desktop_notifications {
+            return;
+        }
+        let notifier = crate::desktop_notifications::FreedesktopNotifications::start(|news| {
+            post(move |app| app.hear_from_notification_server(news));
+        });
+        *self.desktop_notifier.borrow_mut() = Rc::new(notifier);
+    }
+
+    /// Shows desktop notifications through this, with these settings, as a stand-in for a desktop does.
+    pub fn show_desktop_notifications_with(
+        &self,
+        notifier: Rc<dyn DesktopNotifier>,
+        settings: cipo_keybinds::DesktopNotificationSettings,
+    ) {
+        self.model.borrow_mut().desktop_notifications.settings = settings;
+        *self.desktop_notifier.borrow_mut() = notifier;
+    }
+
+    #[cfg(feature = "native")]
+    fn hear_from_notification_server(
+        &self,
+        news: crate::desktop_notifications::NewsFromNotificationServer,
+    ) {
+        use crate::desktop_notifications::NewsFromNotificationServer as News;
+        self.send(match news {
+            News::Clicked { node } => Message::DesktopNotificationClicked(node),
+            News::Closed { node } => Message::DesktopNotificationClosed(node),
+            News::CantBeShown { reason } => Message::DesktopNotificationsCantBeShown(reason),
+        });
     }
 
     /// Builds the window without showing it, connected to what `connect` gives, with the default keys.
@@ -214,6 +261,7 @@ impl App {
             #[cfg(feature = "native")]
             files_of_the_map_that_started: RefCell::default(),
             minute: Timer::default(),
+            desktop_notifier: RefCell::new(Rc::new(NoDesktopNotifications)),
         });
         app.minute
             .start(TimerMode::Repeated, Duration::from_secs(60), || {
@@ -354,8 +402,16 @@ impl App {
         self.screen.borrow().follow(None);
         let next = loaded.project.folder.clone();
         let carried = mem::take(&mut self.model.borrow_mut().projects_in_sidebar);
+        // Those of the project left behind would open nothing when clicked.
+        self.desktop_notifier.borrow().withdraw_all();
+        let desktop_notifications = self
+            .model
+            .borrow()
+            .desktop_notifications
+            .carried_to_next_project();
         let mut model = Model::new(loaded);
         model.projects_in_sidebar = carried.carried_to_next_project(&next);
+        model.desktop_notifications = desktop_notifications;
         let name = model.project.name();
         *self.model.borrow_mut() = model;
         *self.project.borrow_mut() = next.clone();
@@ -577,6 +633,13 @@ impl App {
             Effect::Sleep(node) => self.rex.borrow().ask(ConnectionRequest::Sleep(node)),
             Effect::Doze(node) => self.rex.borrow().ask(ConnectionRequest::Doze(node)),
             Effect::Recap(node) => self.rex.borrow().ask(ConnectionRequest::Recap(node)),
+            Effect::ShowDesktopNotification(notification) => {
+                self.desktop_notifier.borrow().show(&notification);
+            }
+            Effect::WithdrawDesktopNotification(node) => {
+                self.desktop_notifier.borrow().withdraw(&node);
+            }
+            Effect::BringWindowToFront => self.window.bring_to_front(),
         }
     }
 

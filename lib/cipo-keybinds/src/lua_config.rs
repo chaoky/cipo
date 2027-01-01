@@ -1,9 +1,10 @@
-//! Reads the user's `config.lua`, whose `cipo.keymap` calls change the default keys.
+//! Reads the user's `config.lua`, whose `cipo.keymap` calls change the default keys and whose `cipo.notifications`
+//! settings say when Cipó shows a desktop notification.
 //!
-//! The file runs once, when the window opens. A mistake in it leaves every default key as it is, so the window
-//! never starts with half a config, and the mistake is shown with its line.
+//! The file runs once, when the window opens. A mistake in it leaves every default key and setting as it is, so
+//! the window never starts with half a config, and the mistake is shown with its line.
 
-use crate::Keybinds;
+use crate::{DesktopNotificationSettings, Keybinds};
 use mlua::{Function, Lua, Table, Value};
 use std::{
     cell::RefCell,
@@ -13,10 +14,17 @@ use std::{
     rc::Rc,
 };
 
-/// The keys to use, and what was wrong with the config if they're the defaults because of it.
-#[derive(Debug)]
-pub struct KeybindsFromConfigFile {
+/// What `config.lua` sets: the keys and the desktop notifications.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConfigFromLua {
     pub keybinds: Keybinds,
+    pub desktop_notifications: DesktopNotificationSettings,
+}
+
+/// The config to use, and what was wrong with the file if it's the defaults because of it.
+#[derive(Debug)]
+pub struct ConfigFromConfigFile {
+    pub config: ConfigFromLua,
     pub mistake: Option<String>,
 }
 
@@ -31,51 +39,61 @@ pub fn config_file_path() -> Option<PathBuf> {
 }
 
 /// The defaults, as changed by the config file. Without a file, they're the defaults.
-pub fn keybinds_from_config_file(path: Option<&Path>) -> KeybindsFromConfigFile {
-    let with_mistake = |mistake: String| KeybindsFromConfigFile {
-        keybinds: Keybinds::default(),
-        mistake: Some(format!(
-            "{mistake}. Until it's fixed, every key is as it is by default."
-        )),
+pub fn config_from_config_file(path: Option<&Path>) -> ConfigFromConfigFile {
+    let defaults = |mistake: Option<String>| ConfigFromConfigFile {
+        config: ConfigFromLua::default(),
+        mistake,
+    };
+    let with_mistake = |mistake: String| {
+        defaults(Some(format!(
+            "{mistake}. Until it's fixed, every key and setting is as it is by default."
+        )))
     };
     let Some(path) = path else {
-        return KeybindsFromConfigFile {
-            keybinds: Keybinds::default(),
-            mistake: None,
-        };
+        return defaults(None);
     };
     match fs::read_to_string(path) {
-        Ok(source) => match keybinds_from_lua(&source, &path.display().to_string()) {
-            Ok(keybinds) => KeybindsFromConfigFile {
-                keybinds,
+        Ok(source) => match config_from_lua(&source, &path.display().to_string()) {
+            Ok(config) => ConfigFromConfigFile {
+                config,
                 mistake: None,
             },
             Err(mistake) => with_mistake(mistake),
         },
-        Err(error) if error.kind() == ErrorKind::NotFound => KeybindsFromConfigFile {
-            keybinds: Keybinds::default(),
-            mistake: None,
-        },
+        Err(error) if error.kind() == ErrorKind::NotFound => defaults(None),
         Err(error) => with_mistake(format!("{} can't be read: {error}", path.display())),
     }
 }
 
 /// Runs a config and gives the keys it leaves. The mistake starts with the file's name and the line.
 pub fn keybinds_from_lua(source: &str, file_name: &str) -> Result<Keybinds, String> {
+    config_from_lua(source, file_name).map(|config| config.keybinds)
+}
+
+/// Runs a config and gives what it leaves. The mistake starts with the file's name and the line.
+pub fn config_from_lua(source: &str, file_name: &str) -> Result<ConfigFromLua, String> {
     let keybinds = Rc::new(RefCell::new(Keybinds::default()));
+    let desktop_notifications = Rc::new(RefCell::new(DesktopNotificationSettings::default()));
     let lua = Lua::new();
     let run = || -> mlua::Result<()> {
-        lua.globals().set("cipo", cipo_table(&lua, &keybinds)?)?;
+        let cipo = cipo_table(&lua, &keybinds, &desktop_notifications)?;
+        lua.globals().set("cipo", cipo)?;
         lua.load(source).set_name(format!("@{file_name}")).exec()
     };
     run().map_err(|error| first_lines_of(&error))?;
-    let keybinds = keybinds.borrow().clone();
-    Ok(keybinds)
+    let config = ConfigFromLua {
+        keybinds: keybinds.borrow().clone(),
+        desktop_notifications: *desktop_notifications.borrow(),
+    };
+    Ok(config)
 }
 
-/// `cipo.keymap.set`, `del` and `clear`. Each Rust function answers with what's wrong, if anything, and
-/// `checked` turns that into a Lua error that names the line of the config that called it.
-fn cipo_table(lua: &Lua, keybinds: &Rc<RefCell<Keybinds>>) -> mlua::Result<Table> {
+/// `cipo.keymap` and `cipo.notifications`.
+fn cipo_table(
+    lua: &Lua,
+    keybinds: &Rc<RefCell<Keybinds>>,
+    desktop_notifications: &Rc<RefCell<DesktopNotificationSettings>>,
+) -> mlua::Result<Table> {
     let checked: Function = lua
         .load(
             "return function(rust_function)
@@ -87,6 +105,22 @@ fn cipo_table(lua: &Lua, keybinds: &Rc<RefCell<Keybinds>>) -> mlua::Result<Table
         )
         .set_name("=cipo")
         .eval()?;
+    let cipo = lua.create_table()?;
+    cipo.set("keymap", keymap_table(lua, &checked, keybinds)?)?;
+    cipo.set(
+        "notifications",
+        desktop_notifications_table(lua, &checked, desktop_notifications)?,
+    )?;
+    Ok(cipo)
+}
+
+/// `cipo.keymap.set`, `del` and `clear`. Each Rust function answers with what's wrong, if anything, and
+/// `checked` turns that into a Lua error that names the line of the config that called it.
+fn keymap_table(
+    lua: &Lua,
+    checked: &Function,
+    keybinds: &Rc<RefCell<Keybinds>>,
+) -> mlua::Result<Table> {
     let keymap = lua.create_table()?;
     let set = {
         let keybinds = keybinds.clone();
@@ -121,9 +155,63 @@ fn cipo_table(lua: &Lua, keybinds: &Rc<RefCell<Keybinds>>) -> mlua::Result<Table
     keymap.set("set", checked.call::<Function>(set)?)?;
     keymap.set("del", checked.call::<Function>(del)?)?;
     keymap.set("clear", checked.call::<Function>(clear)?)?;
-    let cipo = lua.create_table()?;
-    cipo.set("keymap", keymap)?;
-    Ok(cipo)
+    Ok(keymap)
+}
+
+/// `cipo.notifications.enabled = false` and the other settings. The table stays empty: its metatable checks each
+/// assignment, so that a misspelt name or a value that isn't true or false names its line, and reads the settings
+/// back.
+fn desktop_notifications_table(
+    lua: &Lua,
+    checked: &Function,
+    desktop_notifications: &Rc<RefCell<DesktopNotificationSettings>>,
+) -> mlua::Result<Table> {
+    let assign = {
+        let settings = desktop_notifications.clone();
+        lua.create_function(move |_, (_, name, value): (Table, Value, Value)| {
+            let assigned =
+                desktop_notification_setting_assigned(&name, &value).and_then(|(name, value)| {
+                    let mut settings = settings.borrow_mut();
+                    let set = settings.set_by_name(&name, value);
+                    set.map_err(|mistake| mistake.to_string())
+                });
+            Ok(mistake_in(assigned))
+        })?
+    };
+    let read = {
+        let settings = desktop_notifications.clone();
+        lua.create_function(move |_, (_, name): (Table, String)| {
+            let setting = crate::DesktopNotificationSetting::from_config_name(&name);
+            Ok(setting.ok().map(|setting| settings.borrow().get(setting)))
+        })?
+    };
+    let metatable = lua.create_table()?;
+    metatable.set("__newindex", checked.call::<Function>(assign)?)?;
+    metatable.set("__index", read)?;
+    let notifications = lua.create_table()?;
+    notifications.set_metatable(Some(metatable))?;
+    Ok(notifications)
+}
+
+/// The name and the value of `cipo.notifications.<name> = <value>`, or what's wrong with them.
+fn desktop_notification_setting_assigned(
+    name: &Value,
+    value: &Value,
+) -> Result<(String, bool), String> {
+    let Value::String(name) = name else {
+        return Err(format!(
+            "a setting of cipo.notifications has a name, not {}",
+            lua_type_for_people(name)
+        ));
+    };
+    let name = name.to_string_lossy();
+    match value {
+        Value::Boolean(value) => Ok((name, *value)),
+        other => Err(format!(
+            "cipo.notifications.{name} is true or false, not {}",
+            lua_type_for_people(other)
+        )),
+    }
 }
 
 /// What `checked` raises as an error, if anything.
@@ -264,27 +352,71 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.lua");
         fs::write(&path, "cipo.keymap.del(\"everywhere\", \"ctrl+k\")\ncipo.keymap.set(\"x\", \"f2\", \"node.rename\")").unwrap();
-        let loaded = keybinds_from_config_file(Some(&path));
-        assert_eq!(loaded.keybinds, Keybinds::default());
+        let loaded = config_from_config_file(Some(&path));
+        assert_eq!(loaded.config, ConfigFromLua::default());
         let mistake = loaded.mistake.unwrap();
         assert!(
             mistake.contains("config.lua:2: \"x\" isn't a scope"),
             "{mistake}"
         );
-        assert!(mistake.ends_with("Until it's fixed, every key is as it is by default."));
+        assert!(
+            mistake.ends_with("Until it's fixed, every key and setting is as it is by default.")
+        );
     }
 
     #[test]
     fn no_file_is_the_defaults_with_nothing_wrong() {
         let folder = tempfile::tempdir().unwrap();
-        let loaded = keybinds_from_config_file(Some(&folder.path().join("config.lua")));
-        assert_eq!(loaded.keybinds, Keybinds::default());
+        let loaded = config_from_config_file(Some(&folder.path().join("config.lua")));
+        assert_eq!(loaded.config, ConfigFromLua::default());
         assert_eq!(loaded.mistake, None);
     }
 
     #[test]
     fn the_default_config_changes_nothing() {
-        let keybinds = keybinds_from_lua(&crate::default_config_lua(), "config.lua").unwrap();
-        assert_eq!(keybinds, Keybinds::default());
+        let config = config_from_lua(&crate::default_config_lua(), "config.lua").unwrap();
+        assert_eq!(config, ConfigFromLua::default());
+    }
+
+    #[test]
+    fn desktop_notifications_are_set_by_assigning_to_their_names() {
+        let config = config_from_lua(
+            r#"
+            cipo.notifications.when_a_program_rings_the_bell = false
+            cipo.notifications.while_cipo_is_focused = true
+            if cipo.notifications.enabled then cipo.notifications.enabled = false end
+            "#,
+            "config.lua",
+        )
+        .unwrap();
+        assert_eq!(
+            config.desktop_notifications,
+            DesktopNotificationSettings {
+                show_desktop_notifications: false,
+                notify_when_a_program_rings_the_bell: false,
+                notify_while_cipo_is_focused: true,
+            }
+        );
+        assert_eq!(config.keybinds, Keybinds::default());
+    }
+
+    #[test]
+    fn a_misspelt_notification_setting_names_its_line() {
+        let source = "cipo.notifications.enabled = true\ncipo.notifications.enabeld = false\n";
+        let mistake = config_from_lua(source, "config.lua").unwrap_err();
+        assert!(
+            mistake.starts_with("config.lua:2: cipo.notifications has no setting \"enabeld\""),
+            "{mistake}"
+        );
+    }
+
+    #[test]
+    fn a_notification_setting_is_true_or_false() {
+        let mistake =
+            config_from_lua("cipo.notifications.enabled = \"no\"", "config.lua").unwrap_err();
+        assert_eq!(
+            mistake,
+            "config.lua:1: cipo.notifications.enabled is true or false, not a string"
+        );
     }
 }

@@ -7,13 +7,15 @@
 //!
 //! Rex and the terminal are behind the traits in `backend`. With the `native` feature, the default,
 //! they're the real ones. Without it, the crate builds for a browser too, and whoever runs the window
-//! gives it a stand-in, as the mock in `mock/` does.
+//! gives it a stand-in, as the mock in `mock/` does. Desktop notifications go through a [`DesktopNotifier`] the
+//! same way: D-Bus with the `native` feature, or what the one who runs the window gives.
 
 mod app;
 mod auto_sleep;
 mod backend;
 #[cfg(feature = "native")]
 mod config;
+mod desktop_notifications;
 mod dragging;
 mod edges;
 mod editing;
@@ -44,6 +46,9 @@ pub use backend::{Rex, Screen};
 pub use cipo_ui as ui;
 #[cfg(feature = "native")]
 pub use config::Config;
+pub use desktop_notifications::{
+    AttentionRequestFromProgram, DesktopNotification, DesktopNotifier,
+};
 pub use edges::TableMessage;
 pub use keybinds::KeybindsForWindow;
 pub use map_above_notice::MapAboveNotice;
@@ -64,6 +69,7 @@ pub fn run(folder: PathBuf) -> Result<()> {
         ..Config::new(folder)?
     };
     let app = App::new(config)?;
+    app.show_desktop_notifications_on_this_desktop();
     app.keep_watching()?;
     if let Some(file) = config::projects_on_this_computer_file() {
         app.remember_projects_in(file);

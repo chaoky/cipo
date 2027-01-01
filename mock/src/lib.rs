@@ -5,6 +5,7 @@
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
 
+mod desktop_notifications_drawn_in_page;
 mod keybinds_from_page_address;
 mod projects_on_this_computer;
 mod rex;
@@ -97,7 +98,8 @@ pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<
     let root = folder.parent().unwrap_or(folder);
     projects_on_this_computer::write_projects_on_this_computer(root, folder)?;
     // One stand-in for each project, kept while the window shows another, as Rex keeps its programs running.
-    let stand_ins: RefCell<BTreeMap<PathBuf, rex::Rex>> = RefCell::default();
+    let example = rex::Rex::new(folder);
+    let stand_ins = RefCell::new(BTreeMap::from([(folder.to_owned(), example.clone())]));
     let app = App::with_keybinds(folder, keybinds, move |ui, project| {
         let mut stand_ins = stand_ins.borrow_mut();
         stand_ins.values().for_each(rex::Rex::disconnect);
@@ -114,6 +116,7 @@ pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<
     app.remember_projects_in(projects_on_this_computer::projects_on_this_computer_file(
         root,
     ));
+    desktop_notifications_drawn_in_page::draw_desktop_notifications_in_page(&app, example);
     Ok(app)
 }
 

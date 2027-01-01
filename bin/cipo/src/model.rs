@@ -66,6 +66,8 @@ pub(crate) struct Model {
     pub closing: Closing,
     /// A section of the sidebar for each project on this computer.
     pub projects_in_sidebar: crate::projects_in_sidebar::ProjectsInSidebar,
+    /// The desktop notifications about this project's nodes, and the window's focus that decides them.
+    pub desktop_notifications: crate::desktop_notifications::DesktopNotificationsOfProject,
     /// Rows dragged up to the top level, whose edges went and whose nodes were pinned. Undoing that edge's removal
     /// takes the pin off again, so the row goes back where it was. Newest last.
     pub pins_from_moving_rows_to_the_top_level: Vec<PinFromMovingRowToTheTopLevel>,
@@ -195,6 +197,7 @@ impl Model {
             typing: Typing::default(),
             closing: Closing::No,
             projects_in_sidebar: Default::default(),
+            desktop_notifications: Default::default(),
         }
     }
 

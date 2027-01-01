@@ -53,6 +53,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 toml = "1"
 toml_edit = "0.25"
 uuid = { version = "1", features = ["v4"] }
+# Desktop notifications on Linux, over D-Bus. Slint's winit backend uses it already, so it adds no crate.
+zbus = "5"
 
 # Each crate makes public only what another crate uses.
 [workspace.lints.rust]

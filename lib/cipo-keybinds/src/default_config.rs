@@ -1,7 +1,8 @@
 //! A `config.lua` that sets every key Cipó has by default, to start one's own from: `cipo default-config`
-//! prints it. Each scope lists its keys, then the commands that run there with no key.
+//! prints it. Each scope lists its keys, then the commands that run there with no key. The desktop notification
+//! settings come last, each as it is by default.
 
-use crate::{KeyScope, Keybinds};
+use crate::{DesktopNotificationSetting, DesktopNotificationSettings, KeyScope, Keybinds};
 use std::fmt::Write;
 
 const HOW_TO: &str = "\
@@ -23,7 +24,26 @@ pub fn default_config_lua() -> String {
     for &scope in KeyScope::ALL {
         write_scope(&mut text, &keybinds, scope);
     }
+    write_desktop_notification_settings(&mut text);
     text
+}
+
+const DESKTOP_NOTIFICATIONS_HOW_TO: &str = "
+-- Desktop notifications, for when a program in a node asks for you: Claude Code waiting for an answer, or a
+-- terminal's bell. Clicking one opens its node in Focus. Each setting is true or false.";
+
+fn write_desktop_notification_settings(text: &mut String) {
+    let defaults = DesktopNotificationSettings::default();
+    let _ = writeln!(text, "{DESKTOP_NOTIFICATIONS_HOW_TO}");
+    for &setting in DesktopNotificationSetting::ALL {
+        let _ = writeln!(
+            text,
+            "cipo.notifications.{} = {} -- {}",
+            setting.config_name(),
+            defaults.get(setting),
+            setting.what_it_does()
+        );
+    }
 }
 
 fn write_scope(text: &mut String, keybinds: &Keybinds, scope: KeyScope) {
@@ -69,5 +89,19 @@ mod tests {
             "cipo.keymap.set(\"everywhere\", \"ctrl+k\", \"search.focus_field\") -- Put the cursor in the search"
         ));
         assert!(text.contains("-- \"node.rename\" also runs here"));
+    }
+
+    #[test]
+    fn sets_every_desktop_notification_setting_as_it_is_by_default() {
+        let text = default_config_lua();
+        assert!(text.contains(
+            "cipo.notifications.enabled = true -- Show a desktop notification when a program in a node asks for you"
+        ));
+        assert!(text.contains("cipo.notifications.while_cipo_is_focused = false -- "));
+        let settings = text
+            .lines()
+            .filter(|line| line.starts_with("cipo.notifications."))
+            .count();
+        assert_eq!(settings, DesktopNotificationSetting::ALL.len());
     }
 }
