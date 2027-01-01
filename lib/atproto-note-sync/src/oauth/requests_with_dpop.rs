@@ -100,7 +100,6 @@ pub(crate) struct RequestParts<'a> {
     pub access_token: Option<&'a str>,
 }
 
-
 /// Sends it once, and again with the nonce where the server asks for one.
 pub(crate) fn request_with_dpop(
     agent: &ureq::Agent,
