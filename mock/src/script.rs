@@ -82,6 +82,43 @@ pub fn answer(text: &str) -> Vec<Line> {
     ]
 }
 
+/// `/copy`, or `/copy in 3` for a copy three seconds later, which leaves time to go elsewhere and see that a
+/// terminal that isn't open can't copy.
+pub fn copy_command(typed: &str) -> Option<std::time::Duration> {
+    let rest = typed.trim().strip_prefix("/copy")?.trim();
+    let seconds = match rest.strip_prefix("in") {
+        Some(seconds) => seconds.trim().trim_end_matches('s').parse().ok()?,
+        None if rest.is_empty() => 0,
+        None => return None,
+    };
+    Some(std::time::Duration::from_secs(seconds.min(30)))
+}
+
+/// What the agent said last, as `/copy` takes it: its answer's lines without the marks in front.
+pub fn last_answer(lines: &[Line]) -> String {
+    let answer_starts = lines.iter().rposition(|line| line.text.starts_with("● "));
+    let Some(start) = answer_starts else {
+        return "Nothing to copy yet.".into();
+    };
+    let answer = lines[start..]
+        .iter()
+        .take_while(|line| !line.text.starts_with('>'));
+    let answer: Vec<_> = answer
+        .map(|line| line.text.trim_start_matches("● ").trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    answer.join("\n")
+}
+
+/// What Claude Code says after `/copy`.
+pub fn copied(text: &str) -> Line {
+    let characters = text.chars().count();
+    line(
+        &format!("  └  Copied the last answer to the clipboard ({characters} characters)"),
+        SOFT,
+    )
+}
+
 pub fn recap(title: &str) -> String {
     format!(
         "## About\n{title}, as the mock imagines it.\n\n## Where it stopped\nThe first draft works. **Nothing is merged yet.**\n\n## What's next\n- [x] Read what the node links to\n- [ ] Ask for a review\n"

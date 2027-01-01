@@ -19,8 +19,9 @@ pub struct Config {
     pub harness: Harness,
     /// Where the harness keeps its transcripts.
     pub harness_folder: PathBuf,
-    /// The user's `config.lua`, which changes the keys. None for the defaults, as in tests: `run` sets it.
-    pub keybinds_config_file: Option<PathBuf>,
+    /// The user's `config.lua`, which changes the keys and what programs may do with the clipboard. None for the
+    /// defaults, as in tests: `run` sets it.
+    pub lua_config_file: Option<PathBuf>,
 }
 
 impl Config {
@@ -52,7 +53,7 @@ impl Config {
             stand_in: None,
             harness,
             harness_folder: harness.data_folder(),
-            keybinds_config_file: None,
+            lua_config_file: None,
         })
     }
 }

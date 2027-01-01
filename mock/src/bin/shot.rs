@@ -58,6 +58,11 @@ mod shot {
         Press(Vec<Key>, &'static str),
         /// Adds a note from `mock/demo-notes` and opens it as it looks.
         OpenDemoNote(&'static str),
+        /// Takes the picture in a moment rather than after waiting, for what shows only for a moment, such as the
+        /// clipboard's note.
+        TakeThePictureSoon,
+        /// Lets timers and animations run for this many rounds of about 10 ms, as before a picture.
+        Wait(u32),
     }
 
     /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
@@ -188,6 +193,35 @@ mod shot {
                     "dev".into(),
                 )))],
             ),
+            (
+                "25-program-copy-reaches-the-clipboard",
+                vec![
+                    open("card"),
+                    // The terminal draws a moment after it opens.
+                    Act::Wait(300),
+                    typed("/copy"),
+                    Act::Press(vec![], "\n"),
+                    Act::TakeThePictureSoon,
+                ],
+            ),
+            (
+                "26-program-copies-turned-off",
+                vec![
+                    Act::Send(Box::new(Message::ToggleProgramCopiesToClipboard)),
+                    typed("/copy"),
+                    Act::Press(vec![], "\n"),
+                    Act::TakeThePictureSoon,
+                ],
+            ),
+            (
+                "27-copy-from-a-terminal-that-is-not-open",
+                vec![
+                    Act::Send(Box::new(Message::ToggleProgramCopiesToClipboard)),
+                    typed("/copy in 1"),
+                    Act::Press(vec![], "\n"),
+                    Act::Send(Box::new(Message::SwitchView)),
+                ],
+            ),
         ]
     }
 
@@ -244,6 +278,7 @@ mod shot {
         app.window().show().unwrap();
         settle(&queue, 40);
         for (name, acts) in steps(&root) {
+            let mut rounds_before_the_picture = 300;
             for act in acts {
                 match act {
                     Act::Send(message) => app.send(*message),
@@ -251,10 +286,12 @@ mod shot {
                     Act::OpenDemoNote(id) => {
                         cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
                     }
+                    Act::TakeThePictureSoon => rounds_before_the_picture = 30,
+                    Act::Wait(rounds) => settle(&queue, rounds),
                 }
                 settle(&queue, 10);
             }
-            settle(&queue, 300);
+            settle(&queue, rounds_before_the_picture);
             let path = out.join(format!("{name}.png"));
             save(&window, window_size, &path);
             println!("{}", path.display());

@@ -1,9 +1,9 @@
 //! What Rex can do with terminals.
 
 #[cfg(feature = "client")]
-use crate::{Client, Input, SpawnRequest, Theme};
+use crate::{Client, Input, ProgramClipboardCopy, SpawnRequest, Theme};
 #[cfg(feature = "client")]
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 /// Rex's name for a block that runs a program in a terminal.
@@ -11,6 +11,10 @@ const FLAVOR: &str = "com.superlogical.terminal.shell";
 
 /// The most to ask Rex for at once, in bytes. It can give less.
 const MOST: u64 = 983_040;
+
+/// The largest copy from a program that is read from Rex, in bytes: 4 MiB, as much as a long log. A program
+/// that copies more is more likely broken than helpful, and the clipboard would hold it all.
+pub const LARGEST_PROGRAM_CLIPBOARD_COPY_BYTES: u64 = 4 * 1024 * 1024;
 
 /// A group of terminals.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,6 +188,43 @@ impl Client {
             screen.push_str(data);
         }
         Ok(screen)
+    }
+
+    /// The whole text of a copy that the terminal's program made. A small one came whole with its event; a larger
+    /// one is read in parts from Rex, which keeps it for about a minute. Each part names the copy, so that they all
+    /// come from the same one even if the program copies again meanwhile.
+    pub async fn read_program_clipboard_copy(
+        &self,
+        block: &Block,
+        copy: &ProgramClipboardCopy,
+    ) -> Result<String> {
+        if let Some(text) = &copy.text_if_sent_whole {
+            return Ok(text.clone());
+        }
+        if copy.total_bytes > LARGEST_PROGRAM_CLIPBOARD_COPY_BYTES {
+            bail!(
+                "the copy is {} MiB, more than the {} MiB that Cipó puts on the clipboard",
+                copy.total_bytes.div_ceil(1024 * 1024),
+                LARGEST_PROGRAM_CLIPBOARD_COPY_BYTES / (1024 * 1024)
+            );
+        }
+        const MISSING: &str = "Rex no longer has the copy";
+        let mut text = String::new();
+        loop {
+            let part = json!({ "id": copy.copy_id, "offset": text.len(), "max_bytes": MOST });
+            let answer = self.method(block, "clipboard_read", part).await?;
+            let data = answer["data"].as_str().context(MISSING)?;
+            let is_whole = answer["eof"] == true;
+            ensure!(is_whole || !data.is_empty(), MISSING);
+            text.push_str(data);
+            if is_whole {
+                return Ok(text);
+            }
+            ensure!(
+                text.len() as u64 <= LARGEST_PROGRAM_CLIPBOARD_COPY_BYTES,
+                "the copy is larger than Rex said"
+            );
+        }
     }
 
     /// Calls one of the terminal's own methods.

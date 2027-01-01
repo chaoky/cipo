@@ -258,8 +258,20 @@ impl Window {
         replace(&self.actions, shown.actions, |a, b| a.verb == b.verb);
         cipo.set_conflict(shown.conflict.unwrap_or_default());
         cipo.set_toast(shown.toast.unwrap_or_default());
+        self.show_program_clipboard_note(shown.program_clipboard_note);
         self.show_focus(shown.focus);
         self.show_project_sections(shown.project_sections);
+    }
+
+    /// The window shows it for a moment from when its number changes, so the same note again shows again.
+    fn show_program_clipboard_note(
+        &self,
+        note: Option<crate::program_clipboard::ProgramClipboardNote>,
+    ) {
+        let cipo = self.cipo();
+        let (number, words) = note.map_or((0, String::new()), |note| (note.number, note.words));
+        cipo.set_clipboard_note(words.into());
+        cipo.set_clipboard_note_number(number as i32);
     }
 
     /// Where the tree marks a new edge first, counted in rows.
@@ -627,6 +639,9 @@ impl Window {
             move |back| send(Message::NextMatch { back })
         });
         cipo.on_undo(alone(|| Message::Undo));
+        cipo.on_toggle_program_copies_to_clipboard(alone(|| {
+            Message::ToggleProgramCopiesToClipboard
+        }));
         on_table(&cipo, send.clone());
         cipo.on_act({
             let send = send.clone();

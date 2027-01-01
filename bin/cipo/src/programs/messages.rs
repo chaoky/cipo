@@ -37,6 +37,11 @@ pub enum ConnectionNews {
     Refused(String),
     /// The agent of this node couldn't be given a message.
     Unreached(String),
+    /// The program in this node's terminal copied text, with OSC 52.
+    ProgramCopiedText {
+        node: String,
+        copied: crate::CopiedTextFromProgram,
+    },
 }
 
 pub enum ConnectionRequest {

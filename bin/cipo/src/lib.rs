@@ -20,6 +20,7 @@ mod editing;
 mod keybinds;
 mod map_above_notice;
 mod model;
+mod program_clipboard;
 mod programs;
 mod projects_in_sidebar;
 mod search;
@@ -47,6 +48,7 @@ pub use config::Config;
 pub use edges::TableMessage;
 pub use keybinds::KeybindsForWindow;
 pub use map_above_notice::MapAboveNotice;
+pub use program_clipboard::CopiedTextFromProgram;
 pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use programs::{
@@ -60,7 +62,7 @@ pub use view::Focus;
 #[cfg(feature = "native")]
 pub fn run(folder: PathBuf) -> Result<()> {
     let config = Config {
-        keybinds_config_file: cipo_keybinds::config_file_path(),
+        lua_config_file: cipo_keybinds::config_file_path(),
         ..Config::new(folder)?
     };
     let app = App::new(config)?;

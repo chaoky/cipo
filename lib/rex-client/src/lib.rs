@@ -23,9 +23,9 @@ pub mod testing;
 
 #[cfg(feature = "client")]
 pub use client::{Client, Events, socket_path};
-pub use event::Event;
+pub use event::{Event, ProgramClipboardCopy};
 pub use input::{Action, Button, CellPosition, Input, Key, Modifiers, Mouse};
 pub use spawn::{ProgramToRun, Rgb, SpawnRequest, Theme};
 #[cfg(feature = "client")]
 pub use stream::TerminalOutputStream;
-pub use terminal::{Activity, Block, Session, Size, Status};
+pub use terminal::{Activity, Block, LARGEST_PROGRAM_CLIPBOARD_COPY_BYTES, Session, Size, Status};

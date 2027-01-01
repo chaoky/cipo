@@ -36,6 +36,7 @@ import { Problems } from "problems.slint";
 import { Settings } from "settings.slint";
 import { Sidebar } from "sidebar.slint";
 import { ToastButton, ToastView } from "toast.slint";
+import { ClipboardNote } from "clipboard_note.slint";
 
 export {
     BlockKind,
@@ -367,6 +368,12 @@ export component AppWindow inherits Window {
             Cipo.rename(Cipo.selected.id, "");
             return accept;
         }
+        if (command == WindowCommand.toggle-program-copies-to-clipboard) {
+            if (!event.repeat) {
+                Cipo.toggle-program-copies-to-clipboard();
+            }
+            return accept;
+        }
         if (command == WindowCommand.undo-last-change && root.menu == Open.nothing) {
             if (!event.repeat) {
                 Cipo.undo();
@@ -469,6 +476,16 @@ export component AppWindow inherits Window {
                         visible: !root.tree-has-all-the-room-below-the-bar;
                         y: 0;
                         height: parent.height - (toast.choice ? toast.height + 12px : 0px);
+                    }
+
+                    // At the bottom right, above the toast when there is one, because a narrow window has no
+                    // room for both side by side.
+                    ClipboardNote {
+                        text: Cipo.clipboard-note;
+                        number: Cipo.clipboard-note-number;
+                        x: parent.width - self.width - 12px;
+                        y: parent.height - self.height - 12px - (toast.visible ? toast.height + 8px : 0px);
+                        width: min(self.preferred-width, parent.width - 24px);
                     }
 
                     // What the user has to choose about comes before what's only news.

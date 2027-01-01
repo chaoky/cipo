@@ -16,13 +16,12 @@ pub struct KeybindsForWindow {
 }
 
 impl KeybindsForWindow {
-    /// From a `config.lua`, when Cipó can read Lua. None, or a file that isn't there, is the defaults.
+    /// The keys of what a `config.lua` sets, and the mistake in it, which is about all its settings.
     #[cfg(feature = "native")]
-    pub fn from_config_file(path: Option<&std::path::Path>) -> Self {
-        let loaded = cipo_keybinds::keybinds_from_config_file(path);
+    pub fn from_config_file(loaded: &cipo_keybinds::SettingsFromConfigFile) -> Self {
         Self {
-            keybinds: Rc::new(loaded.keybinds),
-            config_mistake: loaded.mistake,
+            keybinds: Rc::new(loaded.settings.keybinds.clone()),
+            config_mistake: loaded.mistake.clone(),
         }
     }
 
@@ -250,6 +249,7 @@ same_variants!(
         OpenTerminalLinkAnyway,
         CloseTerminalLinks,
         StartTerminalProgramAgain,
+        ToggleProgramCopiesToClipboard,
     ]
 );
 

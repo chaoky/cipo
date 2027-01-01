@@ -150,9 +150,12 @@ impl App {
     /// Builds the window without showing it, connected to Rex.
     #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        let keybinds = KeybindsForWindow::from_config_file(config.keybinds_config_file.as_deref());
+        // Read once, when the window opens.
+        let from_config_file =
+            cipo_keybinds::settings_from_config_file(config.lua_config_file.as_deref());
+        let keybinds = KeybindsForWindow::from_config_file(&from_config_file);
         let keybinds_for_terminal = keybinds.clone();
-        Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
+        let app = Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
             let config = config.for_project(project);
             let keybinds_for_terminal = keybinds_for_terminal.clone();
             let ask = programs::start(config.clone(), terminal_theme(ui), tell);
@@ -174,7 +177,10 @@ impl App {
                 screen: pane.clone(),
                 pane: Some(pane),
             }
-        })
+        })?;
+        app.model.borrow_mut().program_clipboard.settings =
+            from_config_file.settings.program_clipboard;
+        Ok(app)
     }
 
     /// Builds the window without showing it, connected to what `connect` gives, with the default keys.
@@ -461,6 +467,7 @@ impl App {
                 let applied = self.apply(command);
                 self.send(Message::Applied(applied));
             }
+            Effect::PutOnClipboard(text) => self.window.ui.invoke_copy(text.into()),
             Effect::SavePlaces => {
                 let places = self.model.borrow().local.places.clone();
                 let saved =

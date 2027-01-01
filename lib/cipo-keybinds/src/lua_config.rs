@@ -1,9 +1,10 @@
-//! Reads the user's `config.lua`, whose `cipo.keymap` calls change the default keys.
+//! Reads the user's `config.lua`: its `cipo.keymap` calls change the default keys, and `cipo.clipboard` says what
+//! programs in a terminal may do with the clipboard.
 //!
-//! The file runs once, when the window opens. A mistake in it leaves every default key as it is, so the window
+//! The file runs once, when the window opens. A mistake in it leaves every default as it is, so the window
 //! never starts with half a config, and the mistake is shown with its line.
 
-use crate::Keybinds;
+use crate::{Keybinds, ProgramClipboardSettingName, ProgramClipboardSettings};
 use mlua::{Function, Lua, Table, Value};
 use std::{
     cell::RefCell,
@@ -13,10 +14,17 @@ use std::{
     rc::Rc,
 };
 
-/// The keys to use, and what was wrong with the config if they're the defaults because of it.
-#[derive(Debug)]
-pub struct KeybindsFromConfigFile {
+/// Everything `config.lua` can set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsFromLua {
     pub keybinds: Keybinds,
+    pub program_clipboard: ProgramClipboardSettings,
+}
+
+/// What the config file sets, and what was wrong with it if that's the defaults because of it.
+#[derive(Debug)]
+pub struct SettingsFromConfigFile {
+    pub settings: SettingsFromLua,
     pub mistake: Option<String>,
 }
 
@@ -31,51 +39,62 @@ pub fn config_file_path() -> Option<PathBuf> {
 }
 
 /// The defaults, as changed by the config file. Without a file, they're the defaults.
-pub fn keybinds_from_config_file(path: Option<&Path>) -> KeybindsFromConfigFile {
-    let with_mistake = |mistake: String| KeybindsFromConfigFile {
-        keybinds: Keybinds::default(),
-        mistake: Some(format!(
-            "{mistake}. Until it's fixed, every key is as it is by default."
-        )),
+pub fn settings_from_config_file(path: Option<&Path>) -> SettingsFromConfigFile {
+    let defaults = |mistake: Option<String>| SettingsFromConfigFile {
+        settings: SettingsFromLua::default(),
+        mistake,
+    };
+    let with_mistake = |mistake: String| {
+        defaults(Some(format!(
+            "{mistake}. Until it's fixed, every key and setting is as it is by default."
+        )))
     };
     let Some(path) = path else {
-        return KeybindsFromConfigFile {
-            keybinds: Keybinds::default(),
-            mistake: None,
-        };
+        return defaults(None);
     };
     match fs::read_to_string(path) {
-        Ok(source) => match keybinds_from_lua(&source, &path.display().to_string()) {
-            Ok(keybinds) => KeybindsFromConfigFile {
-                keybinds,
+        Ok(source) => match settings_from_lua(&source, &path.display().to_string()) {
+            Ok(settings) => SettingsFromConfigFile {
+                settings,
                 mistake: None,
             },
             Err(mistake) => with_mistake(mistake),
         },
-        Err(error) if error.kind() == ErrorKind::NotFound => KeybindsFromConfigFile {
-            keybinds: Keybinds::default(),
-            mistake: None,
-        },
+        Err(error) if error.kind() == ErrorKind::NotFound => defaults(None),
         Err(error) => with_mistake(format!("{} can't be read: {error}", path.display())),
     }
 }
 
-/// Runs a config and gives the keys it leaves. The mistake starts with the file's name and the line.
+/// Runs a config and gives the keys it leaves.
 pub fn keybinds_from_lua(source: &str, file_name: &str) -> Result<Keybinds, String> {
+    settings_from_lua(source, file_name).map(|settings| settings.keybinds)
+}
+
+/// Runs a config and gives what it leaves set. The mistake starts with the file's name and the line.
+pub fn settings_from_lua(source: &str, file_name: &str) -> Result<SettingsFromLua, String> {
     let keybinds = Rc::new(RefCell::new(Keybinds::default()));
+    let program_clipboard = Rc::new(RefCell::new(ProgramClipboardSettings::default()));
     let lua = Lua::new();
     let run = || -> mlua::Result<()> {
-        lua.globals().set("cipo", cipo_table(&lua, &keybinds)?)?;
+        let cipo = cipo_table(&lua, &keybinds, &program_clipboard)?;
+        lua.globals().set("cipo", cipo)?;
         lua.load(source).set_name(format!("@{file_name}")).exec()
     };
     run().map_err(|error| first_lines_of(&error))?;
-    let keybinds = keybinds.borrow().clone();
-    Ok(keybinds)
+    let settings = SettingsFromLua {
+        keybinds: keybinds.borrow().clone(),
+        program_clipboard: *program_clipboard.borrow(),
+    };
+    Ok(settings)
 }
 
-/// `cipo.keymap.set`, `del` and `clear`. Each Rust function answers with what's wrong, if anything, and
-/// `checked` turns that into a Lua error that names the line of the config that called it.
-fn cipo_table(lua: &Lua, keybinds: &Rc<RefCell<Keybinds>>) -> mlua::Result<Table> {
+/// `cipo.keymap.set`, `del` and `clear`, and `cipo.clipboard`. Each Rust function answers with what's wrong, if
+/// anything, and `checked` turns that into a Lua error that names the line of the config that called it.
+fn cipo_table(
+    lua: &Lua,
+    keybinds: &Rc<RefCell<Keybinds>>,
+    program_clipboard: &Rc<RefCell<ProgramClipboardSettings>>,
+) -> mlua::Result<Table> {
     let checked: Function = lua
         .load(
             "return function(rust_function)
@@ -123,7 +142,88 @@ fn cipo_table(lua: &Lua, keybinds: &Rc<RefCell<Keybinds>>) -> mlua::Result<Table
     keymap.set("clear", checked.call::<Function>(clear)?)?;
     let cipo = lua.create_table()?;
     cipo.set("keymap", keymap)?;
+    cipo.set("clipboard", clipboard_table(lua, program_clipboard)?)?;
     Ok(cipo)
+}
+
+/// `cipo.clipboard`, whose settings are set like the fields of a table: `cipo.clipboard.programs_can_copy = false`.
+/// It holds nothing itself, so every read and write goes through Rust, which refuses a name it doesn't know or a
+/// value that isn't true or false, on the line that tried.
+fn clipboard_table(
+    lua: &Lua,
+    program_clipboard: &Rc<RefCell<ProgramClipboardSettings>>,
+) -> mlua::Result<Table> {
+    let settings_table: Function = lua
+        .load(
+            "return function(read_setting, write_setting)
+                return setmetatable({}, {
+                    __index = function(_, name)
+                        local value, mistake = read_setting(name)
+                        if mistake then error(mistake, 2) end
+                        return value
+                    end,
+                    __newindex = function(_, name, value)
+                        local mistake = write_setting(name, value)
+                        if mistake then error(mistake, 2) end
+                    end,
+                })
+            end",
+        )
+        .set_name("=cipo.clipboard")
+        .eval()?;
+    let read_setting = {
+        let program_clipboard = program_clipboard.clone();
+        lua.create_function(move |_, name: Value| {
+            Ok(match clipboard_setting_named(&name) {
+                Ok(setting) => (Some(program_clipboard.borrow().value_of(setting)), None),
+                Err(mistake) => (None, Some(mistake)),
+            })
+        })?
+    };
+    let write_setting = {
+        let program_clipboard = program_clipboard.clone();
+        lua.create_function(move |_, (name, value): (Value, Value)| {
+            let setting = match clipboard_setting_named(&name) {
+                Ok(setting) => setting,
+                Err(mistake) => return Ok(Some(mistake)),
+            };
+            Ok(match value {
+                Value::Boolean(value) => {
+                    program_clipboard.borrow_mut().set(setting, value);
+                    None
+                }
+                other => Some(format!(
+                    "cipo.clipboard.{} is true or false, not {}",
+                    setting.config_name(),
+                    lua_type_for_people(&other)
+                )),
+            })
+        })?
+    };
+    settings_table.call((read_setting, write_setting))
+}
+
+fn clipboard_setting_named(name: &Value) -> Result<ProgramClipboardSettingName, String> {
+    let known = || {
+        let names = ProgramClipboardSettingName::ALL.iter();
+        let names: Vec<_> = names.map(|setting| setting.config_name()).collect();
+        names.join(" and ")
+    };
+    let text = match name {
+        Value::String(name) => name.to_string_lossy(),
+        other => {
+            return Err(format!(
+                "cipo.clipboard's settings have names, not {}",
+                lua_type_for_people(other)
+            ));
+        }
+    };
+    ProgramClipboardSettingName::from_config_name(&text).ok_or_else(|| {
+        format!(
+            "cipo.clipboard has no setting \"{text}\". It has {}",
+            known()
+        )
+    })
 }
 
 /// What `checked` raises as an error, if anything.
@@ -263,28 +363,73 @@ mod tests {
     fn a_mistake_leaves_every_default_key() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.lua");
-        fs::write(&path, "cipo.keymap.del(\"everywhere\", \"ctrl+k\")\ncipo.keymap.set(\"x\", \"f2\", \"node.rename\")").unwrap();
-        let loaded = keybinds_from_config_file(Some(&path));
-        assert_eq!(loaded.keybinds, Keybinds::default());
+        fs::write(&path, "cipo.keymap.del(\"everywhere\", \"ctrl+k\")\ncipo.clipboard.programs_can_copy = false\ncipo.keymap.set(\"x\", \"f2\", \"node.rename\")").unwrap();
+        let loaded = settings_from_config_file(Some(&path));
+        assert_eq!(loaded.settings, SettingsFromLua::default());
         let mistake = loaded.mistake.unwrap();
         assert!(
-            mistake.contains("config.lua:2: \"x\" isn't a scope"),
+            mistake.contains("config.lua:3: \"x\" isn't a scope"),
             "{mistake}"
         );
-        assert!(mistake.ends_with("Until it's fixed, every key is as it is by default."));
+        assert!(
+            mistake.ends_with("Until it's fixed, every key and setting is as it is by default.")
+        );
     }
 
     #[test]
     fn no_file_is_the_defaults_with_nothing_wrong() {
         let folder = tempfile::tempdir().unwrap();
-        let loaded = keybinds_from_config_file(Some(&folder.path().join("config.lua")));
-        assert_eq!(loaded.keybinds, Keybinds::default());
+        let loaded = settings_from_config_file(Some(&folder.path().join("config.lua")));
+        assert_eq!(loaded.settings, SettingsFromLua::default());
         assert_eq!(loaded.mistake, None);
     }
 
     #[test]
+    fn the_clipboard_settings_are_set_like_fields() {
+        let settings = settings_from_lua(
+            "cipo.clipboard.programs_can_copy = false\n\
+             cipo.clipboard.show_when_a_program_copies = not cipo.clipboard.programs_can_copy",
+            "config.lua",
+        )
+        .unwrap();
+        let expected = ProgramClipboardSettings {
+            programs_can_copy_to_clipboard: false,
+            show_confirmation_when_a_program_copies: true,
+        };
+        assert_eq!(settings.program_clipboard, expected);
+        assert_eq!(settings.keybinds, Keybinds::default());
+    }
+
+    #[test]
+    fn a_clipboard_setting_is_true_or_false() {
+        let mistake =
+            settings_from_lua("\ncipo.clipboard.programs_can_copy = \"no\"", "config.lua")
+                .unwrap_err();
+        assert_eq!(
+            mistake,
+            "config.lua:2: cipo.clipboard.programs_can_copy is true or false, not a string"
+        );
+    }
+
+    #[test]
+    fn a_misspelt_clipboard_setting_names_the_real_ones() {
+        let mistake =
+            settings_from_lua("cipo.clipboard.program_can_copy = false", "config.lua").unwrap_err();
+        assert_eq!(
+            mistake,
+            "config.lua:1: cipo.clipboard has no setting \"program_can_copy\". \
+             It has programs_can_copy and show_when_a_program_copies"
+        );
+        let read = settings_from_lua("local x = cipo.clipboard.on", "config.lua").unwrap_err();
+        assert!(
+            read.starts_with("config.lua:1: cipo.clipboard has no setting \"on\""),
+            "{read}"
+        );
+    }
+
+    #[test]
     fn the_default_config_changes_nothing() {
-        let keybinds = keybinds_from_lua(&crate::default_config_lua(), "config.lua").unwrap();
-        assert_eq!(keybinds, Keybinds::default());
+        let settings = settings_from_lua(&crate::default_config_lua(), "config.lua").unwrap();
+        assert_eq!(settings, SettingsFromLua::default());
     }
 }
