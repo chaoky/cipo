@@ -796,6 +796,9 @@ export global Cipo {
     // Also in physical pixels.
     callback screen-resized(width: float, height: float, scale: float);
     callback screen-focus(focused: bool);
+    // The theme turned black and white, or back. Without colour, the terminal marks its selection and matches another
+    // way.
+    callback screen-black-and-white(black-and-white: bool);
     callback screen-key(event: KeyEvent, down: bool);
     // Text that an input method or a dead key put together, such as 日本 or ç, which no single key typed.
     callback screen-text-from-input-method(text: string);
@@ -822,6 +825,19 @@ export global Cipo {
             return Theme.blue;
         }
         return Theme.edge;
+    }
+
+    // How heavy an edge of a kind with this colour is drawn, times its usual thickness. Only black and white, which
+    // draws every kind in ink, turns colour into weight: thin, regular or heavy, so that two kinds with the same
+    // pattern still differ.
+    public pure function edge-weight(hue: Hue) -> float {
+        if (!Theme.is-black-and-white) {
+            return 1;
+        }
+        if (hue == Hue.lavender || hue == Hue.green || hue == Hue.blue) {
+            return 0.6;
+        }
+        return hue == Hue.orange || hue == Hue.pink ? 1.7 : 1;
     }
 
     public pure function status-color(status: Status, kind: Kind) -> color {

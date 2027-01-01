@@ -380,6 +380,9 @@ impl App {
         let outside = (self.connect)(&self.window.ui, project);
         *self.rex.borrow_mut() = outside.rex;
         *self.screen.borrow_mut() = outside.screen;
+        // The other project's terminal is a new one: the window shows its rows from now on, and it marks things as
+        // the theme in use does.
+        self.window.show_terminal(&**self.screen.borrow());
         #[cfg(feature = "native")]
         {
             *self.pane.borrow_mut() = outside.pane;

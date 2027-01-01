@@ -46,6 +46,10 @@ pub fn start() {
     let app =
         open_with_keybinds(Path::new(PROJECT), keybinds).expect("the example can't be opened");
     #[cfg(target_arch = "wasm32")]
+    if let Some(choice) = color_theme_in_address(&address_query()) {
+        app.send(Message::ChooseColorTheme(choice));
+    }
+    #[cfg(target_arch = "wasm32")]
     if let Some(note) = demo_note_in_address(&address_query()) {
         open_demo_note_as_it_looks(&app, Path::new(PROJECT), note)
             .expect("the demo note can't be added");
@@ -55,14 +59,33 @@ pub fn start() {
 
 /// The part of a demo page's address that asks for a note, such as `?open-demo-note=try-the-editor`.
 const DEMO_NOTE_QUERY_KEY: &str = "open-demo-note";
+/// The part that picks a colour theme, as settings would, such as `?color-theme=black-and-white`, so that a page
+/// can show its demo in the theme it's about.
+const COLOR_THEME_QUERY_KEY: &str = "color-theme";
 
 /// The demo note that the address asks for, if there is one by that ID.
 pub fn demo_note_in_address(query: &str) -> Option<&'static str> {
-    let asked = query.trim_start_matches('?').split('&').find_map(|pair| {
-        let (key, value) = pair.split_once('=')?;
-        (key == DEMO_NOTE_QUERY_KEY).then_some(value)
-    })?;
+    let asked = value_in_address(query, DEMO_NOTE_QUERY_KEY)?;
     DEMO_NOTES.iter().map(|(id, _)| *id).find(|id| *id == asked)
+}
+
+/// The colour theme that the address picks, by the name `running.toml` keeps it under.
+pub fn color_theme_in_address(query: &str) -> Option<cipo_core::ColorThemeChoice> {
+    use cipo_core::ColorThemeChoice;
+    match value_in_address(query, COLOR_THEME_QUERY_KEY)? {
+        "follow-system" => Some(ColorThemeChoice::FollowSystem),
+        "light" => Some(ColorThemeChoice::Light),
+        "dark" => Some(ColorThemeChoice::Dark),
+        "black-and-white" => Some(ColorThemeChoice::BlackAndWhite),
+        _ => None,
+    }
+}
+
+fn value_in_address<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query.trim_start_matches('?').split('&').find_map(|pair| {
+        let (named, value) = pair.split_once('=')?;
+        (named == key).then_some(value)
+    })
 }
 
 /// Adds a demo note to the example and opens it as it looks, as a page that shows off the editor wants. A
@@ -209,5 +232,20 @@ mod tests {
         );
         assert_eq!(demo_note_in_address("?open-demo-note=missing"), None);
         assert_eq!(demo_note_in_address(""), None);
+    }
+
+    #[test]
+    fn a_colour_theme_is_found_from_the_address() {
+        use cipo_core::ColorThemeChoice;
+        assert_eq!(
+            color_theme_in_address("?color-theme=black-and-white"),
+            Some(ColorThemeChoice::BlackAndWhite)
+        );
+        assert_eq!(
+            color_theme_in_address("?open-demo-note=try-the-editor&color-theme=light"),
+            Some(ColorThemeChoice::Light)
+        );
+        assert_eq!(color_theme_in_address("?color-theme=sepia"), None);
+        assert_eq!(color_theme_in_address(""), None);
     }
 }

@@ -22,7 +22,7 @@ use slint::{
     language::{KeyEvent, PointerEvent, PointerScrollEvent},
 };
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
-use terminal_renderer::{Event, Frame, Link, TerminalThread};
+use terminal_renderer::{Event, Frame, Link, SelectionAndMatchMarks, TerminalThread};
 use tokio::sync::mpsc::UnboundedSender;
 
 const FONT: &str = "monospace";
@@ -269,6 +269,14 @@ impl Pane {
     pub(crate) fn focus(&self, focused: bool) {
         self.screen.focus(focused);
         self.send(Input::Focus(focused));
+    }
+
+    pub(crate) fn mark_in_black_and_white(&self, black_and_white: bool) {
+        self.screen
+            .mark_selection_and_matches(match black_and_white {
+                true => SelectionAndMatchMarks::InBlackAndWhite,
+                false => SelectionAndMatchMarks::InColour,
+            });
     }
 
     pub(crate) fn key(&self, event: &KeyEvent, down: bool) {
@@ -573,6 +581,10 @@ impl crate::backend::Screen for Pane {
 
     fn focus(&self, focused: bool) {
         self.focus(focused);
+    }
+
+    fn mark_in_black_and_white(&self, black_and_white: bool) {
+        self.mark_in_black_and_white(black_and_white);
     }
 
     fn key(&self, event: &KeyEvent, down: bool) {

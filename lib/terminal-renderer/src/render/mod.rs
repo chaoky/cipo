@@ -19,6 +19,7 @@ use ghostty_vt::{
     RenderState, Terminal,
     render::{CellIterator, Dirty, RowIterator},
 };
+pub use look::SelectionAndMatchMarks;
 use look::{Row, Scene};
 use std::mem;
 
@@ -27,6 +28,7 @@ type Rgb = [u8; 3];
 pub struct Renderer {
     font: Font,
     focused: bool,
+    selection_and_match_marks: SelectionAndMatchMarks,
     cols: u16,
     /// RGBA, one image for each row.
     images: Vec<Vec<u8>>,
@@ -47,6 +49,7 @@ impl Renderer {
         Ok(Self {
             font: Font::new(family, size)?,
             focused: true,
+            selection_and_match_marks: SelectionAndMatchMarks::default(),
             cols: 0,
             images: vec![],
             cursor_row: None,
@@ -61,7 +64,7 @@ impl Renderer {
     /// Redraws what changed and returns those row numbers.
     pub fn draw(&mut self, terminal: &Terminal) -> Result<Vec<u16>> {
         let snapshot = self.state.update(terminal)?;
-        let scene = Scene::read(&snapshot, self.focused)?;
+        let scene = Scene::read(&snapshot, self.focused, self.selection_and_match_marks)?;
         let (cols, rows) = (snapshot.cols()?, snapshot.rows()?);
         let resized = self.cols != cols || self.images.len() != rows as usize;
         if resized {
@@ -115,6 +118,14 @@ impl Renderer {
     pub(crate) fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         self.invalidate();
+    }
+
+    /// Follows the window's theme.
+    pub(crate) fn set_selection_and_match_marks(&mut self, marks: SelectionAndMatchMarks) {
+        if self.selection_and_match_marks != marks {
+            self.selection_and_match_marks = marks;
+            self.invalidate();
+        }
     }
 
     /// Makes the next draw redo every row.

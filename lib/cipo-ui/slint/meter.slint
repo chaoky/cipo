@@ -17,7 +17,9 @@ export component Meter inherits Rectangle {
     width: 84px;
     height: 16px;
     border-radius: self.height / 2;
-    background: Theme.active;
+    background: Theme.track;
+    border-width: Theme.button-outline-width;
+    border-color: Theme.outline;
     clip: true;
 
     accessible-role: progress-indicator;

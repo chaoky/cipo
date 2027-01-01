@@ -267,7 +267,7 @@ export component AppWindow inherits Window {
     // the system has had time to answer.
     private property <bool> system-gives-no-color-scheme;
     private property <ColorScheme> color-scheme-for-widgets: {
-        if (Cipo.color-theme == ColorThemeChoice.light) {
+        if (Cipo.color-theme == ColorThemeChoice.light || Cipo.color-theme == ColorThemeChoice.black-and-white) {
             return ColorScheme.light;
         }
         if (Cipo.color-theme == ColorThemeChoice.dark || root.system-gives-no-color-scheme) {
@@ -283,7 +283,7 @@ export component AppWindow inherits Window {
     private property <color> widget-background: Palette.background;
     private property <bool> theme-is-light: {
         if (Cipo.color-theme != ColorThemeChoice.follow-system) {
-            return Cipo.color-theme == ColorThemeChoice.light;
+            return Cipo.color-theme != ColorThemeChoice.dark;
         }
         if (root.system-gives-no-color-scheme) {
             return false;
@@ -293,12 +293,20 @@ export component AppWindow inherits Window {
         }
         return root.widget-background.to-oklch().lightness > 0.5;
     }
+    // Only ever picked, and never what the system says.
+    private property <bool> theme-is-black-and-white: Cipo.color-theme == ColorThemeChoice.black-and-white;
     init => {
         Theme.is-light = root.theme-is-light;
+        Theme.is-black-and-white = root.theme-is-black-and-white;
     }
     changed theme-is-light => {
         Theme.is-light = root.theme-is-light;
         Cipo.theme-colors-changed();
+    }
+    changed theme-is-black-and-white => {
+        Theme.is-black-and-white = root.theme-is-black-and-white;
+        Cipo.theme-colors-changed();
+        Cipo.screen-black-and-white(root.theme-is-black-and-white);
     }
 
     // On Linux the system's answer comes a moment after the window starts.
@@ -596,6 +604,9 @@ export component AppWindow inherits Window {
             }
             pattern-ink(index) => {
                 return Cipo.hue(Cipo.edge-color-choices[index].hue);
+            }
+            pattern-weight(index) => {
+                return Cipo.edge-weight(Cipo.edge-color-choices[index].hue);
             }
             icon(index) => {
                 return Cipo.edge-color-choices[index].hue == root.menu-edge.hue ? @image-url("icons/check.svg") : @image-url("");

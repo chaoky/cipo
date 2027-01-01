@@ -14,5 +14,5 @@ mod stream;
 mod worker;
 
 pub use links::Link;
-pub use render::{Renderer, installed_font};
+pub use render::{Renderer, SelectionAndMatchMarks, installed_font};
 pub use screen::{Event, Frame, TerminalThread};

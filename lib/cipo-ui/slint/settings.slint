@@ -16,6 +16,7 @@ component ColorThemeOption inherits Press {
     border-width: 1.5px;
     border-color: root.is-picked ? Theme.accent : Theme.outline;
     background: root.is-picked ? Theme.active : root.hovered ? Theme.hover : transparent;
+    shows-hover-outline: !root.is-picked;
     accessible-checkable: true;
     accessible-checked: root.is-picked;
     clicked => {
@@ -25,7 +26,7 @@ component ColorThemeOption inherits Press {
     Text {
         text: root.label;
         font-weight: root.is-picked ? 700 : 400;
-        color: Theme.text;
+        color: root.is-picked ? Theme.active-ink : Theme.text;
     }
 }
 
@@ -58,11 +59,15 @@ component EdgeColorSwatchesForKind inherits HorizontalLayout {
             root.got-keyboard-between(self.absolute-position.y, self.absolute-position.y + self.height);
         }
 
+        // Black and white draws every colour in ink, so it shows the weight that the colour stands for: a ring as
+        // thick as the line would be.
         Rectangle {
             width: swatch.is-kind-color ? 16px : 19px;
             height: self.width;
             border-radius: self.width / 2;
-            background: Cipo.hue(choice.hue);
+            background: Theme.is-black-and-white ? transparent : Cipo.hue(choice.hue);
+            border-width: Theme.is-black-and-white ? 2.5px * Cipo.edge-weight(choice.hue) : 0px;
+            border-color: Theme.text;
         }
     }
 }
@@ -124,8 +129,9 @@ export component Settings inherits TouchArea {
         border-radius: 12px;
         border-width: 1.5px;
         border-color: Theme.line;
-        drop-shadow-blur: 34px;
-        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-offset-x: Theme.shadow-offset-x;
+        drop-shadow-offset-y: Theme.shadow-offset-y;
         drop-shadow-color: Theme.shadow;
         accessible-role: groupbox;
         accessible-label: "Settings card";
@@ -224,20 +230,37 @@ export component Settings inherits TouchArea {
                         color: Theme.text;
                     }
 
-                    ColorThemeOption {
-                        label: "System";
-                        more: "Light or dark, as this computer is set";
-                        choice: ColorThemeChoice.follow-system;
-                    }
+                    // Black and white is another kind of theme, so it's on a row of its own, under the three
+                    // that only change the colours.
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
 
-                    ColorThemeOption {
-                        label: "Light";
-                        choice: ColorThemeChoice.light;
-                    }
+                        HorizontalLayout {
+                            spacing: 6px;
 
-                    ColorThemeOption {
-                        label: "Dark";
-                        choice: ColorThemeChoice.dark;
+                            ColorThemeOption {
+                                label: "System";
+                                more: "Light or dark, as this computer is set";
+                                choice: ColorThemeChoice.follow-system;
+                            }
+
+                            ColorThemeOption {
+                                label: "Light";
+                                choice: ColorThemeChoice.light;
+                            }
+
+                            ColorThemeOption {
+                                label: "Dark";
+                                choice: ColorThemeChoice.dark;
+                            }
+                        }
+
+                        ColorThemeOption {
+                            label: "Black and white";
+                            more: "No colour: styles, patterns and inverted surfaces tell things apart";
+                            choice: ColorThemeChoice.black-and-white;
+                        }
                     }
                 }
 
@@ -317,6 +340,7 @@ export component Settings inherits TouchArea {
                             Sample {
                                 pattern: kind.pattern;
                                 ink: Cipo.hue(kind.hue);
+                                weight: Cipo.edge-weight(kind.hue);
                             }
                         }
 
@@ -347,7 +371,9 @@ export component Settings inherits TouchArea {
                         tip-more: "";
                         part-key: "settings-close";
                         border-radius: 8px;
-                        background: self.hovered ? Theme.active : Theme.hover;
+                        background: self.hovered ? Theme.hover-strong : Theme.hover;
+                        border-width: Theme.button-outline-width;
+                        border-color: Theme.outline;
                         clicked => {
                             root.use-folder-scanned-for-maps();
                             root.dismissed();

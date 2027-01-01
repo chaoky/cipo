@@ -734,10 +734,17 @@ impl Window {
         });
     }
 
+    /// Shows this terminal's rows, marked as the theme in use marks things. The window's first terminal, and
+    /// each one that opening another project makes.
+    pub(crate) fn show_terminal(&self, screen: &dyn Screen) {
+        self.cipo().set_screen(screen.rows());
+        screen.mark_in_black_and_white(Theme::get(&self.ui).get_is_black_and_white());
+    }
+
     /// `with` runs something with the terminal in Focus.
     pub(crate) fn on_terminal(&self, with: impl Fn(&dyn Fn(&dyn Screen)) + Clone + 'static) {
         let cipo = self.cipo();
-        with(&|pane| cipo.set_screen(pane.rows()));
+        with(&|pane| self.show_terminal(pane));
         cipo.on_screen_resized({
             let with = with.clone();
             move |width, height, scale| with(&|pane| pane.resized((width, height), scale))
@@ -745,6 +752,10 @@ impl Window {
         cipo.on_screen_focus({
             let with = with.clone();
             move |focused| with(&|pane| pane.focus(focused))
+        });
+        cipo.on_screen_black_and_white({
+            let with = with.clone();
+            move |black_and_white| with(&|pane| pane.mark_in_black_and_white(black_and_white))
         });
         cipo.on_screen_key({
             let with = with.clone();
@@ -777,7 +788,7 @@ pub(crate) fn terminal_theme(ui: &AppWindow) -> rex_client::Theme {
     rex_client::Theme {
         foreground: rgb(theme.get_terminal_text()),
         background: rgb(theme.get_terminal()),
-        cursor: rgb(theme.get_yellow()),
+        cursor: rgb(theme.get_terminal_cursor()),
     }
 }
 
@@ -937,6 +948,7 @@ fn color_theme_for_window(choice: ColorThemeChoice) -> ui::ColorThemeChoice {
         ColorThemeChoice::FollowSystem => ui::ColorThemeChoice::FollowSystem,
         ColorThemeChoice::Light => ui::ColorThemeChoice::Light,
         ColorThemeChoice::Dark => ui::ColorThemeChoice::Dark,
+        ColorThemeChoice::BlackAndWhite => ui::ColorThemeChoice::BlackAndWhite,
     }
 }
 
@@ -945,6 +957,7 @@ fn color_theme_from_window(choice: ui::ColorThemeChoice) -> ColorThemeChoice {
         ui::ColorThemeChoice::FollowSystem => ColorThemeChoice::FollowSystem,
         ui::ColorThemeChoice::Light => ColorThemeChoice::Light,
         ui::ColorThemeChoice::Dark => ColorThemeChoice::Dark,
+        ui::ColorThemeChoice::BlackAndWhite => ColorThemeChoice::BlackAndWhite,
     }
 }
 

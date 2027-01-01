@@ -9,6 +9,7 @@ component MenuItem inherits Press {
     in property <Pattern> pattern;
     in property <bool> has-pattern;
     in property <color> pattern-ink;
+    in property <float> pattern-weight: 1;
     in property <string> refused;
     in property <bool> current;
     border-radius: 8px;
@@ -26,15 +27,17 @@ component MenuItem inherits Press {
         if root.has-icon: Icon {
             source: root.icon;
             width: 18px;
-            color: Theme.icon-ink;
+            color: root.current ? Theme.paper-hover-icon-ink : Theme.icon-ink;
         }
 
         if root.has-pattern: VerticalLayout {
             alignment: center;
 
+            // In black and white, every colour is ink on the paper, at the weight the colour stands for.
             Sample {
                 pattern: root.pattern;
-                ink: root.pattern-ink;
+                ink: !Theme.is-black-and-white ? root.pattern-ink : root.current ? Theme.paper-hover-icon-ink : Theme.icon-ink;
+                weight: root.pattern-weight;
             }
         }
 
@@ -43,7 +46,7 @@ component MenuItem inherits Press {
             overflow: elide;
             vertical-alignment: center;
             font-size: 15px;
-            color: Theme.ink;
+            color: root.current ? Theme.paper-hover-ink : Theme.ink;
         }
     }
 }
@@ -64,6 +67,7 @@ export component Menu inherits TouchArea {
     // Whether each item draws its pattern in a colour of its own, and which. Otherwise they share one.
     in property <bool> pattern-inks;
     pure callback pattern-ink(index: int) -> color;
+    pure callback pattern-weight(index: int) -> float;
     // Why an item can't be chosen now. Empty when it can.
     pure callback refused(index: int) -> string;
     callback chosen(index: int);
@@ -126,8 +130,9 @@ export component Menu inherits TouchArea {
         height: items.preferred-height;
         background: Theme.paper;
         border-radius: 12px;
-        drop-shadow-blur: 34px;
-        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-offset-x: Theme.shadow-offset-x;
+        drop-shadow-offset-y: Theme.shadow-offset-y;
         drop-shadow-color: Theme.shadow;
 
         items := VerticalLayout {
@@ -140,6 +145,7 @@ export component Menu inherits TouchArea {
                 pattern: root.pattern(index);
                 has-pattern: root.patterns;
                 pattern-ink: root.pattern-inks ? root.pattern-ink(index) : Theme.icon-ink;
+                pattern-weight: root.pattern-inks ? root.pattern-weight(index) : 1;
                 // All of them fit in a low window.
                 height: clamp((root.height - 28px) / max(1, root.count), 24px, 42px);
                 refused: root.refused(index);

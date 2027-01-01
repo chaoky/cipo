@@ -36,7 +36,7 @@ component OfferItem inherits Rectangle {
         if root.offer.has-node: KindIcon {
             kind: root.offer.node;
             width: 16px;
-            color: Theme.icon-ink;
+            color: root.marked || touch.has-hover ? Theme.paper-hover-icon-ink : Theme.icon-ink;
         }
 
         if root.offer.has-look: VerticalLayout {
@@ -44,7 +44,7 @@ component OfferItem inherits Rectangle {
 
             Sample {
                 pattern: root.offer.look.pattern;
-                ink: Theme.icon-ink;
+                ink: root.marked || touch.has-hover ? Theme.paper-hover-icon-ink : Theme.icon-ink;
             }
         }
 
@@ -55,7 +55,7 @@ component OfferItem inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             font-size: 15px;
-            color: Theme.ink;
+            color: root.marked || touch.has-hover ? Theme.paper-hover-ink : Theme.ink;
         }
 
         if root.offer.more != "": Text {
@@ -64,7 +64,7 @@ component OfferItem inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             font-size: 13px;
-            color: Theme.ink-soft;
+            color: root.marked || touch.has-hover ? Theme.paper-hover-ink : Theme.ink-soft;
         }
     }
 }
@@ -130,8 +130,9 @@ export component OfferList inherits Rectangle {
         y: root.is-below ? root.field-bottom + 4px : root.field-top - self.height - 4px;
         background: Theme.paper;
         border-radius: 12px;
-        drop-shadow-blur: 34px;
-        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-offset-x: Theme.shadow-offset-x;
+        drop-shadow-offset-y: Theme.shadow-offset-y;
         drop-shadow-color: Theme.shadow;
 
         TouchArea { }

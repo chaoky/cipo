@@ -1,4 +1,4 @@
-use crate::worker::Worker;
+use crate::{render::SelectionAndMatchMarks, worker::Worker};
 use std::{
     sync::mpsc::{Sender, channel},
     thread,
@@ -13,6 +13,7 @@ pub(crate) enum Command {
     Data(Vec<u8>),
     FontSize(f32),
     Focus(bool),
+    SelectionAndMatchMarks(SelectionAndMatchMarks),
     /// Rows, up is negative.
     Scroll(isize),
     ScrollToBottom,
@@ -113,6 +114,10 @@ impl TerminalThread {
     }
     pub fn focus(&self, focused: bool) {
         self.send(Command::Focus(focused));
+    }
+    /// How the selection and the search's matches look, which follows the window's theme.
+    pub fn mark_selection_and_matches(&self, marks: SelectionAndMatchMarks) {
+        self.send(Command::SelectionAndMatchMarks(marks));
     }
     pub fn scroll(&self, rows: isize) {
         self.send(Command::Scroll(rows));

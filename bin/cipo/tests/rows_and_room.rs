@@ -593,6 +593,7 @@ fn the_marks_in_a_notes_source_can_be_read() {
     for (choice, light) in [
         (ColorThemeChoice::Light, true),
         (ColorThemeChoice::Dark, false),
+        (ColorThemeChoice::BlackAndWhite, true),
     ] {
         window.global::<Cipo>().set_color_theme(choice);
         mock_elapsed_time(Duration::from_millis(16));

@@ -40,12 +40,13 @@ export component ToastButton inherits Press {
     min-width: words.preferred-width + 24px;
     height: 44px;
     background: self.hovered ? Theme.paper-hover : transparent;
+    shows-hover-outline: false;
 
     words := Text {
         text: root.label;
         font-size: 15px;
         font-weight: 700;
-        color: Theme.ink;
+        color: root.hovered ? Theme.paper-hover-ink : Theme.ink;
     }
 }
 
@@ -57,8 +58,9 @@ export component ToastView inherits Rectangle {
     height: 52px;
     background: Theme.paper;
     border-radius: 12px;
-    drop-shadow-blur: 24px;
-    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: Theme.toast-shadow-blur;
+    drop-shadow-offset-x: Theme.toast-shadow-offset-x;
+    drop-shadow-offset-y: Theme.toast-shadow-offset-y;
     drop-shadow-color: Theme.shadow;
     accessible-role: region;
     accessible-label: root.more == 0 ? root.text : root.text + ", and " + root.more + " more";
