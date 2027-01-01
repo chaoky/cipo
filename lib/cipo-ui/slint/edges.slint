@@ -19,7 +19,7 @@ component Cell inherits Press {
     in property <bool> unread;
     callback chosen();
     border-radius: 6px;
-    background: self.hovered ? Theme.active : transparent;
+    background: self.hovered ? Theme.hover-strong : transparent;
     clicked => {
         if (!root.unread) {
             root.chosen();
@@ -144,6 +144,7 @@ component EdgeRowView inherits Rectangle {
             Sample {
                 pattern: root.item.kind.pattern;
                 ink: Cipo.hue(root.item.kind.hue);
+                weight: Cipo.edge-weight(root.item.kind.hue);
             }
         }
 
@@ -440,7 +441,7 @@ component NewEdge inherits Rectangle {
         width: 28px;
         height: 36px;
         border-radius: 6px;
-        background: self.hovered ? Theme.active : transparent;
+        background: self.hovered ? Theme.hover-strong : transparent;
         label: Cipo.link-out ? "To the other node" : "From the other node";
         more: "Turn it round";
         tip: self.more;
@@ -465,7 +466,9 @@ component NewEdge inherits Rectangle {
         width: 46px;
         height: 36px;
         border-radius: 6px;
-        background: self.hovered ? Theme.active : Theme.hover;
+        background: self.hovered ? Theme.hover-strong : Theme.hover;
+        border-width: Theme.button-outline-width;
+        border-color: Theme.outline;
         label: "Change pattern of " + Cipo.link-look.label;
         tip: "Change pattern";
         part: Keyboard.link;
@@ -483,6 +486,7 @@ component NewEdge inherits Rectangle {
         y: 17px;
         pattern: Cipo.link-look.pattern;
         ink: Cipo.hue(Cipo.link-look.hue);
+        weight: Cipo.edge-weight(Cipo.link-look.hue);
     }
 
     // A new kind is given the colour that's used least, which can be changed once it has an edge.

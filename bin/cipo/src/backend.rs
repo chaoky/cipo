@@ -28,6 +28,8 @@ pub trait Screen {
     /// Physical pixels, and the scale.
     fn resized(&self, area: (f32, f32), scale: f32);
     fn focus(&self, focused: bool);
+    /// Without colour, the selection and the search's matches are marked with inverted and underlined text.
+    fn mark_in_black_and_white(&self, black_and_white: bool);
     fn key(&self, event: &KeyEvent, down: bool);
     /// Text that an input method or a dead key put together, such as 日本 or ç, which no single key typed.
     fn text_from_input_method(&self, text: &str);

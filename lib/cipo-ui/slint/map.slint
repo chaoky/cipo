@@ -45,7 +45,7 @@ component Lines inherits Rectangle {
             across: Cipo.map-width / 1px,
             down: Cipo.map-height / 1px,
             ink: root.ink,
-            thickness: max(1px, root.thickness * root.zoom),
+            thickness: max(1px, root.thickness * Cipo.edge-weight(root.line.hue) * root.zoom),
         };
     }
 
@@ -468,6 +468,7 @@ export component Map inherits Rectangle {
 
     Image {
         source: @image-url("icons/dots.svg");
+        colorize: Theme.map-dots;
         width: 100%;
         height: 100%;
         horizontal-tiling: repeat;

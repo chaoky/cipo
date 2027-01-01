@@ -320,7 +320,11 @@ mod tests {
             LocalRunningState::load(folder.path()).unwrap().color_theme,
             ColorThemeChoice::FollowSystem
         );
-        for choice in [ColorThemeChoice::Light, ColorThemeChoice::Dark] {
+        for choice in [
+            ColorThemeChoice::Light,
+            ColorThemeChoice::BlackAndWhite,
+            ColorThemeChoice::Dark,
+        ] {
             let local =
                 LocalRunningState::update(folder.path(), |local| local.color_theme = choice)
                     .unwrap();
@@ -329,6 +333,12 @@ mod tests {
         }
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("color_theme = \"dark\""), "{text}");
+        LocalRunningState::update(folder.path(), |local| {
+            local.color_theme = ColorThemeChoice::BlackAndWhite;
+        })
+        .unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("color_theme = \"black-and-white\""), "{text}");
         LocalRunningState::update(folder.path(), |local| {
             local.color_theme = ColorThemeChoice::FollowSystem;
         })

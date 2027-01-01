@@ -20,6 +20,9 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 const SELECTED_MATCH: [u8; 3] = [0xff, 0xd8, 0x4a];
 const SEARCH_MATCH: [u8; 3] = [0x63, 0x45, 0x23];
 const LETTERS_ON_SELECTED_MATCH: [u8; 3] = [0x21, 0x06, 0x12];
+/// The black and white theme's terminal: white on black, and the selected match inverted.
+const BLACK: [u8; 3] = [0, 0, 0];
+const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
 
 const FONT: &[u8] = include_bytes!("../fonts/DejaVuSansMono.ttf");
 /// Logical pixels, as in the real terminal.
@@ -41,6 +44,9 @@ struct State {
     size: (f32, f32, f32),
     glyphs: HashMap<(char, u32), (Metrics, Vec<u8>)>,
     search: StandInTerminalSearch,
+    /// Marks matches as the real terminal does without colour: the selected one inverted, and all of them
+    /// underlined twice.
+    black_and_white: bool,
 }
 
 /// A match on one line, and whether it's the selected one.
@@ -199,16 +205,17 @@ impl Screen {
     ) -> Image {
         let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width.max(1), height);
         let baseline = (height as f32 * 0.75) as i32;
+        let black_and_white = state.black_and_white;
         for mark in marks {
-            let color = if mark.selected {
-                SELECTED_MATCH
-            } else {
-                SEARCH_MATCH
-            };
             let (first, last) = (mark.found.first_column, mark.found.last_column);
             let left = first as u32 * cell;
             let across = (last - first + 1) as u32 * cell;
-            fill(&mut pixels, (left, across), color);
+            match (black_and_white, mark.selected) {
+                (false, true) => fill(&mut pixels, (left, across), SELECTED_MATCH),
+                (false, false) => fill(&mut pixels, (left, across), SEARCH_MATCH),
+                (true, true) => fill(&mut pixels, (left, across), WHITE),
+                (true, false) => {}
+            }
         }
         for (column, ch) in line.iter().flat_map(|l| l.text.chars()).enumerate() {
             let left = column as i32 * cell as i32;
@@ -225,9 +232,10 @@ impl Screen {
                 mark.selected
                     && (mark.found.first_column..=mark.found.last_column).contains(&column)
             });
-            let color = match on_selected_match {
-                true => LETTERS_ON_SELECTED_MATCH,
-                false => line.map_or(TEXT, |l| l.color),
+            let color = match (on_selected_match, black_and_white) {
+                (true, false) => LETTERS_ON_SELECTED_MATCH,
+                (true, true) => BLACK,
+                (false, _) => line.map_or(TEXT, |l| l.color),
             };
             paint(
                 &mut pixels,
@@ -236,6 +244,17 @@ impl Screen {
                 coverage,
                 color,
             );
+        }
+        if black_and_white {
+            for mark in marks {
+                let ink = if mark.selected {
+                    BLACK
+                } else {
+                    line.map_or(TEXT, |l| l.color)
+                };
+                let columns = (mark.found.first_column, mark.found.last_column);
+                underline_twice(&mut pixels, columns, (cell, baseline), ink);
+            }
         }
         if let Some(column) = cursor {
             let block = vec![255; (cell * height) as usize];
@@ -249,7 +268,7 @@ impl Screen {
                 ((column * cell) as i32, 0),
                 &metrics,
                 &block,
-                YELLOW,
+                if black_and_white { WHITE } else { YELLOW },
             );
         }
         Image::from_rgba8(pixels)
@@ -293,6 +312,11 @@ impl app::Screen for Screen {
     }
 
     fn focus(&self, _focused: bool) {}
+
+    fn mark_in_black_and_white(&self, black_and_white: bool) {
+        self.state.borrow_mut().black_and_white = black_and_white;
+        self.draw();
+    }
 
     fn key(&self, event: &KeyEvent, down: bool) {
         let Some(id) = self.showing().filter(|_| down) else {
@@ -388,6 +412,26 @@ fn fill(
     for y in 0..height {
         for x in left..(left + across).min(width) {
             buffer[(y * width + x) as usize] = Rgba8Pixel { r, g, b, a: 255 };
+        }
+    }
+}
+
+/// Two thin lines under a match, below the letters, as the real terminal draws a double underline.
+fn underline_twice(
+    pixels: &mut SharedPixelBuffer<Rgba8Pixel>,
+    (first, last): (usize, usize),
+    (cell, baseline): (u32, i32),
+    [r, g, b]: [u8; 3],
+) {
+    let (width, height) = (pixels.width(), pixels.height());
+    let thin = (height / 16).max(1);
+    let buffer = pixels.make_mut_slice();
+    let below_letters = [baseline as u32 + thin, baseline as u32 + 3 * thin];
+    for top in below_letters {
+        for y in top..(top + thin).min(height) {
+            for x in first as u32 * cell..((last + 1) as u32 * cell).min(width) {
+                buffer[(y * width + x) as usize] = Rgba8Pixel { r, g, b, a: 255 };
+            }
         }
     }
 }

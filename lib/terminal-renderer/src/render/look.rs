@@ -20,12 +20,24 @@ const SEARCH_MATCH: Rgb = [0x63, 0x45, 0x23];
 /// How much of its colour faint text keeps.
 const FAINT: u8 = 140;
 
+/// How the selection and a search's matches are marked, which follows the window's theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectionAndMatchMarks {
+    /// In colour, behind the text: the selection in rose, the matches in yellow.
+    #[default]
+    InColour,
+    /// With no colour, for the black and white theme: the selection is inverted, the other matches are
+    /// underlined twice, and the selected match is both.
+    InBlackAndWhite,
+}
+
 /// What all cells share.
 pub(super) struct Scene {
     foreground: Rgb,
     pub background: Rgb,
     pub cursor_color: Rgb,
     pub cursor: Option<Cursor>,
+    marks: SelectionAndMatchMarks,
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +73,11 @@ pub(super) struct CellAppearance {
 }
 
 impl Scene {
-    pub(super) fn read(snapshot: &Snapshot, focused: bool) -> Result<Self> {
+    pub(super) fn read(
+        snapshot: &Snapshot,
+        focused: bool,
+        marks: SelectionAndMatchMarks,
+    ) -> Result<Self> {
         let colors = snapshot.colors()?;
         let foreground = rgb(colors.foreground);
         let cursor = snapshot.cursor()?;
@@ -82,6 +98,7 @@ impl Scene {
                 col: place.x,
                 shape,
             }),
+            marks,
         })
     }
 
@@ -159,7 +176,7 @@ impl CellAppearance {
             col,
             foreground: colors.foreground,
             background: colors.background,
-            underline: style.underline,
+            underline: underline_with_marks(style.underline, marks, scene),
             strikethrough: style.strikethrough,
             cursor: marks.cursor.filter(|shape| *shape != CursorShape::Block),
             letter: Letter {
@@ -209,6 +226,13 @@ impl Colors {
 
     /// The cursor is on top of everything, then the selected match, the selection and any other match.
     fn marked(self, marks: Marks, scene: &Scene) -> Self {
+        match scene.marks {
+            SelectionAndMatchMarks::InColour => self.marked_in_colour(marks, scene),
+            SelectionAndMatchMarks::InBlackAndWhite => self.marked_in_black_and_white(marks, scene),
+        }
+    }
+
+    fn marked_in_colour(self, marks: Marks, scene: &Scene) -> Self {
         match marks.cursor {
             Some(CursorShape::Block) => Self {
                 foreground: scene.background,
@@ -229,6 +253,35 @@ impl Colors {
             _ => self,
         }
     }
+
+    /// Without colour, a mark can only swap the two there are. The other matches keep their colours,
+    /// and are underlined (`underline_with_marks`).
+    fn marked_in_black_and_white(self, marks: Marks, scene: &Scene) -> Self {
+        match marks.cursor {
+            Some(CursorShape::Block) => Self {
+                foreground: scene.background,
+                background: Some(scene.cursor_color),
+            },
+            _ if marks.inside_selected_search_match => Self {
+                foreground: scene.background,
+                background: Some(scene.foreground),
+            },
+            _ if marks.selected => Self {
+                foreground: self.background.unwrap_or(scene.background),
+                background: Some(self.foreground),
+            },
+            _ => self,
+        }
+    }
+}
+
+/// In black and white, every match is underlined twice, so that the other matches show without a colour
+/// behind them, and the selected one still differs from a selection.
+fn underline_with_marks(own: Underline, marks: Marks, scene: &Scene) -> Underline {
+    match scene.marks {
+        SelectionAndMatchMarks::InBlackAndWhite if marks.inside_search_match => Underline::Double,
+        _ => own,
+    }
 }
 
 fn rgb(color: RgbColor) -> Rgb {
@@ -244,6 +297,14 @@ mod tests {
         background: [10; 3],
         cursor_color: [255, 200, 0],
         cursor: None,
+        marks: SelectionAndMatchMarks::InColour,
+    };
+    const BLACK_AND_WHITE_SCENE: Scene = Scene {
+        foreground: [255; 3],
+        background: [0; 3],
+        cursor_color: [255; 3],
+        cursor: None,
+        marks: SelectionAndMatchMarks::InBlackAndWhite,
     };
     const PLAIN: Colors = Colors {
         foreground: SCENE.foreground,
@@ -301,6 +362,56 @@ mod tests {
         assert_eq!(
             selected.foreground, SCENE.background,
             "dark letters on the yellow"
+        );
+    }
+
+    #[test]
+    fn in_black_and_white_the_selection_is_inverted_and_every_match_underlined_twice() {
+        let scene = &BLACK_AND_WHITE_SCENE;
+        let plain = Colors {
+            foreground: scene.foreground,
+            background: None,
+        };
+        let selected = Marks {
+            selected: true,
+            ..Marks::default()
+        };
+        let inverted = plain.marked(selected, scene);
+        assert_eq!(inverted.foreground, scene.background);
+        assert_eq!(inverted.background, Some(scene.foreground));
+        assert_eq!(
+            underline_with_marks(Underline::None, selected, scene),
+            Underline::None
+        );
+
+        let other_match = Marks {
+            inside_search_match: true,
+            ..Marks::default()
+        };
+        assert_eq!(
+            plain.marked(other_match, scene),
+            plain,
+            "no colour behind it"
+        );
+        assert_eq!(
+            underline_with_marks(Underline::None, other_match, scene),
+            Underline::Double
+        );
+
+        let selected_match = Marks {
+            inside_selected_search_match: true,
+            ..other_match
+        };
+        let selected_match_colors = plain.marked(selected_match, scene);
+        assert_eq!(selected_match_colors.background, Some(scene.foreground));
+        assert_eq!(
+            underline_with_marks(Underline::None, selected_match, scene),
+            Underline::Double
+        );
+        assert_eq!(
+            underline_with_marks(Underline::Single, other_match, &SCENE),
+            Underline::Single,
+            "in colour, a match keeps the text's own underline"
         );
     }
 }

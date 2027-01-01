@@ -64,17 +64,19 @@ export component PatternLine inherits Rectangle {
     }
 }
 
-// A short piece of a line, to show its pattern.
+// A short piece of a line, to show its pattern, and its weight in black and white.
 export component Sample inherits PatternLine {
     in property <color> ink: Theme.edge;
+    in property <float> weight: 1;
+    private property <float> thick: 3 * root.weight;
     width: 34px;
-    height: 6px;
+    height: self.thick * 2px;
     // Slint keeps half the thickness free on every side.
     trace: {
-        commands: "M0 1.5H31",
+        commands: "M0 \{self.thick / 2}H31",
         across: 31,
-        down: 3,
+        down: self.thick,
         ink: root.ink,
-        thickness: 3px,
+        thickness: self.thick * 1px,
     };
 }

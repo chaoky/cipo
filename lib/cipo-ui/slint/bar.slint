@@ -115,6 +115,7 @@ export component Bar inherits Rectangle {
                 text: Cipo.problem;
                 overflow: elide;
                 font-size: 14px;
+                font-italic: Theme.attention-is-italic;
                 color: Theme.yellow;
             }
         }
@@ -144,7 +145,10 @@ export component Bar inherits Rectangle {
             border-radius: 20px;
             border-width: 1.5px;
             border-color: Theme.yellow;
-            background: self.hovered ? Theme.hover : transparent;
+            // Black and white can't make it yellow, so it's inverted, like a node that needs the user.
+            background: Theme.is-black-and-white ? Theme.text : self.hovered ? Theme.hover : transparent;
+            shows-hover-outline: false;
+            ring: Theme.is-black-and-white ? Theme.ink-soft : Theme.yellow;
             clicked => {
                 Cipo.next-needing();
             }
@@ -153,7 +157,7 @@ export component Bar inherits Rectangle {
                 text: root.narrow ? Cipo.needing : parent.words;
                 font-size: 15px;
                 font-weight: 700;
-                color: Theme.yellow;
+                color: Theme.is-black-and-white ? Theme.side : Theme.yellow;
             }
         }
 

@@ -8,29 +8,14 @@ import {
     Cipo,
     WindowCommand,
 } from "types.slint";
-import { KindIcon, Press, Tip } from "parts.slint";
-
-// Slint's own borders can't be dashed.
-component DashedOutline inherits Path {
-    in property <length> radius;
-    in property <length> thickness;
-    in property <color> color;
-    // Corners and edges, in the path's units. The line is half its width inside the edge.
-    private property <float> r: root.radius / 1px;
-    private property <float> w: self.width / 1px - 1;
-    private property <float> h: self.height / 1px - 1;
-    private property <string> top: "M\{1 + self.r} 1H\{self.w - self.r}Q\{self.w} 1 \{self.w} \{1 + self.r}";
-    private property <string> right: "V\{self.h - self.r}Q\{self.w} \{self.h} \{self.w - self.r} \{self.h}";
-    private property <string> bottom: "H\{1 + self.r}Q1 \{self.h} 1 \{self.h - self.r}";
-    private property <string> left: "V\{1 + self.r}Q1 1 \{1 + self.r} 1Z";
-
-    stroke: root.color;
-    stroke-width: root.thickness;
-    stroke-dash-array: [6px, 4px];
-    viewbox-width: self.width / 1px;
-    viewbox-height: self.height / 1px;
-    commands: self.top + self.right + self.bottom + self.left;
-}
+import {
+    DashedOutline,
+    KindIcon,
+    Press,
+    Texture,
+    TextureKind,
+    Tip,
+} from "parts.slint";
 
 // Says how many nodes are hidden, and hides or shows them.
 component Badge inherits Press {
@@ -158,6 +143,16 @@ export component CardView inherits Rectangle {
     private property <length> thickness: max(1px, 2px * root.zoom);
     // An outline that isn't solid, for a node without a program.
     private property <bool> dashed: root.resting && !root.card.selected;
+    // Black and white can't colour the outline by status, so a busier node gets a heavier one, and one that
+    // needs the user a band of hatching down its side as well.
+    private property <bool> needs-user: root.card.node.attention != "" || root.card.node.status == Status.needs-you;
+    private property <bool> weighs-by-status: Theme.is-black-and-white && !root.card.selected;
+    private property <length> outline-thickness: root.weighs-by-status && (root.needs-user || root.card.node.status == Status.working) ? root.thickness * 2 : root.thickness;
+
+    // Black and white tells kinds of card apart by texture: plain paper for an agent, a screen of dots behind a
+    // note, and for a terminal a band of ruled lines along its top, like the bar of a terminal's window, which
+    // stays clear of its name.
+    private property <bool> textured-by-kind: Theme.is-black-and-white;
 
     pure function corner(kind: Kind) -> length {
         if (kind == Kind.note) {
@@ -195,9 +190,13 @@ export component CardView inherits Rectangle {
         ring-radius: root.radius;
         part: Keyboard.card;
         part-key: root.card.node.id;
-        border-width: root.dashed ? 0px : root.thickness;
+        border-width: root.dashed ? 0px : root.outline-thickness;
         border-color: root.outline;
         background: root.surface(self.hovered);
+        // In black and white a selected card is inverted and lifted off the map, with a hard shadow.
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-x: Theme.is-black-and-white && root.card.selected ? 4px * root.zoom : 0px;
+        drop-shadow-offset-y: self.drop-shadow-offset-x;
         clicked => {
             Cipo.clicked-card(root.card.node.id, root.card.selected);
         }
@@ -221,6 +220,29 @@ export component CardView inherits Rectangle {
             return reject;
         }
 
+        if root.textured-by-kind && root.card.node.kind == Kind.note: Texture {
+            kind: TextureKind.dot-screen;
+            ink: root.card.selected ? Theme.ink : Theme.text;
+            border-radius: root.radius;
+        }
+
+        if root.textured-by-kind && root.card.node.kind == Kind.terminal: Texture {
+            kind: TextureKind.rules;
+            ink: root.card.selected ? Theme.ink : Theme.text;
+            y: 0;
+            height: 11px * root.zoom;
+            border-top-left-radius: root.radius;
+            border-top-right-radius: root.radius;
+        }
+
+        if root.weighs-by-status && root.needs-user: Texture {
+            kind: TextureKind.hatch;
+            x: 0;
+            width: 12px * root.zoom;
+            border-top-left-radius: root.radius;
+            border-bottom-left-radius: root.radius;
+        }
+
         if root.dashed: DashedOutline {
             radius: root.radius;
             thickness: root.thickness;
@@ -228,7 +250,7 @@ export component CardView inherits Rectangle {
         }
 
         VerticalLayout {
-            padding-left: 14px * root.zoom;
+            padding-left: (root.weighs-by-status && root.needs-user ? 20px : 14px) * root.zoom;
             padding-right: 14px * root.zoom;
             alignment: center;
 
@@ -246,7 +268,7 @@ export component CardView inherits Rectangle {
                     horizontal-stretch: 1;
                     overflow: elide;
                     font-size: (root.far ? 23px : 16px) * root.zoom;
-                    font-weight: 700;
+                    font-weight: root.resting ? Theme.asleep-name-weight : 700;
                     color: root.ink;
                 }
             }
@@ -255,6 +277,7 @@ export component CardView inherits Rectangle {
                 text: root.card.node.attention;
                 overflow: elide;
                 font-size: (root.far ? 21px : 14px) * root.zoom;
+                font-italic: Theme.attention-is-italic;
                 color: root.card.selected ? Theme.ink-soft : Theme.yellow;
             }
         }

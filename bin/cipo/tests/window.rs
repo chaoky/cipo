@@ -419,6 +419,51 @@ fn a_colour_theme_picked_in_settings_is_used_at_once_and_kept_on_this_computer()
 }
 
 #[test]
+fn black_and_white_is_a_light_theme_with_only_black_and_white() {
+    let (folder, app) = open();
+    let window = app.window();
+    let theme = window.global::<Theme>();
+    keys(window, &[Key::Control.into(), ',']);
+    press(window, "Black and white");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(theme.get_is_black_and_white());
+    assert!(theme.get_is_light(), "black ink on white paper");
+    let local = fs::read_to_string(folder.path().join(".cipo/.local/running.toml")).unwrap();
+    assert!(
+        local.contains("color_theme = \"black-and-white\""),
+        "{local}"
+    );
+    let black_or_white = |color: slint::Color| {
+        let (r, g, b) = (color.red(), color.green(), color.blue());
+        (r, g, b) == (0, 0, 0) || (r, g, b) == (255, 255, 255)
+    };
+    let colors = [
+        ("side", theme.get_side()),
+        ("stage", theme.get_stage()),
+        ("text", theme.get_text()),
+        ("selected", theme.get_pink()),
+        ("ink on selected", theme.get_ink()),
+        ("card", theme.get_card()),
+        ("note card", theme.get_card_note()),
+        ("terminal card", theme.get_card_terminal()),
+        ("lavender edge", theme.get_lavender()),
+        ("working", theme.get_working()),
+        ("needs you", theme.get_yellow()),
+        ("terminal", theme.get_terminal()),
+    ];
+    for (name, color) in colors {
+        assert!(black_or_white(color), "{name}: {color:?}");
+    }
+    // What's selected is inverted, with its ink on it.
+    assert_ne!(theme.get_pink(), theme.get_ink());
+    assert_ne!(theme.get_pink(), theme.get_stage());
+    press(window, "Dark");
+    mock_elapsed_time(Duration::from_millis(16));
+    assert!(!theme.get_is_black_and_white());
+    assert!(!theme.get_is_light());
+}
+
+#[test]
 fn the_settings_save_their_numbers_after_a_pause_or_when_they_close() {
     let (folder, app) = open();
     let window = app.window();

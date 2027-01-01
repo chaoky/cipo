@@ -2,7 +2,8 @@
 //! `.local/running.toml`, beside the pins, and never in `cipo.toml`, which a whole team may share.
 use serde::{Deserialize, Serialize};
 
-/// Like Obsidian, Cipó follows the light or dark setting of the system unless the user picks one of them.
+/// Like Obsidian, Cipó follows the light or dark setting of the system unless the user picks one of them. Black and
+/// white is a light theme that uses no colour at all, only black and white, so the system never picks it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ColorThemeChoice {
@@ -10,6 +11,7 @@ pub enum ColorThemeChoice {
     FollowSystem,
     Light,
     Dark,
+    BlackAndWhite,
 }
 
 impl ColorThemeChoice {

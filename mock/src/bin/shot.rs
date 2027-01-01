@@ -13,8 +13,8 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod shot {
-    use cipo_core::Verb;
     use cipo_core::hand_placed_cards::HowADroppedCardIsPlaced;
+    use cipo_core::{ColorThemeChoice, Verb};
     use cipo_mock::Message;
     use slint::{
         ComponentHandle, EventLoopError, PhysicalSize,
@@ -78,6 +78,8 @@ mod shot {
         let search = Act::Press(vec![Key::Control, Key::Shift], "F");
         let typed = |text| Act::Press(vec![], text);
         let enter = Act::Press(vec![], "\n");
+        let search_again = Act::Press(vec![Key::Control, Key::Shift], "F");
+        let typed_again = |text| Act::Press(vec![], text);
         let doing = |verb, id: &str| {
             Act::Send(Box::new(Message::Do {
                 verb,
@@ -187,6 +189,45 @@ mod shot {
                 vec![Act::Send(Box::new(Message::PutCardBackInLayout(
                     "dev".into(),
                 )))],
+            ),
+            // The black and white theme, picked as settings would: the map, a selected card, the tree, a terminal's
+            // search, settings and a note.
+            (
+                "25-black-and-white-map",
+                vec![Act::Send(Box::new(Message::ChooseColorTheme(
+                    ColorThemeChoice::BlackAndWhite,
+                )))],
+            ),
+            (
+                "26-black-and-white-card-selected",
+                vec![Act::Send(Box::new(Message::Select("cart".into())))],
+            ),
+            (
+                "27-black-and-white-tree",
+                vec![Act::Send(Box::new(Message::SwitchView))],
+            ),
+            (
+                "28-black-and-white-terminal-search",
+                vec![open("pay"), search_again, typed_again("the")],
+            ),
+            (
+                "29-black-and-white-settings",
+                vec![Act::Press(vec![Key::Control], ",")],
+            ),
+            (
+                "30-black-and-white-settings-over-the-map",
+                vec![
+                    Act::Press(vec![], "\u{1b}"),
+                    Act::Send(Box::new(Message::SwitchView)),
+                    Act::Press(vec![Key::Control], ","),
+                ],
+            ),
+            (
+                "31-black-and-white-note",
+                vec![
+                    Act::Press(vec![], "\u{1b}"),
+                    Act::OpenDemoNote("try-the-editor"),
+                ],
             ),
         ]
     }

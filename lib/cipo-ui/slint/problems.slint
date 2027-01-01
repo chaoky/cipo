@@ -21,8 +21,9 @@ export component Problems inherits TouchArea {
         border-radius: 12px;
         border-width: 1.5px;
         border-color: Theme.line;
-        drop-shadow-blur: 34px;
-        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-offset-x: Theme.shadow-offset-x;
+        drop-shadow-offset-y: Theme.shadow-offset-y;
         drop-shadow-color: Theme.shadow;
 
         // A click beside the text isn't one elsewhere.

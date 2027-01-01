@@ -10,7 +10,15 @@ import {
     TreeRowDropLineShape,
     WindowCommand,
 } from "types.slint";
-import { Icon, IconButton, KindIcon, NameField, Press, Tip } from "parts.slint";
+import {
+    Icon,
+    IconButton,
+    KindIcon,
+    NameField,
+    Press,
+    StatusIcon,
+    Tip,
+} from "parts.slint";
 import { OtherProjectSection, ProjectSectionHeader } from "projects.slint";
 
 component Row inherits Rectangle {
@@ -84,6 +92,7 @@ component Row inherits Rectangle {
         accessible-description: root.item.also ? "Also selected\n" + self.more : self.more;
         border-radius: 8px;
         ring: root.item.selected ? Theme.ink-soft : Theme.yellow;
+        shows-hover-outline: !root.item.selected;
         part: Keyboard.row;
         part-key: root.item.key;
         clicked => {
@@ -199,14 +208,15 @@ component Row inherits Rectangle {
             }
         }
 
-        KindIcon {
+        StatusIcon {
             kind: root.item.node.kind;
-            width: 18px;
-            color: root.item.selected ? Theme.ink : Cipo.status-color(root.item.node.status, root.item.node.kind);
+            status: root.item.node.status;
+            needs-user: root.item.node.attention != "";
+            on-selected: root.item.selected;
         }
 
         Rectangle {
-            width: 8px;
+            width: Theme.is-black-and-white ? 2px : 8px;
         }
 
         if root.naming: NameField {
@@ -232,6 +242,7 @@ component Row inherits Rectangle {
             vertical-alignment: center;
             font-size: 13px;
             font-weight: 700;
+            font-italic: Theme.attention-is-italic;
             color: root.item.selected ? Theme.ink : Theme.yellow;
         }
 

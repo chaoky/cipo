@@ -117,6 +117,9 @@ impl<'a> Worker<'a> {
                 self.report_cell();
             }
             Command::Focus(focused) => self.renderer.set_focused(focused),
+            Command::SelectionAndMatchMarks(marks) => {
+                self.renderer.set_selection_and_match_marks(marks);
+            }
             Command::Stop => {}
             command => {
                 if let Some(terminal) = &mut self.terminal {

@@ -1,80 +1,126 @@
 import "fonts/SchibstedGrotesk.ttf";
 
 // What the user picked in settings, kept for this computer. Like Obsidian, Cipó follows the light or dark
-// setting of the system unless the user picks one of them.
-export enum ColorThemeChoice { follow-system, light, dark }
+// setting of the system unless the user picks one of them. Black and white is never what the system gives.
+export enum ColorThemeChoice { follow-system, light, dark, black-and-white }
 
 // Every colour and shared size, from the mock-up. Nothing else in the UI names a colour. Each colour has a dark
-// value, Cipó's own look, and a light one. A colour that's both a surface and the ink on another surface, such
-// as `yellow` or `accent`, is in the middle in light, so it can be read both ways.
+// value, Cipó's own look, a light one, and one for black and white. A colour that's both a surface and the ink on
+// another surface, such as `yellow` or `accent`, is in the middle in light, so it can be read both ways.
+//
+// Black and white uses only black and white. What the other themes tell apart by colour, it tells apart by
+// style: what's selected or floats above the window is inverted, how busy a node is shows in the mark around its
+// icon and the weight of its outline, kinds of card have their own texture, kinds of edge their own pattern and
+// weight, and type changes weight or slant. The only in-between tones are fading, which already means "less" in
+// every theme: a search's misses, an edge behind the selected node's, a mark in a note's source away from the
+// cursor.
 export global Theme {
     out property <string> font: "Schibsted Grotesk";
     // The font the user has chosen for their terminal. The app looks up its name.
     in property <string> mono: "monospace";
 
     // Set by the window, which works it out from the user's pick and the system's setting. Dark until then,
-    // so a window never starts light and turns dark.
+    // so a window never starts light and turns dark. Black and white is light too: black ink on white paper.
     in-out property <bool> is-light: false;
+    in-out property <bool> is-black-and-white: false;
 
-    // Terminals stay dark in both themes. A program in one, such as Claude Code, picks colours for a dark
+    // Terminals stay dark in every theme. A program in one, such as Claude Code, picks colours for a dark
     // background, and Rex gives a terminal its colours as it starts.
-    out property <color> terminal: #210612;
-    out property <color> terminal-text: #ffe3e9;
+    out property <color> terminal: Theme.is-black-and-white ? #000000 : #210612;
+    out property <color> terminal-text: Theme.is-black-and-white ? #ffffff : #ffe3e9;
+    // Yellow, except in black and white, where the terminal is black.
+    out property <color> terminal-cursor: Theme.is-black-and-white ? #ffffff : Theme.yellow;
 
     // Surfaces, darkest first in the dark theme.
-    out property <color> side: Theme.is-light ? #f6e3e9 : #330819;
-    out property <color> stage: Theme.is-light ? #fdf4f7 : #3d0c22;
-    out property <color> hover: Theme.is-light ? #efd3dc : #54193a;
-    out property <color> active: Theme.is-light ? #e6c0cd : #64253f;
-    out property <color> line: Theme.is-light ? #c98ea3 : #8a4460;
-    out property <color> outline: Theme.is-light ? #a8657e : #b4748c;
-    out property <color> edge: Theme.is-light ? #9b4f6c : #dba0b4;
+    out property <color> side: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #f6e3e9 : #330819;
+    out property <color> stage: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #fdf4f7 : #3d0c22;
+    // In black and white, what's under the pointer is ringed with dots (`hover-outline-width`), not filled.
+    out property <color> hover: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #efd3dc : #54193a;
+    out property <color> active: Theme.is-black-and-white ? #000000 : Theme.is-light ? #e6c0cd : #64253f;
+    out property <color> line: Theme.is-black-and-white ? #000000 : Theme.is-light ? #c98ea3 : #8a4460;
+    out property <color> outline: Theme.is-black-and-white ? #000000 : Theme.is-light ? #a8657e : #b4748c;
+    out property <color> edge: Theme.is-black-and-white ? #000000 : Theme.is-light ? #9b4f6c : #dba0b4;
 
-    // Kinds of edge, by the names in `cipo.toml`. All of them can be read on every surface of their theme.
-    out property <color> lavender: Theme.is-light ? #6a4fc4 : #cdbbff;
-    out property <color> orange: Theme.is-light ? #b35500 : #ffb36b;
-    out property <color> green: Theme.is-light ? #1f8a4f : #8fe3b0;
-    out property <color> lemon: Theme.is-light ? #7f7000 : #e6e07a;
+    // Kinds of edge, by the names in `cipo.toml`. All of them can be read on every surface of their theme. In
+    // black and white they're all ink, and the colour of a kind becomes the weight of its line
+    // (`Cipo.edge-weight`).
+    out property <color> lavender: Theme.is-black-and-white ? #000000 : Theme.is-light ? #6a4fc4 : #cdbbff;
+    out property <color> orange: Theme.is-black-and-white ? #000000 : Theme.is-light ? #b35500 : #ffb36b;
+    out property <color> green: Theme.is-black-and-white ? #000000 : Theme.is-light ? #1f8a4f : #8fe3b0;
+    out property <color> lemon: Theme.is-black-and-white ? #000000 : Theme.is-light ? #7f7000 : #e6e07a;
     // Pink is a strong magenta and blue a deep sky blue, so that neither passes for rose or lavender.
-    out property <color> rose-pink: Theme.is-light ? #a8128a : #ff6fd6;
-    out property <color> blue: Theme.is-light ? #1668b8 : #6cb6ff;
+    out property <color> rose-pink: Theme.is-black-and-white ? #000000 : Theme.is-light ? #a8128a : #ff6fd6;
+    out property <color> blue: Theme.is-black-and-white ? #000000 : Theme.is-light ? #1668b8 : #6cb6ff;
 
-    // Text on the surfaces above, and the paper of menus and toasts with its own ink, which stays light.
-    out property <color> text: Theme.is-light ? #3a1022 : #ffdfe5;
-    out property <color> bright: Theme.is-light ? #1c0510 : #ffffff;
-    out property <color> accent: Theme.is-light ? #c9518a : #ff8fb5;
-    // What's selected, under `ink`.
-    out property <color> pink: Theme.is-light ? #f2bfd0 : #ffdfe5;
-    out property <color> paper: Theme.is-light ? #ffffff : #fff3f5;
-    out property <color> paper-hover: Theme.is-light ? #f6dde5 : #f7d5da;
-    out property <color> ink: #2c0b1a;
-    out property <color> ink-soft: #6b2541;
+    // Text on the surfaces above, and the paper of menus and toasts with its own ink, which stays light. In
+    // black and white, paper is black and its ink white: menus, toasts and tips are inverted.
+    out property <color> text: Theme.is-black-and-white ? #000000 : Theme.is-light ? #3a1022 : #ffdfe5;
+    out property <color> bright: Theme.is-black-and-white ? #000000 : Theme.is-light ? #1c0510 : #ffffff;
+    out property <color> accent: Theme.is-black-and-white ? #000000 : Theme.is-light ? #c9518a : #ff8fb5;
+    // What's selected, under `ink`. In black and white, what's selected is inverted.
+    out property <color> pink: Theme.is-black-and-white ? #000000 : Theme.is-light ? #f2bfd0 : #ffdfe5;
+    out property <color> paper: Theme.is-black-and-white ? #000000 : Theme.is-light ? #ffffff : #fff3f5;
+    // The item of a menu or toast under the pointer, with its ink. On black paper it's a white row.
+    out property <color> paper-hover: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #f6dde5 : #f7d5da;
+    out property <color> paper-hover-ink: Theme.is-black-and-white ? #000000 : Theme.ink;
+    out property <color> paper-hover-icon-ink: Theme.is-black-and-white ? #000000 : Theme.icon-ink;
+    out property <color> ink: Theme.is-black-and-white ? #ffffff : #2c0b1a;
+    out property <color> ink-soft: Theme.is-black-and-white ? #ffffff : #6b2541;
     // Icons and small marks on `paper` or `pink`, such as a menu's icons and the − on a card that collapses.
-    out property <color> icon-ink: #4a1029;
-    out property <color> shadow: Theme.is-light ? #2c0b1a40 : #00000088;
-    out property <color> yellow: Theme.is-light ? #ad7300 : #ffd84a;
+    out property <color> icon-ink: Theme.is-black-and-white ? #ffffff : #4a1029;
+    // Text and icons on `active`, such as a picked option or a button that's on.
+    out property <color> active-ink: Theme.is-black-and-white ? #ffffff : Theme.text;
+    out property <color> yellow: Theme.is-black-and-white ? #000000 : Theme.is-light ? #ad7300 : #ffd84a;
+
+    // What floats above the window: menus, panels and toasts. In black and white its shadow is a hard block of
+    // ink, offset down and right like a print, because a soft shadow is grey.
+    out property <color> shadow: Theme.is-black-and-white ? #000000 : Theme.is-light ? #2c0b1a40 : #00000088;
+    out property <length> shadow-blur: Theme.is-black-and-white ? 1px : 34px;
+    out property <length> shadow-offset-x: Theme.is-black-and-white ? 5px : 0px;
+    out property <length> shadow-offset-y: Theme.is-black-and-white ? 5px : 10px;
+    // A toast's, which is smaller.
+    out property <length> toast-shadow-blur: Theme.is-black-and-white ? 1px : 24px;
+    out property <length> toast-shadow-offset-x: Theme.is-black-and-white ? 4px : 0px;
+    out property <length> toast-shadow-offset-y: Theme.is-black-and-white ? 4px : 8px;
+
+    // What's under the pointer, as a dotted ring inside it. Only black and white has one; the others fill it.
+    out property <length> hover-outline-width: Theme.is-black-and-white ? 1px : 0px;
+    // Under the pointer, a button that's filled already. Black and white leaves it white and rings it.
+    out property <color> hover-strong: Theme.is-black-and-white ? #ffffff : Theme.active;
+    // A button that the colour themes show only by its fill has an outline in black and white, where it's white.
+    out property <length> button-outline-width: Theme.is-black-and-white ? 1.5px : 0px;
+    // The empty part of a gauge, such as the meter of working agents.
+    out property <color> track: Theme.is-black-and-white ? #ffffff : Theme.active;
 
     // A note's page: its text, its code blocks, the marks of its source, dimmed but at least 4.5:1 against
-    // the page, and a task that's done.
-    out property <color> note-text: Theme.is-light ? #2c0b1a : #ffe3e9;
-    out property <color> code-block: Theme.is-light ? #f0e3e8 : #210612;
-    out property <color> mark: Theme.is-light ? #7d4f65 : #c28aa2;
-    out property <color> done: Theme.is-light ? #1d7f48 : #a9efc5;
+    // the page, and a task that's done. In black and white a code block is inverted, like a terminal.
+    out property <color> note-text: Theme.is-black-and-white ? #000000 : Theme.is-light ? #2c0b1a : #ffe3e9;
+    out property <color> code-block: Theme.is-black-and-white ? #000000 : Theme.is-light ? #f0e3e8 : #210612;
+    out property <color> code-text: Theme.is-black-and-white ? #ffffff : Theme.note-text;
+    out property <color> mark: Theme.is-black-and-white ? #000000 : Theme.is-light ? #7d4f65 : #c28aa2;
+    out property <color> done: Theme.is-black-and-white ? #000000 : Theme.is-light ? #1d7f48 : #a9efc5;
 
     // What a search leaves out.
     out property <float> dim: 0.35;
     // An edge on the map that's behind the selected node's edges. Pale lines fade faster into a light map.
-    out property <float> faint-edge-opacity: Theme.is-light ? 0.45 : 0.3;
+    out property <float> faint-edge-opacity: Theme.is-black-and-white ? 0.35 : Theme.is-light ? 0.45 : 0.3;
+    // The dots of the map's ground, painted over their picture. Transparent keeps the picture's own colour.
+    out property <color> map-dots: Theme.is-black-and-white ? #000000 : transparent;
 
-    // Cards.
-    out property <color> card: Theme.is-light ? #f3d6e0 : #641b3b;
-    out property <color> card-asleep: Theme.is-light ? #ecdde2 : #4a1029;
-    out property <color> card-note: Theme.is-light ? #f3e2d4 : #6d4a3a;
-    out property <color> card-terminal: Theme.is-light ? #e4d5db : #1c040f;
+    // Cards. In black and white every card is white paper, and its texture says its kind (`card.slint`).
+    out property <color> card: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #f3d6e0 : #641b3b;
+    out property <color> card-asleep: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #ecdde2 : #4a1029;
+    out property <color> card-note: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #f3e2d4 : #6d4a3a;
+    out property <color> card-terminal: Theme.is-black-and-white ? #ffffff : Theme.is-light ? #e4d5db : #1c040f;
+    // The name of a node without a program. Black and white can't dim it, so it's set lighter.
+    out property <int> asleep-name-weight: Theme.is-black-and-white ? 400 : 700;
+    // What needs the user, under a node's name. Black and white slants it, as it can't make it yellow.
+    out property <bool> attention-is-italic: Theme.is-black-and-white;
 
-    // Status, as the colour of a node's icon.
-    out property <color> resting: Theme.is-light ? #85566a : #d99fb1;
-    out property <color> idle: Theme.is-light ? #ad3468 : #ffdfe5;
-    out property <color> working: Theme.is-light ? #1b8199 : #83dcf0;
-    out property <color> note: Theme.is-light ? #99582a : #f1c9a0;
+    // Status, as the colour of a node's icon. In black and white it's the mark around the icon instead
+    // (`StatusMark` in `parts.slint`).
+    out property <color> resting: Theme.is-black-and-white ? #000000 : Theme.is-light ? #85566a : #d99fb1;
+    out property <color> idle: Theme.is-black-and-white ? #000000 : Theme.is-light ? #ad3468 : #ffdfe5;
+    out property <color> working: Theme.is-black-and-white ? #000000 : Theme.is-light ? #1b8199 : #83dcf0;
+    out property <color> note: Theme.is-black-and-white ? #000000 : Theme.is-light ? #99582a : #f1c9a0;
 }
