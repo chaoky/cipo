@@ -6,7 +6,9 @@ mod shop;
 use cipo::{Message, ui::WindowCommand};
 use i_slint_backend_testing::mock_elapsed_time;
 use shop::*;
-use slint::{LogicalSize, Model, SharedString, platform::Key, platform::WindowEvent};
+use slint::{
+    ComponentHandle, LogicalSize, Model, SharedString, platform::Key, platform::WindowEvent,
+};
 
 impl Shop {
     /// Holds the keys down while the letter is typed.

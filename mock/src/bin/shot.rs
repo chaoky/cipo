@@ -191,10 +191,7 @@ mod shot {
             ),
             // The command palette: opened by its key, narrowed by typing, run with Return, then opened again with what
             // was run first.
-            (
-                "25-command-palette-by-its-key",
-                vec![command_palette()],
-            ),
+            ("25-command-palette-by-its-key", vec![command_palette()]),
             ("26-command-palette-typed-tree", vec![typed("tree")]),
             (
                 "27-command-palette-ran-move-up",
