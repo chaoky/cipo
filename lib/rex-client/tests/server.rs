@@ -96,6 +96,62 @@ async fn a_shell_takes_input_and_reports_back() -> Result<()> {
     Ok(())
 }
 
+/// The next bell or desktop notification that Rex tells of, within 5 seconds.
+async fn next_attention_request(events: &mut rex_client::Events) -> Option<Event> {
+    let waited = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(event) = events.recv().await {
+            if matches!(
+                event,
+                Event::RangTheBell(_) | Event::AskedForDesktopNotification { .. }
+            ) {
+                return Some(event);
+            }
+        }
+        None
+    });
+    waited.await.ok().flatten()
+}
+
+/// What Claude Code does when it waits for the user: it rings the bell, or asks for a desktop notification with
+/// OSC 9 (a body alone) or OSC 777 (a title and a body). This checks the names that Rex gives those events.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_can_ring_the_bell_and_ask_for_a_desktop_notification() -> Result<()> {
+    let server = Server::start().await?;
+    let (client, mut events) = Client::connect(&server.socket()).await?;
+    let session = client.open_session("cipo").await?;
+    let block = client.spawn(&session, &plain_shell()).await?;
+    type_line(&client, &block, r"printf '\a'").await?;
+    assert_eq!(
+        next_attention_request(&mut events).await,
+        Some(Event::RangTheBell(block.id.clone()))
+    );
+    type_line(&client, &block, r"printf '\033]9;waiting for you\007'").await?;
+    assert_eq!(
+        next_attention_request(&mut events).await,
+        Some(Event::AskedForDesktopNotification {
+            block: block.id.clone(),
+            title: String::new(),
+            body: "waiting for you".into(),
+        })
+    );
+    type_line(
+        &client,
+        &block,
+        r"printf '\033]777;notify;Claude Code;Claude needs your permission\007'",
+    )
+    .await?;
+    assert_eq!(
+        next_attention_request(&mut events).await,
+        Some(Event::AskedForDesktopNotification {
+            block: block.id.clone(),
+            title: "Claude Code".into(),
+            body: "Claude needs your permission".into(),
+        })
+    );
+    client.close(&block).await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_outlives_its_connection() -> Result<()> {
     let server = Server::start().await?;

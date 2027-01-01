@@ -16,13 +16,12 @@ pub struct KeybindsForWindow {
 }
 
 impl KeybindsForWindow {
-    /// From a `config.lua`, when Cipó can read Lua. None, or a file that isn't there, is the defaults.
+    /// The keys of a `config.lua` that was read, with its mistake.
     #[cfg(feature = "native")]
-    pub fn from_config_file(path: Option<&std::path::Path>) -> Self {
-        let loaded = cipo_keybinds::keybinds_from_config_file(path);
+    pub fn from_config_file(loaded: &cipo_keybinds::ConfigFromConfigFile) -> Self {
         Self {
-            keybinds: Rc::new(loaded.keybinds),
-            config_mistake: loaded.mistake,
+            keybinds: Rc::new(loaded.config.keybinds.clone()),
+            config_mistake: loaded.mistake.clone(),
         }
     }
 

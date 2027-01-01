@@ -1,6 +1,6 @@
 //! What the made-up programs say. Change this to try the window with other programs.
 
-use app::ProgramActivity;
+use app::{AttentionRequestFromProgram, ProgramActivity};
 use cipo_core::Kind;
 
 /// A line of a terminal, with its colour.
@@ -41,6 +41,47 @@ pub fn running() -> Vec<(&'static str, ProgramActivity)> {
         ("dev", ProgramActivity::Working(String::new())),
         ("feed", ProgramActivity::Working(String::new())),
         ("paytest", ProgramActivity::Ended),
+    ]
+}
+
+/// A program that asks for the user while the window is in the background: what it prints, what it's doing then,
+/// and how it asks.
+pub struct AttentionScriptStep {
+    pub node: &'static str,
+    pub screen_lines: Vec<Line>,
+    /// What it says it's doing from then on, if that changes.
+    pub doing: Option<ProgramActivity>,
+    pub request: AttentionRequestFromProgram,
+}
+
+/// Played one at a time, each after the window loses the keyboard: Checkout's agent asks for a permission, as
+/// Claude Code does, and then the supplier feed's terminal rings its bell.
+pub fn attention_requests() -> Vec<AttentionScriptStep> {
+    let permission = "Claude needs your permission to use Bash";
+    vec![
+        AttentionScriptStep {
+            node: "pay",
+            screen_lines: vec![
+                line("● Bash(npm test -- payments)", CYAN),
+                line("  Do you want to proceed?", TEXT),
+                line("  ❯ 1. Yes", YELLOW),
+                line("    2. No, and tell Claude what to do differently", SOFT),
+            ],
+            doing: Some(ProgramActivity::NeedsYou(permission.into())),
+            request: AttentionRequestFromProgram::AskedForDesktopNotification {
+                title: "Claude Code".into(),
+                body: permission.into(),
+            },
+        },
+        AttentionScriptStep {
+            node: "feed",
+            screen_lines: vec![line(
+                "14:05 feed stopped: the supplier's server is down",
+                YELLOW,
+            )],
+            doing: None,
+            request: AttentionRequestFromProgram::RangTheBell,
+        },
     ]
 }
 

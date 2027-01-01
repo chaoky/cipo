@@ -113,6 +113,8 @@ A kind of edge is stored as its name, and shown with a capital letter. These are
 | `blocked`, `error` | Needs you. The hover tip shows the question or the error |
 | `idle`, `done` | Idle |
 
+- **A desktop notification** shows when a program in a node asks for the user while Cipó's window is in the background: Claude Code waiting for an answer, or any terminal's bell (Rex's `desktop_notification` and `bell`). Its title is the node's, and its text is the program's own words, or the question it waits on. Clicking it opens the node in Focus and brings the window forward. A node has one at a time, the newest, and a bell never replaces the program's own words. Opening the node takes it away. While the window has the keyboard the bar's counter says it already, so nothing shows. `cipo.notifications` in `config.lua` turns them off, leaves out bells, or shows them while Cipó is focused too, though never for the node open in Focus.
+
 ### Starting and stopping
 
 - **Opening a node in Focus starts it.** There is no start button. A new agent starts with an empty conversation, and a terminal with an empty shell.
@@ -294,7 +296,7 @@ While a node's dot or a card is dragged, holding it near an edge of the map scro
 - **Labels** are short and the same everywhere: Resume, Sleep, Archive, Restore, Delete.
 - Collapsing only changes the view.
 - **Keyboard:** Ctrl+Shift+Space switches between Map and Focus. Ctrl+Shift+E opens the edges table, and closes it from inside. Ctrl+K goes to the search, also from a terminal, showing the sidebar if it's hidden. Escape stays with Claude Code while its terminal has focus. A click on a row or a card moves the keyboard there, or into what it opens in Focus if that can be typed in. If what has the keyboard disappears, the selected row or card gets it, so the shortcuts keep working.
-- **Keys are the user's:** every key calls a named command, such as `search.focus_field`, in a scope, such as `everywhere` or `tree_row`, and `config.lua` in the XDG config folder changes which, in Lua. The keybind layer only finds the command; whatever has the keyboard runs it, the same way its button does. Tips show the keys as the config has them. A mistake in the config leaves every key as it is by default, and the bar shows it with its line. Typing and moving the cursor in a field, and Tab between controls, stay as the system has them.
+- **Keys are the user's:** every key calls a named command, such as `search.focus_field`, in a scope, such as `everywhere` or `tree_row`, and `config.lua` in the XDG config folder changes which, in Lua. The keybind layer only finds the command; whatever has the keyboard runs it, the same way its button does. Tips show the keys as the config has them. A mistake in the config leaves every key and setting as it is by default, and the bar shows it with its line. Typing and moving the cursor in a field, and Tab between controls, stay as the system has them.
 
 ## Storage
 
@@ -398,3 +400,4 @@ Tested against rex 1.0.1.
 - In `block.event`, letters must be sent by name (`key_c`), or Ctrl+C does nothing. Each wheel event counts as one step, whatever its distance. In full-screen programs without mouse support the wheel sends nothing, so send arrow keys.
 - If the folder to start a program in is missing, Rex uses the home folder without a word. Cipó checks it first.
 - With `shell: "none"`, also set `login: false`, or some Nix programs fail to start.
+- A terminal's bell arrives as the block event `bell`, with nothing in it. OSC 9 and OSC 777 `notify` arrive as `desktop_notification`, with a `title`, empty for OSC 9, and a `body`. Rex shows no notification of its own on Linux. The test `a_program_can_ring_the_bell_and_ask_for_a_desktop_notification` checks these names against the Rex on the PATH.

@@ -506,7 +506,34 @@ impl Window {
         cipo.set_shown_turn(cipo.get_shown_turn() + 1);
     }
 
+    /// Raises the window and gives it the keyboard, as a click on a desktop notification asks. On Wayland the
+    /// compositor decides: some only mark the window as wanting attention.
+    pub(crate) fn bring_to_front(&self) {
+        use slint::winit_030::WinitWindowAccessor;
+        self.ui.window().with_winit_window(|window| {
+            window.set_minimized(false);
+            window.focus_window();
+        });
+    }
+
+    /// Whether the window has the keyboard, which decides desktop notifications. Slint's own API doesn't say, so
+    /// it's taken from the winit window behind it. Without one, as with the testing backend, nothing is sent.
+    fn send_window_focus_changes(&self, send: impl Fn(Message) + Clone + 'static) {
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+        self.ui.window().on_winit_window_event(move |_, event| {
+            if let WindowEvent::Focused(focused) = event {
+                let (send, focused) = (send.clone(), *focused);
+                // After winit's event is handled, so that the window isn't changed in the middle of it.
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    send(Message::WindowFocusChanged(focused));
+                });
+            }
+            EventResult::Propagate
+        });
+    }
+
     pub(crate) fn on_message(&self, send: impl Fn(Message) + Clone + 'static) {
+        self.send_window_focus_changes(send.clone());
         let cipo = self.cipo();
         let with_text = |message: fn(String) -> Message| {
             let send = send.clone();

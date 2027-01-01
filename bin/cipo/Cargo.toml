@@ -21,6 +21,7 @@ native = [
     "dep:rustix",
     "dep:terminal-renderer",
     "dep:tokio",
+    "dep:zbus",
     "rex-client/client",
 ]
 # Development only, for `devenv up`. Also needs SLINT_LIVE_PREVIEW set while compiling. Named here so
@@ -35,12 +36,15 @@ notify = { workspace = true, optional = true }
 rex-client = { workspace = true }
 rustix = { workspace = true, optional = true }
 serde_json = { workspace = true }
-slint = { workspace = true }
+# The winit window behind Slint's: whether it has the keyboard, and raising it after a click on a desktop
+# notification. Slint's own API has neither.
+slint = { workspace = true, features = ["unstable-winit-030"] }
 cipo-core = { workspace = true }
 cipo-keybinds = { workspace = true }
 cipo-ui = { workspace = true }
 terminal-renderer = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
+zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
 rex-client = { workspace = true, features = ["testing"] }

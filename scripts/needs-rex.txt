@@ -4,6 +4,7 @@
 # on the PATH".
 
 # lib/rex-client/tests/server.rs
+a_program_can_ring_the_bell_and_ask_for_a_desktop_notification
 a_restarted_server_has_a_new_name
 a_shell_takes_input_and_reports_back
 a_terminal_outlives_its_connection

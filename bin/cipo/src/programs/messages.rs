@@ -1,6 +1,7 @@
 //! What the window and Rex's side tell each other.
 
 use super::ObservedActivity;
+use crate::desktop_notifications::AttentionRequestFromProgram;
 #[cfg(feature = "native")]
 use cipo_core::Node;
 use cipo_core::{Command, RexTerminalAddress};
@@ -37,6 +38,11 @@ pub enum ConnectionNews {
     Refused(String),
     /// The agent of this node couldn't be given a message.
     Unreached(String),
+    /// The program in this node's terminal rang its bell, or asked for a desktop notification.
+    ProgramAskedForAttention {
+        node: String,
+        request: AttentionRequestFromProgram,
+    },
 }
 
 pub enum ConnectionRequest {

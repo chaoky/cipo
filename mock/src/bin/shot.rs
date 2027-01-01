@@ -58,6 +58,8 @@ mod shot {
         Press(Vec<Key>, &'static str),
         /// Adds a note from `mock/demo-notes` and opens it as it looks.
         OpenDemoNote(&'static str),
+        /// As when the page loses the keyboard: the next made-up program asks for the user a moment later.
+        NextProgramAsksForYou,
     }
 
     /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
@@ -188,6 +190,18 @@ mod shot {
                     "dev".into(),
                 )))],
             ),
+            // What a desktop notification is about: Checkout's agent asks for a permission while the window is left,
+            // and a click on the notification opens it.
+            (
+                "25-checkout-asks-while-the-window-is-left",
+                vec![Act::NextProgramAsksForYou],
+            ),
+            (
+                "26-checkout-opened-from-its-desktop-notification",
+                vec![Act::Send(Box::new(Message::DesktopNotificationClicked(
+                    "pay".into(),
+                )))],
+            ),
         ]
     }
 
@@ -250,6 +264,9 @@ mod shot {
                     Act::Press(held, text) => press(&window, &held, text),
                     Act::OpenDemoNote(id) => {
                         cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
+                    }
+                    Act::NextProgramAsksForYou => {
+                        cipo_mock::have_the_next_program_ask_for_you_soon()
                     }
                 }
                 settle(&queue, 10);

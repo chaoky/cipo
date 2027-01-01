@@ -2,7 +2,7 @@
 //! agent answers whatever is typed to it with a line of its own. Their terminals are noted in
 //! `running.toml` and the files change through `store`, as with the real Rex, so the rules see the same.
 
-use crate::script::{self, Line};
+use crate::script::{self, AttentionScriptStep, Line};
 use app::{App, ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity, tell};
 use cipo_core::{
     Actor, Command, Edit, Effect, Kind, LocalRunningState, ProgramStatus, ProgramStatuses,
@@ -20,6 +20,8 @@ use std::{
 /// How long a program takes to start, and an agent to answer.
 const STARTING: Duration = Duration::from_millis(700);
 const THINKING: Duration = Duration::from_millis(2500);
+/// How long after the window loses the keyboard a program asks for the user, in the demo of desktop notifications.
+const ASKS_AFTER_THE_WINDOW_IS_LEFT: Duration = Duration::from_millis(2500);
 
 /// Clones share it.
 #[derive(Clone)]
@@ -37,6 +39,8 @@ struct State {
     connected: bool,
     /// What's running when the mock opens has been started, once.
     has_begun: bool,
+    /// The steps of `script::attention_requests` that have played, as the window is left again and again.
+    attention_requests_played: usize,
 }
 
 struct Running {
@@ -56,6 +60,7 @@ impl Rex {
             app: Weak::new(),
             connected: false,
             has_begun: false,
+            attention_requests_played: 0,
         })))
     }
 
@@ -229,6 +234,49 @@ impl Rex {
     fn kind(&self, id: &str) -> Option<Kind> {
         let project = cipo_core::Project::load(&self.0.borrow().project).ok()?;
         project.node(id).map(|node| node.kind)
+    }
+
+    /// The page lost the keyboard to another window, or another tab. A moment later, the next program in
+    /// `script::attention_requests` asks for the user, as Claude Code does when it waits, so that the window has
+    /// something to show a desktop notification for.
+    pub fn window_left(&self) {
+        let rex = self.clone();
+        Timer::single_shot(ASKS_AFTER_THE_WINDOW_IS_LEFT, move || {
+            rex.play_next_attention_request();
+        });
+    }
+
+    fn play_next_attention_request(&self) {
+        let next = {
+            let mut state = self.0.borrow_mut();
+            let next = script::attention_requests()
+                .into_iter()
+                .nth(state.attention_requests_played);
+            state.attention_requests_played += usize::from(next.is_some());
+            next
+        };
+        let Some(AttentionScriptStep {
+            node,
+            screen_lines,
+            doing,
+            request,
+        }) = next
+        else {
+            return;
+        };
+        if !self.is_on(node) {
+            return;
+        }
+        self.change(node, |running| {
+            running.lines.extend(screen_lines);
+            if let Some(doing) = doing {
+                running.doing = doing;
+            }
+        });
+        self.tell(ConnectionNews::ProgramAskedForAttention {
+            node: node.into(),
+            request,
+        });
     }
 
     /// Changes a running program, and tells.

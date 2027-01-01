@@ -10,12 +10,66 @@ html,body{margin:0;height:100%;background:#3d0c22;color:#ffdfe5;font:16px/1.5 sy
 canvas{display:block;width:100vw;height:100vh;outline:none}
 #wait{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
 #wait p{margin:0;max-width:40em}
+/* The desktop notifications that Cipó would show on a desktop, drawn at the frame's top right as a desktop would. */
+#desktop-notifications{position:fixed;top:12px;right:12px;z-index:10;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 24px));pointer-events:none}
+.desktop-notification{pointer-events:auto;position:relative;display:block;width:100%;box-sizing:border-box;text-align:left;border:1px solid #ffffff26;border-radius:12px;padding:10px 34px 11px 14px;background:#1f1f24f2;color:#f4f4f5;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px #0008;cursor:pointer;animation:notification-arrives .18s ease-out}
+.desktop-notification:hover{background:#2a2a31f2}
+.desktop-notification:focus-visible{outline:2px solid #ffb3c8;outline-offset:2px}
+.desktop-notification .from{display:block;font-size:11px;color:#a1a1aa;margin-bottom:2px}
+.desktop-notification .summary{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desktop-notification .body{display:block;color:#d4d4d8;overflow-wrap:anywhere}
+.desktop-notification .close{position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:#a1a1aa;font:14px/24px system-ui,sans-serif;cursor:pointer}
+.desktop-notification .close:hover{background:#ffffff1a;color:#fff}
+@keyframes notification-arrives{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 </style>
 </head>
 <body>
 <div id="wait"><p id="note">Loading the Cipó mock…</p></div>
 <!-- Labelled so that screen readers and browser automation can find the window, which is all canvas. -->
 <canvas id="canvas" tabindex="0" role="application" aria-label="Cipó window"></canvas>
+<div id="desktop-notifications" role="region" aria-label="Desktop notifications" aria-live="polite"></div>
+<script>
+// Cipó shows a desktop notification when a program asks for you while the window is in the background. A browser
+// has no desktop for it, so this draws them. The Rust side calls these, and answers clicks through
+// cipoDesktopNotificationClicked and cipoDesktopNotificationClosed.
+window.cipoDesktopNotifications = (() => {
+  const list = () => document.getElementById('desktop-notifications');
+  const find = node => [...list().children].find(shown => shown.dataset.node === node);
+  const part = (kind, text) => Object.assign(document.createElement('span'), { className: kind, textContent: text });
+  return {
+    show(node, summary, body, project) {
+      const shown = document.createElement('div');
+      shown.className = 'desktop-notification';
+      shown.dataset.node = node;
+      shown.tabIndex = 0;
+      shown.setAttribute('role', 'button');
+      shown.setAttribute('aria-label', `${summary}: ${body}. Opens it in Cipó.`);
+      shown.append(part('from', `Cipó · ${project}`), part('summary', summary), part('body', body));
+      const close = Object.assign(document.createElement('button'), { className: 'close', textContent: '✕' });
+      close.setAttribute('aria-label', 'Close the notification');
+      close.addEventListener('click', event => {
+        event.stopPropagation();
+        shown.remove();
+        window.cipoDesktopNotificationClosed?.(node);
+      });
+      shown.append(close);
+      const open = () => {
+        shown.remove();
+        window.cipoDesktopNotificationClicked?.(node);
+      };
+      shown.addEventListener('click', open);
+      shown.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') open(); });
+      // A newer one about the same node takes the place of the last, as on a desktop.
+      const before = find(node);
+      if (before) before.replaceWith(shown); else list().prepend(shown);
+    },
+    withdraw(node) { find(node)?.remove(); },
+    withdrawAll() { list().replaceChildren(); },
+  };
+})();
+// When the page loses the keyboard, a made-up program asks for you a moment later, so that there's something to notify.
+window.addEventListener('blur', () => window.cipoMockWindowLeft?.());
+</script>
 <script type="module">
 {
   const note = document.getElementById('note');
