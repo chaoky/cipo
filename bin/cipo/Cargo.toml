@@ -15,6 +15,7 @@ default = ["native"]
 # browser too, and runs with a stand-in for Rex (see `backend`).
 native = [
     "cipo-keybinds/lua-config",
+    "dep:atproto-note-sync",
     "dep:harness-client",
     "dep:mcp-tools-server",
     "dep:notify",
@@ -29,6 +30,7 @@ live-preview = ["slint/live-preview"]
 
 [dependencies]
 anyhow = { workspace = true }
+atproto-note-sync = { workspace = true, optional = true, features = ["network"] }
 harness-client = { workspace = true, optional = true }
 mcp-tools-server = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }

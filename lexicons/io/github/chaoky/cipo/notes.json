@@ -1,0 +1,12 @@
+{
+  "lexicon": 1,
+  "id": "io.github.chaoky.cipo.notes",
+  "description": "The type of a space that holds one Cipó project: a personal space on the user's own PDS, one per project.",
+  "defs": {
+    "main": {
+      "type": "space",
+      "description": "A Cipó project's nodes, one record each. Only the user and the apps they allow read it.",
+      "collections": ["io.github.chaoky.cipo.node"]
+    }
+  }
+}

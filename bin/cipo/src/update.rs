@@ -2,6 +2,7 @@
 
 use crate::auto_sleep;
 use crate::dragging::{self, Drop, Step, from_card_dot::add_edge_after_card_dot_drop};
+use crate::note_sync;
 use crate::undo_toast::ForgottenCardPlace;
 use crate::{
     edges,
@@ -59,6 +60,12 @@ pub enum Message {
     },
     /// Once a minute, with the time in seconds since 1970.
     Minute(u64),
+    /// Sync the project with its space on the user's PDS now: the key, or the row in the sidebar.
+    SyncNotesWithPdsNow,
+    /// The same if it's time, as when a project opens, with the time in seconds since 1970.
+    SyncNotesWithPdsIfDue(u64),
+    /// What the sync with the user's PDS has come to.
+    NoteSync(crate::NoteSyncNews),
     /// The block of the selected note that starts on this line was dragged in front of the block that starts
     /// on `before_line`, or to the end, keeping its level or a level under the section above. A heading takes
     /// its section along.
@@ -218,6 +225,10 @@ pub enum Failed {
 #[derive(Debug)]
 pub(crate) enum Effect {
     Apply(Command),
+    /// Start a sync of the project with its space on the user's PDS.
+    SyncNotesWithPds,
+    /// Read the project's files again, after a sync changed them.
+    ReadProjectAgain,
     /// The same, for what depends on these programs.
     ApplyKnowing(Command, ProgramStatuses),
     /// Ask what the programs of these nodes are doing, and then do this.
@@ -435,7 +446,14 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
             to_node,
             kind,
         } => return add_edge_after_card_dot_drop(from_node, to_node, kind),
-        Message::Minute(now) => return auto_sleep::tick(model, now),
+        Message::Minute(now) => {
+            let mut effects = auto_sleep::tick(model, now);
+            effects.extend(note_sync::minute_passed(model, now));
+            return effects;
+        }
+        Message::SyncNotesWithPdsNow => return note_sync::sync_now(model, clock::seconds()),
+        Message::SyncNotesWithPdsIfDue(now) => return note_sync::minute_passed(model, now),
+        Message::NoteSync(news) => return note_sync::heard(model, news, clock::seconds()),
         Message::PlaceCard { node, dx, dy, how } => {
             return place_card(model, node, dx, dy, how);
         }
@@ -532,6 +550,8 @@ impl Message {
             | Self::Tick(_)
             | Self::MoveSection { .. }
             | Self::OpenOtherProject { .. }
+            // What's typed goes with it.
+            | Self::SyncNotesWithPdsNow
             | Self::Closing => true,
             Self::Table(message) => message.ends_typing(),
             Self::NameTyped(_)
@@ -545,6 +565,8 @@ impl Message {
             // The user can go on typing after it.
             | Self::Undo
             | Self::Minute(_)
+            | Self::SyncNotesWithPdsIfDue(_)
+            | Self::NoteSync(_)
             | Self::PlaceCard { .. }
             | Self::CardDragged { .. }
             | Self::CardDragCancelled
@@ -703,7 +725,9 @@ fn act(model: &mut Model, verb: Verb, node: String) -> Vec<Effect> {
         | Verb::RemoveEdge
         | Verb::MoveEdge
         | Verb::EditKind
-        | Verb::Undo => vec![],
+        | Verb::Undo
+        // Only a sync does it, never a menu.
+        | Verb::Sync => vec![],
         Verb::Archive => {
             let effect = archive(model, node.clone());
             if_possible(model, verb, node, |_| effect)
@@ -820,7 +844,8 @@ fn applied(model: &mut Model, mut done: AppliedChange) -> Vec<Effect> {
         | Verb::Fork
         | Verb::Worktree
         | Verb::Recap
-        | Verb::Sleep => {}
+        | Verb::Sleep
+        | Verb::Sync => {}
     }
     effects
 }

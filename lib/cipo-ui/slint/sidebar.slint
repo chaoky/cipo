@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import {
     Keyboard,
     KeyScope,
+    NoteSyncActivity,
     SearchStep,
     Status,
     Cipo,
@@ -777,6 +778,53 @@ export component Sidebar inherits Rectangle {
                     vertical-alignment: center;
                     font-size: 15px;
                     color: Theme.text;
+                }
+            }
+        }
+
+        // Above the settings, only for a project that syncs: how its sync with the PDS stands, and a click syncs now.
+        if Cipo.note-sync.activity != NoteSyncActivity.not-set-up: sync := Press {
+            height: 36px;
+            part: Keyboard.sidebar;
+            part-key: "sync-notes";
+            label: "Sync with your PDS";
+            more: Cipo.note-sync.tip;
+            tip-more: Cipo.note-sync.tip;
+            enabled: Cipo.note-sync.activity != NoteSyncActivity.syncing && Cipo.note-sync.activity != NoteSyncActivity.waiting-for-sign-in;
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                Cipo.sync-notes-with-pds-now();
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 9px;
+
+                Icon {
+                    width: 16px;
+                    source: @image-url("icons/sync.svg");
+                    color: Cipo.note-sync.activity == NoteSyncActivity.failed ? Theme.orange : Cipo.note-sync.activity == NoteSyncActivity.resting ? Theme.text : Theme.yellow;
+                }
+
+                Text {
+                    text: "Sync";
+                    accessible-role: none;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: Theme.text;
+                }
+
+                // How it stands, or its key while nothing is going on.
+                Text {
+                    text: Cipo.note-sync.status != "" ? Cipo.note-sync.status : Cipo.keys-for(KeyScope.everywhere, WindowCommand.sync-notes-with-pds-now);
+                    accessible-role: none;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: 13px;
+                    color: Cipo.note-sync.activity == NoteSyncActivity.failed ? Theme.orange : Theme.resting;
                 }
             }
         }

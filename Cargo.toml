@@ -21,6 +21,7 @@ i-slint-core = "=1.19.1"
 
 # `cipo-core` and `cipo-ui` carry a prefix because a crate named `core` would shadow Rust's own,
 # which macros refer to, and `ui` would clash with a `ui` module in `app`.
+atproto-note-sync = { path = "lib/atproto-note-sync" }
 harness-client = { path = "lib/harness-client" }
 mcp-tools-server = { path = "lib/mcp-tools-server" }
 # Members that talk to Rex turn on its `client` feature.
@@ -42,6 +43,8 @@ memchr = "2"
 mlua = { version = "0.12", features = ["lua54", "vendored"] }
 notify = "8"
 png = "0.18"
+# Signs the DPoP proofs of AT Protocol's OAuth with a P-256 key, and makes its random values.
+ring = "0.17"
 rmcp = { version = "3", default-features = false, features = ["macros", "server", "transport-io"] }
 rustix = { version = "1", features = ["process"] }
 schemars = "1"
@@ -52,6 +55,8 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync",
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 toml = "1"
 toml_edit = "0.25"
+# Talks to the user's PDS for the sync. Blocking is enough: it runs on a thread of its own.
+ureq = { version = "3", features = ["json"] }
 uuid = { version = "1", features = ["v4"] }
 
 # Each crate makes public only what another crate uses.

@@ -58,6 +58,9 @@ pub enum Command {
         node: String,
         kind: String,
     },
+    /// What a sync brings from another copy of the project, such as the records on the user's PDS: nodes saved
+    /// whole, new or replaced, moved in or out of the archive, or deleted. All of it or nothing, as one change.
+    TakeChangesFromAnotherCopy(crate::sync_with_another_copy::IncomingNodeChanges),
 }
 
 /// Which way an edge goes, as seen from one of its nodes.
@@ -150,6 +153,8 @@ pub enum Verb {
     Sleep,
     Archive,
     Restore,
+    /// Took in what another copy of the project had, such as the user's PDS.
+    Sync,
 }
 
 /// What else there is to tell about a change.
@@ -164,6 +169,11 @@ pub enum Detail {
     Renamed { from: String, to: String },
     /// This many nodes inside went along.
     Inside(usize),
+    /// What a sync brought in: this many nodes, from the copy with this name, such as "your PDS".
+    FromAnotherCopy {
+        nodes: usize,
+        other_copy_name: String,
+    },
 }
 
 impl Verb {
@@ -185,9 +195,13 @@ impl Verb {
     /// something isn't, nor is the user's own typing.
     pub fn is_destructive(self, by: &Actor) -> bool {
         match self {
-            Self::Delete | Self::Archive | Self::RemoveEdge | Self::MoveEdge | Self::EditKind => {
-                true
-            }
+            // What comes from another copy replaces what's here, and nobody here chose it.
+            Self::Delete
+            | Self::Archive
+            | Self::RemoveEdge
+            | Self::MoveEdge
+            | Self::EditKind
+            | Self::Sync => true,
             Self::Edit => matches!(by, Actor::Agent(_)),
             Self::Create | Self::AddEdge | Self::Undo => false,
             Self::Resume | Self::Fork | Self::Recap | Self::Sleep | Self::Restore => false,
@@ -506,6 +520,9 @@ pub(crate) fn apply(now: &RuleContext, command: Command, actor: &Actor) -> Resul
         Command::Sleep { node } => sleep(now, &node, actor),
         Command::Archive { node, kind } => put_away(now, Verb::Archive, &node, &kind, actor),
         Command::Restore { node, kind } => put_away(now, Verb::Restore, &node, &kind, actor),
+        Command::TakeChangesFromAnotherCopy(incoming) => {
+            take_changes_from_another_copy(now, incoming)
+        }
     }
 }
 
@@ -528,7 +545,8 @@ fn refusal(now: &RuleContext, verb: Verb, node: &Node, actor: &Actor) -> Option<
         | Verb::RemoveEdge
         | Verb::MoveEdge
         | Verb::EditKind
-        | Verb::Undo => None,
+        | Verb::Undo
+        | Verb::Sync => None,
         Verb::Restore => file_in_the_way(now, verb, node),
         Verb::Archive => own(verb, node, actor)
             .or_else(|| file_in_the_way(now, verb, node))
@@ -666,6 +684,96 @@ fn delete(
             .collect(),
         ..Change::new(Verb::Delete)
     })
+}
+
+/// Each node is saved whole, or deleted, if it's still as the sync saw it. A node that the sync deletes here
+/// mustn't have a program on this computer: that's the user's to end.
+fn take_changes_from_another_copy(
+    now: &RuleContext,
+    incoming: crate::sync_with_another_copy::IncomingNodeChanges,
+) -> Result<Change, Refusal> {
+    let mut saves = vec![];
+    let mut removals = vec![];
+    let mut moves = vec![];
+    for change in &incoming.changes {
+        let here = still_as_the_sync_saw_it(now, change)?;
+        match (&change.after, here) {
+            (Some(after), here) => {
+                let shelf_now = here.and_then(|_| now.project.shelf_of(&change.id));
+                let node = after.as_node(&change.id, here.map(|node| node.version));
+                if shelf_now.unwrap_or(NodeFolder::Nodes) != after.shelf() {
+                    moves.push(Move {
+                        node: change.id.clone(),
+                        to: after.shelf(),
+                    });
+                }
+                saves.push(Write::Save(node));
+            }
+            (None, Some(here)) => {
+                if terminal(now, here).is_some() {
+                    return Err(Refusal::Wrong(format!(
+                        "\"{}\" was deleted on {}, but its program runs here. Put it to sleep, and the next sync deletes it.",
+                        here.title, incoming.other_copy_name
+                    )));
+                }
+                removals.push(Write::Remove(change.id.clone()));
+            }
+            (None, None) => {}
+        }
+    }
+    let first = incoming.changes.first().map(|change| change.id.clone());
+    Ok(Change {
+        node: first.unwrap_or_default(),
+        detail: Some(Detail::FromAnotherCopy {
+            nodes: incoming.changes.len(),
+            other_copy_name: incoming.other_copy_name,
+        }),
+        // Deletions last, so that no edge leads to a missing node in between.
+        writes: saves.into_iter().chain(removals).collect(),
+        moves,
+        ..Change::new(Verb::Sync)
+    })
+}
+
+/// The node as it is, or `None` where it's new; or the sync is refused, because it was decided on another state.
+fn still_as_the_sync_saw_it<'a>(
+    now: &RuleContext<'a>,
+    change: &crate::sync_with_another_copy::ChangeToTakeIn,
+) -> Result<Option<&'a Node>, Refusal> {
+    if let Some(flaw) = now.project.flaw(&change.id) {
+        return Err(Refusal::Broken(flaw.reason.clone()));
+    }
+    let here = now.project.node(&change.id);
+    let is_as_seen = match (here, change.seen) {
+        (Some(node), Some(seen)) => node.version().same_content(seen),
+        (None, None) => true,
+        _ => false,
+    };
+    if !is_as_seen {
+        let title = here.map_or_else(|| change.id.clone(), |node| node.title.clone());
+        return Err(Refusal::Changed { title });
+    }
+    Ok(here)
+}
+
+/// An ID for a new node that nobody uses here, nor any of `also_taken`, such as the IDs that another copy has.
+pub fn free_node_id(
+    project: &Project,
+    local: &LocalRunningState,
+    title: &str,
+    also_taken: &std::collections::BTreeSet<String>,
+) -> String {
+    let now = RuleContext {
+        project,
+        local,
+        programs: &ProgramStatuses::new(),
+        conversation_states: &NO_CONVERSATION_STATES,
+        has_rex: false,
+    };
+    first_free(
+        |id| is_taken(&now, id) || also_taken.contains(id),
+        |attempt| random_id(title, attempt),
+    )
 }
 
 /// Edges stay as they are, also those between an archived node and one that isn't.

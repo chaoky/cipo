@@ -15,6 +15,15 @@ const HOW_TO: &str = "\
 --
 -- Keys are written like \"ctrl+shift+e\", \"alt+up\", \"f2\", \"escape\", \"space\" or \"ctrl+,\". A key that types
 -- a symbol is written as that symbol: \"ctrl+<\", not \"ctrl+shift+comma\".
+--
+-- cipo.sync.atproto{…} syncs projects with a space each on your own AT Protocol PDS. Only the projects it names
+-- sync. You sign in on your PDS's page in the browser the first time; no password goes in this file.
+--   cipo.sync.atproto({
+--     pds = \"https://pds.example.com\",
+--     handle = \"you.example.com\",
+--     projects = { [\"~/notes\"] = \"notes\" }, -- a project's folder, and the key of its space
+--     minutes_between_syncs = 5, -- 0 syncs only when sync.sync_notes_with_pds_now runs
+--   })
 ";
 
 pub fn default_config_lua() -> String {

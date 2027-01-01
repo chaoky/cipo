@@ -15,9 +15,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 app = { package = "cipo", path = "../bin/cipo", default-features = false }
 anyhow = "1"
+atproto-note-sync = { path = "../lib/atproto-note-sync" }
 cipo-core = { path = "../lib/cipo-core" }
 cipo-keybinds = { path = "../lib/cipo-keybinds" }
 fontdue = "0.9"
+serde_json = "1"
 slint = "1.19.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

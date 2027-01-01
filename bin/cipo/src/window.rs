@@ -250,6 +250,7 @@ impl Window {
         cipo.set_max_working(shown.max_working as i32);
         cipo.set_sleep_after(shown.sleep_after.map_or(0, |minutes| minutes as i32));
         cipo.set_color_theme(color_theme_for_window(shown.color_theme));
+        cipo.set_note_sync(shown.note_sync);
         cipo.set_problem(shown.problem.into());
         cipo.set_problems(shown.problems.into());
         cipo.set_has_selection(shown.selected.is_some());
@@ -627,6 +628,7 @@ impl Window {
             move |back| send(Message::NextMatch { back })
         });
         cipo.on_undo(alone(|| Message::Undo));
+        cipo.on_sync_notes_with_pds_now(alone(|| Message::SyncNotesWithPdsNow));
         on_table(&cipo, send.clone());
         cipo.on_act({
             let send = send.clone();

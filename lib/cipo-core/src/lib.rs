@@ -15,6 +15,7 @@ mod projects_on_this_computer;
 mod search;
 mod settings;
 pub mod store;
+pub mod sync_with_another_copy;
 mod toml_errors;
 mod undo;
 
@@ -22,6 +23,7 @@ pub use color_theme::ColorThemeChoice;
 pub use command::{
     Action, Actor, Command, Detail, EdgeDirection, Edit, Effect, Link, NewEdge, NewNode, OtherEnd,
     ProgramStatus, ProgramStatuses, Refusal, RuleContext, Source, Verb, available, fork,
+    free_node_id,
 };
 pub use edges::kinds::{EdgeColor, EdgeLinePattern, EdgeStyle, is_same_kind, label, renamed};
 pub use edges::moves::{EdgeMove, Moved};

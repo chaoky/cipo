@@ -78,10 +78,17 @@ pub fn tell(news: ConnectionNews) {
     post(|app| app.hear(news));
 }
 
+/// What the sync with the user's PDS has come to, from any thread.
+pub fn tell_note_sync(news: crate::NoteSyncNews) {
+    post(|app| app.send(Message::NoteSync(news)));
+}
+
 /// What the window is connected to: Rex and the terminal in Focus, real or a stand-in.
 pub struct Outside {
     pub rex: Box<dyn Rex>,
     pub screen: Rc<dyn Screen>,
+    /// The sync of the project with its space on the user's PDS, or [`crate::NoSyncWithPds`].
+    pub note_sync: Box<dyn crate::NoteSyncWithPds>,
     /// The same as `screen`, for what only the real one does.
     #[cfg(feature = "native")]
     pub(crate) pane: Option<Rc<Pane>>,
@@ -99,6 +106,7 @@ pub struct App {
     connect: Connect,
     rex: RefCell<Box<dyn Rex>>,
     screen: RefCell<Rc<dyn Screen>>,
+    note_sync: RefCell<Box<dyn crate::NoteSyncWithPds>>,
     #[cfg(feature = "native")]
     pane: RefCell<Option<Rc<Pane>>>,
     /// Where this computer's list of projects is kept, once the window has been told.
@@ -150,7 +158,10 @@ impl App {
     /// Builds the window without showing it, connected to Rex.
     #[cfg(feature = "native")]
     pub fn new(config: Config) -> Result<Rc<Self>> {
-        let keybinds = KeybindsForWindow::from_config_file(config.keybinds_config_file.as_deref());
+        let settings =
+            cipo_keybinds::settings_from_config_file(config.keybinds_config_file.as_deref());
+        let keybinds = KeybindsForWindow::from_config_file(&settings);
+        let atproto_note_sync = settings.atproto_note_sync;
         let keybinds_for_terminal = keybinds.clone();
         Self::with_keybinds(&config.project.clone(), keybinds, move |ui, project| {
             let config = config.for_project(project);
@@ -164,6 +175,11 @@ impl App {
                     post(|app| app.terminal_event(event));
                 },
             ));
+            let note_sync = crate::note_sync_on_pds::NoteSyncOnPds::for_project(
+                project,
+                atproto_note_sync.as_ref(),
+                config.note_sync_session_file.as_deref(),
+            );
             let (harness, harness_folder) = (config.harness, config.harness_folder);
             Outside {
                 rex: Box::new(Real {
@@ -172,6 +188,7 @@ impl App {
                     harness_folder,
                 }),
                 screen: pane.clone(),
+                note_sync: Box::new(note_sync),
                 pane: Some(pane),
             }
         })
@@ -195,6 +212,7 @@ impl App {
         model.problems.keybinds_config = keybinds.config_mistake.clone();
         let window = Window::new(&model.project.name(), &keybinds)?;
         let outside = connect(&window.ui, project);
+        model.note_sync = crate::note_sync::NoteSyncStatus::new(outside.note_sync.schedule());
         let app = Rc::new(Self {
             project: RefCell::new(project.to_owned()),
             model: RefCell::new(model),
@@ -202,6 +220,7 @@ impl App {
             connect: Box::new(connect),
             rex: RefCell::new(outside.rex),
             screen: RefCell::new(outside.screen),
+            note_sync: RefCell::new(outside.note_sync),
             #[cfg(feature = "native")]
             pane: RefCell::new(outside.pane),
             projects_on_this_computer_file: RefCell::default(),
@@ -222,6 +241,7 @@ impl App {
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&app));
         app.listen();
         app.show();
+        app.send(Message::SyncNotesWithPdsIfDue(cipo_core::clock::seconds()));
         Ok(app)
     }
 
@@ -364,6 +384,7 @@ impl App {
         self.note_project_open_here();
         self.read_projects_on_this_computer();
         self.reload_local();
+        self.send(Message::SyncNotesWithPdsIfDue(cipo_core::clock::seconds()));
         match node {
             Some(node) => {
                 self.send(Message::Select(node));
@@ -380,6 +401,9 @@ impl App {
         let outside = (self.connect)(&self.window.ui, project);
         *self.rex.borrow_mut() = outside.rex;
         *self.screen.borrow_mut() = outside.screen;
+        self.model.borrow_mut().note_sync =
+            crate::note_sync::NoteSyncStatus::new(outside.note_sync.schedule());
+        *self.note_sync.borrow_mut() = outside.note_sync;
         #[cfg(feature = "native")]
         {
             *self.pane.borrow_mut() = outside.pane;
@@ -455,6 +479,8 @@ impl App {
     fn run(&self, effect: Effect) {
         match effect {
             Effect::Reveal => self.window.reveal_selected(),
+            Effect::SyncNotesWithPds => self.note_sync.borrow().sync_now(),
+            Effect::ReadProjectAgain => self.reload(),
             Effect::RevealRow => self.window.reveal_row(),
             Effect::HandToRestored => self.window.cipo().invoke_hand_to_restored(),
             Effect::Apply(command) => {

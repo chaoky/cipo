@@ -20,6 +20,9 @@ mod editing;
 mod keybinds;
 mod map_above_notice;
 mod model;
+mod note_sync;
+#[cfg(feature = "native")]
+mod note_sync_on_pds;
 mod programs;
 mod projects_in_sidebar;
 mod search;
@@ -39,14 +42,15 @@ use slint::ComponentHandle;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
 
-pub use app::{App, Outside, current_app, tell};
-pub use backend::{Rex, Screen};
+pub use app::{App, Outside, current_app, tell, tell_note_sync};
+pub use backend::{NoSyncWithPds, NoteSyncWithPds, Rex, Screen};
 pub use cipo_ui as ui;
 #[cfg(feature = "native")]
 pub use config::Config;
 pub use edges::TableMessage;
 pub use keybinds::KeybindsForWindow;
 pub use map_above_notice::MapAboveNotice;
+pub use note_sync::{ChangedOnBothSides, NoteSyncNews, NoteSyncSchedule, NoteSyncSummary};
 pub use programs::{ConnectionNews, ConnectionRequest, ObservedActivity, ProgramActivity};
 #[cfg(feature = "native")]
 pub use programs::{
@@ -61,6 +65,7 @@ pub use view::Focus;
 pub fn run(folder: PathBuf) -> Result<()> {
     let config = Config {
         keybinds_config_file: cipo_keybinds::config_file_path(),
+        note_sync_session_file: atproto_note_sync::oauth::default_session_file_path(),
         ..Config::new(folder)?
     };
     let app = App::new(config)?;
