@@ -20,6 +20,7 @@ mod editing;
 mod keybinds;
 mod map_above_notice;
 mod model;
+mod nodes_linking_here;
 mod programs;
 mod projects_in_sidebar;
 mod search;

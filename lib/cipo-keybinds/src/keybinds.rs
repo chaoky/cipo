@@ -172,6 +172,7 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (SearchField, "ctrl+z", UndoLastChange),
     (Note, "return", StartEditingNote),
     (Note, "f2", StartEditingNote),
+    (Note, "ctrl+shift+b", GoToNodesLinkingHere),
     (NoteEditor, "escape", StopEditingNote),
     // Without a list item there, each does what the key always does in a field.
     (NoteEditor, "return", ContinueNoteList),

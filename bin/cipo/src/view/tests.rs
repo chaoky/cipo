@@ -403,3 +403,38 @@ fn a_running_agent_shows_its_terminal_instead_of_its_recap() {
         Some(Focus::Terminal { ended: false, .. })
     ));
 }
+
+#[test]
+fn a_text_in_focus_lists_the_notes_and_recaps_that_link_to_it() {
+    let mut model = sample();
+    let linking = |model: &Model| match view(model).focus {
+        Some(Focus::Text {
+            nodes_linking_here, ..
+        }) => nodes_linking_here
+            .iter()
+            .map(|row| (row.node.title.to_string(), row.line.to_string()))
+            .collect(),
+        _ => vec![],
+    };
+    update(&mut model, Message::Open("paynote".into()));
+    assert_eq!(
+        linking(&model),
+        [(
+            "Email receipts".to_string(),
+            "Send when the order ships, to match Payment decisions".to_string()
+        )]
+    );
+
+    // The link goes, and so does its row.
+    let mut nodes = model.project.nodes.iter_mut();
+    nodes.find(|node| node.id == "mail").unwrap().body = "No links now.".into();
+    assert!(linking(&model).is_empty());
+}
+
+#[test]
+fn a_terminal_or_a_note_being_edited_lists_no_nodes_linking_to_it() {
+    let mut model = sample();
+    update(&mut model, Message::Open("paynote".into()));
+    update(&mut model, Message::EditText(None));
+    assert!(!matches!(view(&model).focus, Some(Focus::Text { .. })));
+}

@@ -188,6 +188,17 @@ mod shot {
                     "dev".into(),
                 )))],
             ),
+            // The notes and recaps that link to Payment decisions, at the foot of its text, and one of them opened.
+            (
+                "25-linked-from-under-payment-decisions",
+                vec![Act::OpenDemoNote("launch-week-plan"), open("paynote")],
+            ),
+            (
+                "26-linked-from-row-opens-launch-week-plan",
+                vec![Act::Send(Box::new(Message::Select(
+                    "launch-week-plan".into(),
+                )))],
+            ),
         ]
     }
 

@@ -7,10 +7,11 @@ import {
     KeyScope,
     Cipo,
     MarkdownKeyEffect,
+    NodeLinkingHereRow,
     TextBlock,
     WindowCommand,
 } from "types.slint";
-import { Icon, Press } from "parts.slint";
+import { Icon, KindIcon, Press } from "parts.slint";
 
 component Code inherits Rectangle {
     in property <string> code;
@@ -385,10 +386,117 @@ component Block inherits Rectangle {
     }
 }
 
+component NodeLinkingHereRowView inherits Press {
+    in property <NodeLinkingHereRow> linking;
+    part: Keyboard.node-linking-here;
+    part-key: root.linking.node.id;
+    label: root.linking.node.title;
+    more: root.linking.more == "" ? root.linking.line : root.linking.more + ". " + root.linking.line;
+    // The row shows it all already.
+    tip: "";
+    tip-more: "";
+    border-radius: 6px;
+    background: self.hovered ? Theme.hover : transparent;
+    clicked => {
+        Cipo.select(root.linking.node.id);
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 4px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+
+            KindIcon {
+                kind: root.linking.node.kind;
+                width: 16px;
+                height: 16px;
+                color: Theme.resting;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: root.linking.node.title;
+                    horizontal-stretch: 0;
+                    overflow: elide;
+                    font-size: 15px;
+                    color: Theme.text;
+                }
+
+                if root.linking.more != "": Text {
+                    text: root.linking.more;
+                    horizontal-stretch: 0;
+                    font-size: 13px;
+                    color: Theme.resting;
+                    vertical-alignment: center;
+                }
+
+                // Keeps what's above right after the title.
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Text {
+                text: root.linking.line;
+                overflow: elide;
+                font-size: 13px;
+                color: Theme.resting;
+            }
+        }
+    }
+}
+
+// At the foot of a text, like Obsidian's backlinks: the notes and recaps that link to this node. A link isn't an
+// edge, so this isn't in the table of edges. Each row opens its node, as the link in its text would.
+component NodesLinkingHere inherits VerticalLayout {
+    padding-top: 14px;
+    // In line with the text, past the gutter where blocks have their drag handles.
+    padding-left: Cipo.editable ? 20px : 0px;
+    spacing: 2px;
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    Text {
+        text: "Linked from";
+        accessible-role: text;
+        accessible-label: "Linked from, " + Cipo.nodes-linking-here.length + (Cipo.nodes-linking-here.length == 1 ? " node. " : " nodes. ") + Cipo.keys-for(KeyScope.note, WindowCommand.go-to-nodes-linking-here);
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.resting;
+        vertical-alignment: center;
+        height: 28px;
+    }
+
+    for linking in Cipo.nodes-linking-here: NodeLinkingHereRowView {
+        linking: linking;
+    }
+}
+
 component Page inherits ScrollView {
     // A click beside the text.
     callback beside();
     horizontal-scrollbar-policy: always-off;
+
+    // The list of nodes linking here is at the foot, so the keyboard going there scrolls down to it.
+    property <bool> list-of-nodes-linking-here-has-keyboard: Cipo.keyboard == Keyboard.node-linking-here;
+    changed list-of-nodes-linking-here-has-keyboard => {
+        if (self.list-of-nodes-linking-here-has-keyboard) {
+            root.content-y = min(0px, root.visible-height - root.content-height);
+        }
+    }
 
     // A block dragged near the top or the bottom scrolls the text, so that it can go anywhere.
     private property <length> drag-pointer-in-page: Cipo.section-drag-pointer-y - self.absolute-position.y;
@@ -439,6 +547,8 @@ component Page inherits ScrollView {
                 for block in Cipo.text: Block {
                     block: block;
                 }
+
+                if Cipo.nodes-linking-here.length > 0: NodesLinkingHere { }
             }
         }
     }
@@ -647,6 +757,11 @@ export component Document inherits Rectangle {
             let command = Cipo.command-for-key(KeyScope.note, event);
             if (command == WindowCommand.start-editing-note && Cipo.editable && !Cipo.writing && !event.repeat) {
                 Cipo.edit-text();
+                return accept;
+            }
+            if (command == WindowCommand.go-to-nodes-linking-here && Cipo.nodes-linking-here.length > 0) {
+                Cipo.keyboard-key = Cipo.nodes-linking-here[0].node.id;
+                Cipo.give-keyboard(Keyboard.node-linking-here);
                 return accept;
             }
             return reject;

@@ -216,6 +216,7 @@ same_variants!(
         GoToPreviousSearchMatch,
         ClearOrLeaveSearch,
         StartEditingNote,
+        GoToNodesLinkingHere,
         StopEditingNote,
         ContinueNoteList,
         IndentNoteListItems,

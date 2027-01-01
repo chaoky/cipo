@@ -99,7 +99,7 @@ impl KeyScope {
                 ClearOrLeaveSearch,
                 UndoLastChange,
             ],
-            KeyScope::Note => &[StartEditingNote],
+            KeyScope::Note => &[StartEditingNote, GoToNodesLinkingHere],
             KeyScope::NoteEditor => &[
                 StopEditingNote,
                 ContinueNoteList,
