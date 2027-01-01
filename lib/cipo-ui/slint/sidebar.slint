@@ -450,6 +450,8 @@ export component Sidebar inherits Rectangle {
     callback choose-kind(x: length, y: length);
     // The gear at the foot, as Ctrl+comma.
     callback open-settings();
+    // Above the gear, as Ctrl+Shift+P.
+    callback open-command-palette();
 
     background: Theme.side;
 
@@ -777,6 +779,49 @@ export component Sidebar inherits Rectangle {
                     vertical-alignment: center;
                     font-size: 15px;
                     color: Theme.text;
+                }
+            }
+        }
+
+        // Above the gear, where Obsidian has the palette's button, so that it can be found without the shortcut.
+        commands := Press {
+            height: 36px;
+            part: Keyboard.sidebar;
+            part-key: "command-palette";
+            label: "Commands";
+            more: Cipo.keys-for(KeyScope.everywhere, WindowCommand.toggle-command-palette);
+            tip-more: "";
+            border-radius: 8px;
+            background: self.hovered ? Theme.hover : transparent;
+            clicked => {
+                root.open-command-palette();
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 9px;
+
+                Icon {
+                    width: 16px;
+                    source: @image-url("icons/commands.svg");
+                }
+
+                Text {
+                    text: commands.label;
+                    accessible-role: none;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    font-size: 15px;
+                    color: Theme.text;
+                }
+
+                Text {
+                    text: Cipo.keys-for(KeyScope.everywhere, WindowCommand.toggle-command-palette);
+                    accessible-role: none;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.resting;
                 }
             }
         }

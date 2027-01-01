@@ -38,7 +38,8 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
     terminal in Focus) and `projects_in_sidebar.rs` (a section for each project, and opening another one). Shared by all: `model.rs`, `update.rs` and `view.rs`, which run each message through
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
 - `cipo-keybinds` has the commands a key can call (`commands.rs`), the scopes they run in (`scopes.rs`), the
-  default keys (`keybinds.rs`) and `config.lua` (`lua_config.rs`). It knows nothing of Slint.
+  default keys (`keybinds.rs`), `config.lua` (`lua_config.rs`), and which commands the command palette lists and
+  how it finds one by what's typed (`command_palette.rs`). It knows nothing of Slint.
 - `mcp-tools-server` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
 - `harness-client` starts and talks with the program an agent runs in. Callers go through `Harness` and never
   name Claude Code: its command line, plugin, hook input and screen are in `claude_code/`. Another harness is
@@ -71,6 +72,8 @@ Write for the reader: the flow of data should be clear at a glance.
   Never compare `event.text` with a key. A new key is a command in `commands.rs`, a line in `scopes.rs` and
   `DEFAULT_KEYBINDS`, the same variant in `types.slint` and `keybinds.rs` in `cipo`, and a branch where it runs.
   Tips that name a key take it from `Cipo.keys-for`, so they follow the config.
+  A command that makes sense from anywhere also goes in `COMMANDS_IN_PALETTE`; when it isn't window-wide, it gets
+  a branch in `run-command-from-palette` and `why-palette-command-cannot-run` in `AppWindow.slint`.
 - `Cipo.keyboard` in `types.slint` says who has the keyboard. An element that's made anew takes it only if
   that names it, or letters would end up in the wrong place. Something that can disappear while it has the
   keyboard needs a `part` (see `Press`) and a line in `is-gone`, or the shortcuts stop.

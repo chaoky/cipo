@@ -3,9 +3,12 @@
 //! the terminal asks `KeybindsForWindow::command_for` itself.
 
 use crate::ui::{self, Cipo};
-use cipo_keybinds::{ChordKey, KeyChord, KeyScope, Keybinds, Modifiers, NamedKey, WindowCommand};
-use slint::{SharedString, language::KeyEvent, platform::Key as SlintKey};
-use std::rc::Rc;
+use cipo_keybinds::{
+    ChordKey, CommandPaletteRow, KeyChord, KeyScope, Keybinds, Modifiers, NamedKey, WindowCommand,
+    command_palette_rows,
+};
+use slint::{ModelRc, SharedString, VecModel, language::KeyEvent, platform::Key as SlintKey};
+use std::{cell::RefCell, rc::Rc};
 
 /// The keys the window uses, from `config.lua` or the defaults, and what was wrong with the config.
 #[derive(Clone, Debug, Default)]
@@ -48,6 +51,35 @@ pub(crate) fn answer_keys_in_window(cipo: &Cipo, keybinds: &KeybindsForWindow) {
             .unwrap_or_default();
         keys_as_tips_show_them(&keys)
     });
+    answer_command_palette(cipo, keybinds.keybinds.clone());
+}
+
+/// The palette's rows for what's typed, and which commands it ran, newest first, for as long as the window is open.
+fn answer_command_palette(cipo: &Cipo, keybinds: Rc<Keybinds>) {
+    let recently_run: Rc<RefCell<Vec<WindowCommand>>> = Rc::default();
+    let ran = recently_run.clone();
+    cipo.on_command_palette_ran(move |command| {
+        if let Some(command) = command_from_window(command) {
+            let mut ran = ran.borrow_mut();
+            ran.retain(|&earlier| earlier != command);
+            ran.insert(0, command);
+        }
+    });
+    cipo.on_command_palette_rows(move |typed| {
+        let rows = command_palette_rows(&typed, &keybinds, &recently_run.borrow());
+        let rows: Vec<_> = rows.iter().map(command_palette_row_for_window).collect();
+        ModelRc::from(Rc::new(VecModel::from(rows)))
+    });
+}
+
+fn command_palette_row_for_window(row: &CommandPaletteRow) -> ui::CommandPaletteRow {
+    let keys: Vec<SharedString> = row.keys.iter().map(|key| key.to_string().into()).collect();
+    ui::CommandPaletteRow {
+        command: command_for_window(row.command),
+        title: row.title.into(),
+        config_name: row.config_name.into(),
+        keys: ModelRc::from(Rc::new(VecModel::from(keys))),
+    }
 }
 
 /// The first of them, which is the one a tip has room for: "Ctrl+Shift+E".
@@ -190,6 +222,7 @@ same_variants!(
         TerminalSearch,
         TerminalLinks,
         EndedTerminal,
+        CommandPaletteField,
     ]
 );
 
@@ -203,6 +236,7 @@ same_variants!(
         ToggleEdgesTable,
         FocusSearchField,
         ToggleSettings,
+        ToggleCommandPalette,
         CancelCardDotDrag,
         CancelTreeRowDrag,
         CloseMenu,
@@ -250,6 +284,9 @@ same_variants!(
         OpenTerminalLinkAnyway,
         CloseTerminalLinks,
         StartTerminalProgramAgain,
+        MarkNextCommandInPalette,
+        MarkPreviousCommandInPalette,
+        RunMarkedCommandInPalette,
     ]
 );
 

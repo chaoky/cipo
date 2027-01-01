@@ -80,6 +80,10 @@ cipo.keymap.del("terminal", "shift+insert")                     -- the key goes 
 explained, to start from. A mistake in the file is shown in the window with its line, and every key stays as
 it is by default until it's fixed.
 
+Ctrl+Shift+P, or **Commands** at the foot of the tree, opens the command palette: type part of a command's
+name, or its name in `config.lua`, and press Enter to run it. Each row shows the keys that call its command now,
+so it also works for a command whose key a config took away.
+
 ### Rex
 
 Cipó needs a running Rex server, tested against rex 1.0.1. It connects to the user's own one at

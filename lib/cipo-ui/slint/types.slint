@@ -271,6 +271,7 @@ export enum KeyScope {
     terminal-search,
     terminal-links,
     ended-terminal,
+    command-palette-field,
 }
 
 // What a key asks the window to do, or `none`. The same as `WindowCommand` in `cipo-keybinds`. Where a key was
@@ -281,6 +282,7 @@ export enum WindowCommand {
     toggle-edges-table,
     focus-search-field,
     toggle-settings,
+    toggle-command-palette,
     cancel-card-dot-drag,
     cancel-tree-row-drag,
     close-menu,
@@ -328,6 +330,18 @@ export enum WindowCommand {
     open-terminal-link-anyway,
     close-terminal-links,
     start-terminal-program-again,
+    mark-next-command-in-palette,
+    mark-previous-command-in-palette,
+    run-marked-command-in-palette,
+}
+
+// A line of the command palette: a command, what the palette calls it, how `config.lua` names it, and the keys that
+// call it now, as tips show them: "Ctrl+Shift+E". No key can call it too.
+export struct CommandPaletteRow {
+    command: WindowCommand,
+    title: string,
+    config-name: string,
+    keys: [string],
 }
 
 // What the window shows, and what it asks for. The `app` crate fills this in.
@@ -574,6 +588,11 @@ export global Cipo {
     callback command-for-key(scope: KeyScope, event: KeyEvent) -> WindowCommand;
     // The keys that call a command there, as tips show them: "Ctrl+Shift+E". Empty when no key does.
     pure callback keys-for(scope: KeyScope, command: WindowCommand) -> string;
+    // The commands of the palette that match what's typed there, the best first. With nothing typed, all of them, the
+    // ones run last first.
+    pure callback command-palette-rows(typed: string) -> [CommandPaletteRow];
+    // A command was run from the palette, which lists it first from then on.
+    callback command-palette-ran(command: WindowCommand);
     // "Double-click or press F2 to rename", as the keys for renaming are.
     public pure function how-to-rename(scope: KeyScope, command: WindowCommand) -> string {
         let keys = root.keys-for(scope, command);
