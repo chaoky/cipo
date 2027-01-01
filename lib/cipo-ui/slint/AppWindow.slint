@@ -3,6 +3,7 @@ import { ColorThemeChoice, Theme } from "theme.slint";
 import {
     BlockKind,
     Card,
+    CommandPaletteRow,
     Conflict,
     EdgeKind,
     EdgeRow,
@@ -27,6 +28,7 @@ import {
     WindowCommand,
 } from "types.slint";
 import { Bar } from "bar.slint";
+import { CommandPalette } from "command_palette.slint";
 import { EdgeTable } from "edges.slint";
 import { Focus } from "focus.slint";
 import { Map } from "map.slint";
@@ -75,6 +77,7 @@ enum Open {
     patterns,
     edge-colors,
     settings,
+    command-palette,
 }
 
 export component AppWindow inherits Window {
@@ -150,8 +153,8 @@ export component AppWindow inherits Window {
         root.save-waiting-settings-numbers();
         root.menu = menu;
         root.before-menu = Cipo.keyboard;
-        // The settings take the keyboard themselves, into their first control.
-        if (menu != Open.settings) {
+        // The settings and the palette take the keyboard themselves, into their first control.
+        if (menu != Open.settings && menu != Open.command-palette) {
             shortcuts.focus();
         }
     }
@@ -319,19 +322,20 @@ export component AppWindow inherits Window {
 
     // The commands that work all over the window, for the keys that the keybind layer gives them. A command that
     // can't run now leaves its key to whatever else wants it.
-    function run-window-command(command: WindowCommand, event: KeyEvent) -> EventResult {
+    // `repeated`: the key is held down.
+    function run-window-command(command: WindowCommand, repeated: bool) -> EventResult {
         if (command == WindowCommand.switch-map-and-focus) {
             Cipo.switch-view();
             return accept;
         }
         if (command == WindowCommand.toggle-edges-table) {
-            if (!event.repeat) {
+            if (!repeated) {
                 root.switch-table();
             }
             return accept;
         }
         if (command == WindowCommand.focus-search-field) {
-            if (!event.repeat) {
+            if (!repeated) {
                 root.enter-search();
             }
             return accept;
@@ -341,6 +345,12 @@ export component AppWindow inherits Window {
                 root.close-menu();
             } else {
                 root.open(Open.settings, 0, 0);
+            }
+            return accept;
+        }
+        if (command == WindowCommand.toggle-command-palette) {
+            if (!repeated) {
+                root.toggle-command-palette();
             }
             return accept;
         }
@@ -368,7 +378,7 @@ export component AppWindow inherits Window {
             return accept;
         }
         if (command == WindowCommand.undo-last-change && root.menu == Open.nothing) {
-            if (!event.repeat) {
+            if (!repeated) {
                 Cipo.undo();
             }
             return accept;
@@ -376,29 +386,88 @@ export component AppWindow inherits Window {
         return reject;
     }
 
+    // Another menu makes way for it, so that closing it gives the keyboard back to what had it before that menu.
+    function toggle-command-palette() {
+        if (root.menu == Open.command-palette) {
+            root.close-menu();
+            return;
+        }
+        if (root.menu != Open.nothing) {
+            root.close-menu();
+        }
+        root.open(Open.command-palette, 0, 0);
+    }
+
+    // What the palette runs, as its key would. The palette closes first, so that the keyboard goes back to where it
+    // was and the command finds the window as the key would.
+    function run-command-from-palette(command: WindowCommand) {
+        root.close-menu();
+        Cipo.command-palette-ran(command);
+        if (root.run-window-command(command, false) == accept) {
+            return;
+        }
+        if (command == WindowCommand.start-editing-note) {
+            Cipo.edit-text();
+        } else if (command == WindowCommand.move-tree-row-up) {
+            Cipo.move-row(Cipo.selected-row, "up");
+        } else if (command == WindowCommand.move-tree-row-down) {
+            Cipo.move-row(Cipo.selected-row, "down");
+        } else if (command == WindowCommand.move-tree-row-into-row-above) {
+            Cipo.move-row(Cipo.selected-row, "in");
+        } else if (command == WindowCommand.move-tree-row-out-of-parent) {
+            Cipo.move-row(Cipo.selected-row, "out");
+        }
+    }
+
+    // The same conditions as where the command's key is pressed, in words. Empty when it can run.
+    pure function why-palette-command-cannot-run(command: WindowCommand) -> string {
+        if (command == WindowCommand.switch-map-and-focus && !Cipo.focus && !Cipo.has-selection) {
+            return "Select a node to open it in Focus";
+        }
+        if (command == WindowCommand.rename-node && !Cipo.has-selection) {
+            return "Select a node to rename it";
+        }
+        if (command == WindowCommand.start-editing-note) {
+            if (!Cipo.focus || Cipo.terminal || !Cipo.editable) {
+                return "Open a note in Focus to edit it";
+            }
+            if (Cipo.writing) {
+                return "The note is being edited already";
+            }
+        }
+        let moves-in-tree = command == WindowCommand.move-tree-row-up || command == WindowCommand.move-tree-row-down || command == WindowCommand.move-tree-row-into-row-above || command == WindowCommand.move-tree-row-out-of-parent;
+        if (moves-in-tree && Cipo.selected-row == "") {
+            return "Select a node in the tree to move it";
+        }
+        if (moves-in-tree && Cipo.archive) {
+            return "The archive's rows stay where they are";
+        }
+        return "";
+    }
+
     shortcuts := FocusScope {
         // Before anything else gets the key: first the scope of what's going on, then `everywhere`.
         capture-key-pressed(event) => {
             if (Cipo.dragged-tree-row-key != "" && !Cipo.tree-row-drag-was-cancelled) {
-                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-tree-row, event), event) == accept) {
+                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-tree-row, event), event.repeat) == accept) {
                     return accept;
                 }
             }
             if (map.is-dragging-from-card-dot) {
-                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-card-dot, event), event) == accept) {
+                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-dragging-card-dot, event), event.repeat) == accept) {
                     return accept;
                 }
             }
             if (root.menu != Open.nothing) {
-                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-menu-open, event), event) == accept) {
+                if (root.run-window-command(Cipo.command-for-key(KeyScope.while-menu-open, event), event.repeat) == accept) {
                     return accept;
                 }
             }
-            return root.run-window-command(Cipo.command-for-key(KeyScope.everywhere, event), event);
+            return root.run-window-command(Cipo.command-for-key(KeyScope.everywhere, event), event.repeat);
         }
         // What nothing else used. A field and a terminal keep their keys, such as Ctrl+Z, for themselves.
         key-pressed(event) => {
-            return root.run-window-command(Cipo.command-for-key(KeyScope.outside-fields, event), event);
+            return root.run-window-command(Cipo.command-for-key(KeyScope.outside-fields, event), event.repeat);
         }
         focus-gained(reason) => {
             Cipo.took-keyboard();
@@ -425,6 +494,9 @@ export component AppWindow inherits Window {
                 }
                 open-settings => {
                     root.open(Open.settings, 0, 0);
+                }
+                open-command-palette => {
+                    root.toggle-command-palette();
                 }
             }
 
@@ -694,6 +766,18 @@ export component AppWindow inherits Window {
                 root.waiting-sleep-after = sleep-after;
                 root.settings-numbers-waiting = true;
                 save-settings-numbers-after-pause.restart();
+            }
+        }
+
+        if root.menu == Open.command-palette: CommandPalette {
+            why-cannot-run(command) => {
+                return root.why-palette-command-cannot-run(command);
+            }
+            run(command) => {
+                root.run-command-from-palette(command);
+            }
+            dismissed => {
+                root.close-menu();
             }
         }
 

@@ -78,6 +78,7 @@ mod shot {
         let search = Act::Press(vec![Key::Control, Key::Shift], "F");
         let typed = |text| Act::Press(vec![], text);
         let enter = Act::Press(vec![], "\n");
+        let command_palette = || Act::Press(vec![Key::Control, Key::Shift], "P");
         let doing = |verb, id: &str| {
             Act::Send(Box::new(Message::Do {
                 verb,
@@ -187,6 +188,18 @@ mod shot {
                 vec![Act::Send(Box::new(Message::PutCardBackInLayout(
                     "dev".into(),
                 )))],
+            ),
+            // The command palette: opened by its key, narrowed by typing, run with Return, then opened again with what
+            // was run first.
+            ("25-command-palette-by-its-key", vec![command_palette()]),
+            ("26-command-palette-typed-tree", vec![typed("tree")]),
+            (
+                "27-command-palette-ran-move-up",
+                vec![Act::Press(vec![], "\n")],
+            ),
+            (
+                "28-command-palette-lists-last-run-first",
+                vec![command_palette()],
             ),
         ]
     }

@@ -56,6 +56,7 @@ key_scopes! {
     TerminalSearch => "terminal_search", "The terminal's search is open. Every other key changes what's searched for.";
     TerminalLinks => "terminal_links", "The terminal's links are numbered. A number opens its link.";
     EndedTerminal => "ended_terminal", "A terminal whose program has ended has the keyboard.";
+    CommandPaletteField => "command_palette", "The command palette's field has the keyboard. Every other key changes what's looked for.";
 }
 
 impl KeyScope {
@@ -73,6 +74,7 @@ impl KeyScope {
             ToggleEdgesTable,
             FocusSearchField,
             ToggleSettings,
+            ToggleCommandPalette,
             CancelCardDotDrag,
             CancelTreeRowDrag,
             CloseMenu,
@@ -146,6 +148,11 @@ impl KeyScope {
             ],
             KeyScope::TerminalLinks => &[OpenTerminalLinkAnyway, CloseTerminalLinks],
             KeyScope::EndedTerminal => &[StartTerminalProgramAgain],
+            KeyScope::CommandPaletteField => &[
+                MarkNextCommandInPalette,
+                MarkPreviousCommandInPalette,
+                RunMarkedCommandInPalette,
+            ],
         }
     }
 }

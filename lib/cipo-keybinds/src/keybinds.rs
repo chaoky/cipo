@@ -155,6 +155,8 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (Everywhere, "ctrl+shift+e", ToggleEdgesTable),
     (Everywhere, "ctrl+k", FocusSearchField),
     (Everywhere, "ctrl+,", ToggleSettings),
+    // Not Ctrl+P, which `everywhere` would take from the terminal, where it goes back through the shell's history.
+    (Everywhere, "ctrl+shift+p", ToggleCommandPalette),
     (WhileDraggingCardDot, "escape", CancelCardDotDrag),
     (WhileDraggingTreeRow, "escape", CancelTreeRowDrag),
     (WhileMenuOpen, "escape", CloseMenu),
@@ -213,6 +215,9 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (TerminalLinks, "return", OpenTerminalLinkAnyway),
     (TerminalLinks, "escape", CloseTerminalLinks),
     (EndedTerminal, "return", StartTerminalProgramAgain),
+    (CommandPaletteField, "down", MarkNextCommandInPalette),
+    (CommandPaletteField, "up", MarkPreviousCommandInPalette),
+    (CommandPaletteField, "return", RunMarkedCommandInPalette),
 ];
 
 #[cfg(test)]

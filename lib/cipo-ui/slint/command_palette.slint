@@ -1,0 +1,301 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Cipo, CommandPaletteRow, KeyScope, WindowCommand } from "types.slint";
+
+// The keys that call a command, each in a box of its own, as a keyboard shows them.
+component KeysOfCommand inherits HorizontalLayout {
+    in property <[string]> keys;
+    spacing: 4px;
+    alignment: end;
+
+    for key in root.keys: Rectangle {
+        height: 22px;
+        width: key-text.preferred-width + 12px;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.stage;
+
+        key-text := Text {
+            text: key;
+            accessible-role: none;
+            font-size: 12px;
+            color: Theme.text;
+        }
+    }
+}
+
+// One command: its title, its name in `config.lua` below it, and its keys on the right. It doesn't take the keyboard,
+// which stays in the field, and a click runs it.
+component CommandRow inherits TouchArea {
+    in property <CommandPaletteRow> command-row;
+    in property <bool> marked;
+    // Why it can't run now, or empty.
+    in property <string> refused;
+    accessible-role: list-item;
+    accessible-label: root.command-row.title;
+    accessible-description: root.refused != "" ? root.refused : root.command-row.keys.length > 0 ? root.command-row.keys[0] : "";
+    accessible-item-selectable: true;
+    accessible-item-selected: root.marked;
+    accessible-enabled: root.refused == "";
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        background: root.marked ? Theme.active : root.has-hover ? Theme.hover : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            opacity: root.refused == "" ? 1 : 0.5;
+
+            Text {
+                text: root.command-row.title;
+                accessible-role: none;
+                overflow: elide;
+                font-size: 15px;
+                color: Theme.text;
+            }
+
+            // Why it can't run takes the place of the name, where it's read without hovering.
+            Text {
+                text: root.refused != "" ? root.refused : root.command-row.config-name;
+                accessible-role: none;
+                overflow: elide;
+                font-size: 12px;
+                font-family: root.refused != "" ? Theme.font : Theme.mono;
+                color: Theme.resting;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            KeysOfCommand {
+                keys: root.command-row.keys;
+            }
+        }
+    }
+}
+
+// Every command that can run from anywhere, found by typing part of its name, as in Obsidian and code editors. It opens
+// with Ctrl+Shift+P, or from the foot of the sidebar, and has the keyboard in its field while it's open: Up and Down
+// mark a command, Return runs it, Escape or a click outside closes it. The keys are the keybind layer's, so they
+// follow `config.lua`, and each row shows the keys that call its command now, to learn them by.
+export component CommandPalette inherits TouchArea {
+    // Why the command can't run now, or empty when it can. `AppWindow` knows, as it does for the command's key.
+    pure callback why-cannot-run(command: WindowCommand) -> string;
+    callback run(command: WindowCommand);
+    callback dismissed();
+    private property <string> typed;
+    private property <[CommandPaletteRow]> rows: Cipo.command-palette-rows(root.typed);
+    private property <int> marked;
+    private property <length> row-height: 46px;
+    private property <bool> room-for-hint: root.height >= 480px;
+
+    changed typed => {
+        root.marked = 0;
+        command-list.content-y = 0;
+    }
+
+    clicked => {
+        root.dismissed();
+    }
+
+    // A command that can't run leaves the palette open, so that the reason can be read.
+    function run-row(index: int) {
+        if (index >= 0 && index < root.rows.length && root.why-cannot-run(root.rows[index].command) == "") {
+            root.run(root.rows[index].command);
+        }
+    }
+
+    function mark(index: int) {
+        if (root.rows.length == 0) {
+            return;
+        }
+        root.marked = mod(index + root.rows.length, root.rows.length);
+        root.reveal-marked();
+    }
+
+    // Scrolls the list so that the marked command can be seen.
+    function reveal-marked() {
+        let top = root.marked * root.row-height;
+        let bottom = top + root.row-height;
+        if (top < -command-list.content-y) {
+            command-list.content-y = -top;
+        } else if (bottom > -command-list.content-y + command-list.visible-height) {
+            command-list.content-y = -(bottom - command-list.visible-height);
+        }
+    }
+
+    // Near the top, as palettes are, and always inside the window: the list scrolls inside itself when the window is
+    // too low for all of it.
+    card := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: clamp((root.height - 480px) / 2, 12px, 80px);
+        width: min(560px, root.width - 24px);
+        height: min(column.preferred-height, root.height - self.y - 12px);
+        background: Theme.side;
+        border-radius: 12px;
+        border-width: 1.5px;
+        border-color: Theme.line;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+        accessible-role: groupbox;
+        accessible-label: "Command palette";
+
+        // A click in the card isn't one outside it.
+        TouchArea { }
+
+        // The keyboard stays in the field: Tab and Shift+Tab come back to it, so nothing behind the card can be reached
+        // while it's open.
+        FocusScope {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: 1px;
+            focus-on-click: false;
+            focus-gained => {
+                input.focus();
+            }
+        }
+
+        column := VerticalLayout {
+            padding: 6px;
+            spacing: 4px;
+
+            field := FocusScope {
+                height: 44px;
+                init => {
+                    input.focus();
+                }
+                capture-key-pressed(event) => {
+                    let command = Cipo.command-for-key(KeyScope.command-palette-field, event);
+                    if (command == WindowCommand.mark-next-command-in-palette) {
+                        root.mark(root.marked + 1);
+                        return accept;
+                    }
+                    if (command == WindowCommand.mark-previous-command-in-palette) {
+                        root.mark(root.marked - 1);
+                        return accept;
+                    }
+                    if (command == WindowCommand.run-marked-command-in-palette) {
+                        if (!event.repeat) {
+                            root.run-row(root.marked);
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.stage;
+                    border-width: 1.5px;
+                    border-color: Theme.accent;
+                }
+
+                input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    height: 100%;
+                    text <=> root.typed;
+                    single-line: true;
+                    vertical-alignment: center;
+                    font-size: 16px;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.ink;
+                    accessible-role: text-input;
+                    accessible-label: "Command to run";
+                    accessible-placeholder-text: "Type a command";
+                    accessible-value: self.text;
+                    accessible-action-set-value(text) => {
+                        root.typed = text;
+                    }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            Cipo.took-keyboard();
+                        }
+                    }
+                }
+
+                if input.text == "" && input.preedit-text == "": Text {
+                    x: 14px;
+                    height: 100%;
+                    text: "Type a command";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                    font-size: 16px;
+                    color: Theme.resting;
+                }
+            }
+
+            command-list := ScrollView {
+                height: min(max(1, root.rows.length) * root.row-height, root.height - card.y - 12px - 12px - 48px - (root.room-for-hint ? 30px : 0px));
+                horizontal-scrollbar-policy: always-off;
+                accessible-role: list;
+                accessible-label: "Commands";
+
+                VerticalLayout {
+                    width: command-list.visible-width;
+
+                    for row[index] in root.rows: CommandRow {
+                        height: root.row-height;
+                        command-row: row;
+                        marked: index == root.marked;
+                        refused: root.why-cannot-run(row.command);
+                        clicked => {
+                            root.marked = index;
+                            root.run-row(index);
+                        }
+                    }
+
+                    if root.rows.length == 0: HorizontalLayout {
+                        height: root.row-height;
+                        padding-left: 12px;
+
+                        Text {
+                            text: "No command matches “" + root.typed + "”";
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-size: 15px;
+                            color: Theme.resting;
+                        }
+                    }
+                }
+            }
+
+            FocusScope {
+                height: 0px;
+                focus-on-click: false;
+                focus-gained => {
+                    input.focus();
+                }
+            }
+
+            // The palette's own keys, as they are now.
+            if root.room-for-hint: HorizontalLayout {
+                height: 26px;
+                padding-left: 12px;
+
+                Text {
+                    text: Cipo.keys-for(KeyScope.command-palette-field, WindowCommand.mark-previous-command-in-palette) + " and " + Cipo.keys-for(KeyScope.command-palette-field, WindowCommand.mark-next-command-in-palette) + " to choose, " + Cipo.keys-for(KeyScope.command-palette-field, WindowCommand.run-marked-command-in-palette) + " to run, " + Cipo.keys-for(KeyScope.while-menu-open, WindowCommand.close-menu) + " to close";
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: 12px;
+                    color: Theme.resting;
+                }
+            }
+        }
+    }
+}

@@ -38,6 +38,7 @@ window_commands! {
     ToggleEdgesTable => "edges_table.toggle", "Open the table of edges, or close it from inside.";
     FocusSearchField => "search.focus_field", "Put the cursor in the search, showing the sidebar if it's hidden.";
     ToggleSettings => "settings.toggle", "Open the settings, or close them.";
+    ToggleCommandPalette => "command_palette.toggle", "Open the command palette, which finds a command by its name and runs it, or close it.";
     CancelCardDotDrag => "map.cancel_card_dot_drag", "Stop dragging a new edge from a card's dot.";
     CancelTreeRowDrag => "tree.cancel_row_drag", "Stop dragging a tree row, leaving it where it was.";
     CloseMenu => "menu.close", "Close the open menu or dialog.";
@@ -85,6 +86,9 @@ window_commands! {
     OpenTerminalLinkAnyway => "terminal_links.open_anyway", "Open the link that was asked about, though it goes elsewhere than it says.";
     CloseTerminalLinks => "terminal_links.close", "Stop numbering the links.";
     StartTerminalProgramAgain => "terminal.start_again", "Start the program again after it has ended.";
+    MarkNextCommandInPalette => "command_palette.mark_next", "Mark the next command in the palette's list.";
+    MarkPreviousCommandInPalette => "command_palette.mark_previous", "Mark the command before in the palette's list.";
+    RunMarkedCommandInPalette => "command_palette.run_marked", "Close the palette and run the marked command.";
 }
 
 impl WindowCommand {
