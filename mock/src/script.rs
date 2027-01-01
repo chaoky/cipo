@@ -114,7 +114,7 @@ pub fn last_answer(lines: &[Line]) -> String {
 pub fn copied(text: &str) -> Line {
     let characters = text.chars().count();
     line(
-        &format!("  ⎿  Copied the last answer to the clipboard ({characters} characters)"),
+        &format!("  └  Copied the last answer to the clipboard ({characters} characters)"),
         SOFT,
     )
 }
