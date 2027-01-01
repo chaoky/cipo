@@ -1,0 +1,25 @@
+[package]
+name = "atproto-note-sync"
+version.workspace = true
+edition.workspace = true
+description = "Syncs a project's nodes with records in a personal space on the user's AT Protocol PDS"
+
+[features]
+# Talks to a real PDS: HTTP, OAuth with DPoP, and the browser for signing in. Off in the browser mock, which
+# syncs with a space kept in memory.
+network = ["dep:ring", "dep:ureq"]
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+cipo-core = { workspace = true }
+ring = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ureq = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

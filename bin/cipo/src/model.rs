@@ -30,6 +30,8 @@ pub(crate) struct Model {
     /// When the window last looked. Changes with a higher ID are news.
     pub at: u64,
     pub notice: Option<Notice>,
+    /// How the sync of this project with the user's PDS stands, if it syncs.
+    pub note_sync: crate::note_sync::NoteSyncStatus,
     /// The card that's being dragged on the map, if one is: where it's drawn under the pointer, and where it would
     /// come to rest if it were let go now.
     pub card_being_dragged: Option<CardBeingDragged>,
@@ -129,6 +131,8 @@ pub(crate) struct Problems {
     pub files: Option<String>,
     /// There is no connection to Rex.
     pub offline: Option<String>,
+    /// The last sync with the user's PDS didn't go through, or found nodes changed on both sides.
+    pub note_sync: Option<String>,
     /// `config.lua` has a mistake, so the keys are the defaults.
     pub keybinds_config: Option<String>,
     /// The nodes whose terminal didn't open, the latest first.
@@ -181,6 +185,7 @@ impl Model {
             undo,
             at,
             notice: None,
+            note_sync: Default::default(),
             card_being_dragged: None,
             programs: BTreeMap::new(),
             auto_sleep: Default::default(),
@@ -370,6 +375,7 @@ impl Problems {
             .chain(&self.broken)
             .chain(&self.files)
             .chain(&self.offline)
+            .chain(&self.note_sync)
             .chain(&self.keybinds_config)
             .chain(unopened)
             .chain(self.mistakes.iter().map(|flaw| &flaw.reason))

@@ -16,13 +16,12 @@ pub struct KeybindsForWindow {
 }
 
 impl KeybindsForWindow {
-    /// From a `config.lua`, when Cipó can read Lua. None, or a file that isn't there, is the defaults.
+    /// From what `config.lua` says, when Cipó can read Lua. No file is the defaults.
     #[cfg(feature = "native")]
-    pub fn from_config_file(path: Option<&std::path::Path>) -> Self {
-        let loaded = cipo_keybinds::keybinds_from_config_file(path);
+    pub fn from_config_file(settings: &cipo_keybinds::SettingsFromConfigFile) -> Self {
         Self {
-            keybinds: Rc::new(loaded.keybinds),
-            config_mistake: loaded.mistake,
+            keybinds: Rc::new(settings.keybinds.clone()),
+            config_mistake: settings.mistake.clone(),
         }
     }
 
@@ -208,6 +207,7 @@ same_variants!(
         CloseMenu,
         RenameNode,
         UndoLastChange,
+        SyncNotesWithPdsNow,
         MoveTreeRowUp,
         MoveTreeRowDown,
         MoveTreeRowIntoRowAbove,

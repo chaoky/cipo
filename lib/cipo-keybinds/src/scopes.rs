@@ -78,6 +78,7 @@ impl KeyScope {
             CloseMenu,
             RenameNode,
             UndoLastChange,
+            SyncNotesWithPdsNow,
         ];
         match self {
             KeyScope::Everywhere

@@ -155,6 +155,7 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (Everywhere, "ctrl+shift+e", ToggleEdgesTable),
     (Everywhere, "ctrl+k", FocusSearchField),
     (Everywhere, "ctrl+,", ToggleSettings),
+    (Everywhere, "ctrl+shift+s", SyncNotesWithPdsNow),
     (WhileDraggingCardDot, "escape", CancelCardDotDrag),
     (WhileDraggingTreeRow, "escape", CancelTreeRowDrag),
     (WhileMenuOpen, "escape", CloseMenu),

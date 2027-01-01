@@ -241,6 +241,25 @@ export struct NodeAction {
     refused: string,
 }
 
+// Where the open project's sync with the user's AT Protocol PDS stands. Only a project that `config.lua` names syncs.
+export enum NoteSyncActivity {
+    not-set-up,
+    resting,
+    syncing,
+    // The PDS's page to sign in is open in the browser.
+    waiting-for-sign-in,
+    // The last sync didn't go through; the tip and the bar say why.
+    failed,
+}
+
+export struct NoteSyncIndicator {
+    activity: NoteSyncActivity,
+    // What the row in the sidebar says beside its name, such as "3 min ago".
+    status: string,
+    // The hover tip's second line.
+    tip: string,
+}
+
 // Something that has happened.
 export struct Toast {
     text: string,
@@ -286,6 +305,7 @@ export enum WindowCommand {
     close-menu,
     rename-node,
     undo-last-change,
+    sync-notes-with-pds-now,
     move-tree-row-up,
     move-tree-row-down,
     move-tree-row-into-row-above,
@@ -405,6 +425,9 @@ export global Cipo {
     // The theme's colours changed, by the user's choice or the system's, so what Rust coloured is coloured
     // again.
     callback theme-colors-changed();
+    in property <NoteSyncIndicator> note-sync;
+    // Syncs the open project with its space on the user's PDS now, signing in first if need be.
+    callback sync-notes-with-pds-now();
     // Something the user should know, such as Rex not running: one line, and everything in full.
     in property <string> problem;
     in property <string> problems;
@@ -667,7 +690,7 @@ export global Cipo {
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new)));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.sidebar && root.keyboard-key == "sync-notes" && root.note-sync.activity == NoteSyncActivity.not-set-up) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new)));
     }
 
     function leave-table() {

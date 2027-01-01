@@ -40,6 +40,8 @@ use std::{
 };
 
 pub(crate) struct WindowContents {
+    /// The row in the sidebar for the sync with the user's PDS.
+    pub note_sync: ui::NoteSyncIndicator,
     /// The kinds of edge to choose from, and the one that's followed.
     pub kinds: Vec<EdgeKind>,
     pub followed: EdgeKind,
@@ -224,6 +226,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
         working: model.working(),
         max_working: model.project.settings.max_working_agents,
         sleep_after: model.project.settings.sleep_after_minutes,
+        note_sync: crate::note_sync::indicator(&model.note_sync, model.note_sync.clock_seconds),
         color_theme: model.local.color_theme,
         problem: summary(&problems),
         problems: problems.join("\n\n"),

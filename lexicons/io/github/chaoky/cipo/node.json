@@ -1,0 +1,36 @@
+{
+  "lexicon": 1,
+  "id": "io.github.chaoky.cipo.node",
+  "description": "One node of a Cipó project: a note, an agent or a terminal, with the edges that go out of it.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "The record's key is the node's ID, which is also the name of its file in the project's .cipo/nodes.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["kind", "title"],
+        "properties": {
+          "kind": { "type": "string", "knownValues": ["note", "agent", "terminal"] },
+          "title": { "type": "string", "description": "One line." },
+          "dir": { "type": "string", "description": "Where its program runs, from the project's folder." },
+          "text": { "type": "string", "description": "Markdown: a note's text, or an agent's recap." },
+          "edges": {
+            "type": "array",
+            "description": "Going out of the node, in the order the tree and the map show them.",
+            "items": { "type": "ref", "ref": "#edge" }
+          },
+          "archived": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["to", "kind"],
+      "properties": {
+        "to": { "type": "string", "format": "record-key", "description": "The key of the node it leads to." },
+        "kind": { "type": "string", "description": "Any name, such as \"branches\" or \"depends on\"." }
+      }
+    }
+  }
+}

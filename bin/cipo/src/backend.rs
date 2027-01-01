@@ -1,4 +1,4 @@
-//! What the window needs from Rex and the programs it runs, as two traits. `programs` and `terminal`
+//! What the window needs from Rex and the programs it runs, and from the sync with the user's PDS, as traits. `programs` and `terminal`
 //! are the real ones. A stand-in can take their place, as the browser mock does, and then the window
 //! runs without Rex, Claude Code or a shell.
 
@@ -37,4 +37,24 @@ pub trait Screen {
     fn open_link(&self, number: usize);
     /// Selects the next older or newer match of the terminal's search, as Enter and Shift+Enter do.
     fn go_to_terminal_search_match(&self, older: bool);
+}
+
+/// The sync of the open project with its space on the user's AT Protocol PDS. What comes of it arrives later as
+/// `NoteSyncNews`, through [`crate::tell_note_sync`].
+pub trait NoteSyncWithPds {
+    /// How often the project syncs by itself, or `None` when `config.lua` names no space for it.
+    fn schedule(&self) -> Option<crate::note_sync::NoteSyncSchedule>;
+    /// Starts one sync. The window never asks for a second before the first has said it's finished.
+    fn sync_now(&self);
+}
+
+/// For a project that doesn't sync, as in tests.
+pub struct NoSyncWithPds;
+
+impl NoteSyncWithPds for NoSyncWithPds {
+    fn schedule(&self) -> Option<crate::note_sync::NoteSyncSchedule> {
+        None
+    }
+
+    fn sync_now(&self) {}
 }

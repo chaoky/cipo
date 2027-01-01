@@ -19,8 +19,11 @@ pub struct Config {
     pub harness: Harness,
     /// Where the harness keeps its transcripts.
     pub harness_folder: PathBuf,
-    /// The user's `config.lua`, which changes the keys. None for the defaults, as in tests: `run` sets it.
+    /// The user's `config.lua`, which changes the keys and says which projects sync with their PDS. None for the
+    /// defaults, as in tests: `run` sets it.
     pub keybinds_config_file: Option<PathBuf>,
+    /// Where the sign-in to the user's PDS is kept. None, as in tests, never signs in.
+    pub note_sync_session_file: Option<PathBuf>,
 }
 
 impl Config {
@@ -53,6 +56,7 @@ impl Config {
             harness,
             harness_folder: harness.data_folder(),
             keybinds_config_file: None,
+            note_sync_session_file: None,
         })
     }
 }

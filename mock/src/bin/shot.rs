@@ -58,6 +58,12 @@ mod shot {
         Press(Vec<Key>, &'static str),
         /// Adds a note from `mock/demo-notes` and opens it as it looks.
         OpenDemoNote(&'static str),
+        /// Changes the line of a note's text that starts so, as typing in it and leaving would.
+        ReplaceLineInNoteText {
+            node: &'static str,
+            line_starting_with: &'static str,
+            new_line: &'static str,
+        },
     }
 
     /// "Dev server" held this far from where the map shows it, in the map's own pixels, lined up with cards nearby.
@@ -188,6 +194,29 @@ mod shot {
                     "dev".into(),
                 )))],
             ),
+            // What the first sync with the made-up PDS brought from the laptop, when the mock opened.
+            ("25-checklist-ticked-on-the-laptop", vec![open("plan")]),
+            ("26-note-written-on-the-laptop", vec![open("fair")]),
+            // The sync's key, after the laptop changed another line.
+            (
+                "27-synced-again-by-its-key",
+                vec![
+                    open("plan"),
+                    Act::Press(vec![Key::Control, Key::Shift], "S"),
+                ],
+            ),
+            // The same line changed here too before the next sync: both versions are kept.
+            (
+                "28-same-line-changed-here-and-on-the-laptop",
+                vec![
+                    Act::ReplaceLineInNoteText {
+                        node: "plan",
+                        line_starting_with: "- [ ] Repairs prices",
+                        new_line: "- [x] Repairs prices confirmed with the workshop by phone",
+                    },
+                    Act::Press(vec![Key::Control, Key::Shift], "S"),
+                ],
+            ),
         ]
     }
 
@@ -251,6 +280,14 @@ mod shot {
                     Act::OpenDemoNote(id) => {
                         cipo_mock::open_demo_note_as_it_looks(&app, &project, id).unwrap()
                     }
+                    Act::ReplaceLineInNoteText {
+                        node,
+                        line_starting_with,
+                        new_line,
+                    } => {
+                        replace_line_in_note_text(&project, node, line_starting_with, new_line);
+                        app.reload();
+                    }
                 }
                 settle(&queue, 10);
             }
@@ -259,6 +296,35 @@ mod shot {
             save(&window, window_size, &path);
             println!("{}", path.display());
         }
+    }
+
+    fn replace_line_in_note_text(project: &Path, node: &str, starting_with: &str, new_line: &str) {
+        use cipo_core::{Actor, Command, Edit, ProgramStatuses, store};
+        let before = store::load(project)
+            .unwrap()
+            .project
+            .node(node)
+            .unwrap()
+            .clone();
+        let lines = before.body.lines();
+        let lines = lines.map(|line| {
+            if line.starts_with(starting_with) {
+                new_line
+            } else {
+                line
+            }
+        });
+        let text = lines.collect::<Vec<_>>().join("\n");
+        let edit = Command::Edit(Edit {
+            node: node.into(),
+            seen: before.version(),
+            title: None,
+            text: Some(text),
+            dir: None,
+        });
+        store::change(project, edit, &Actor::User, &ProgramStatuses::new())
+            .unwrap()
+            .unwrap();
     }
 
     fn press(window: &MinimalSoftwareWindow, held: &[Key], text: &str) {

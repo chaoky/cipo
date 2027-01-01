@@ -14,6 +14,8 @@ import {
     MapLine,
     NodeAction,
     NodeInfo,
+    NoteSyncActivity,
+    NoteSyncIndicator,
     Offer,
     Pattern,
     SearchStep,
@@ -52,6 +54,8 @@ export {
     MapLine,
     NodeAction,
     NodeInfo,
+    NoteSyncActivity,
+    NoteSyncIndicator,
     Offer,
     Pattern,
     SearchStep,
@@ -365,6 +369,12 @@ export component AppWindow inherits Window {
         }
         if (command == WindowCommand.rename-node && root.menu == Open.nothing && Cipo.has-selection && !Cipo.naming) {
             Cipo.rename(Cipo.selected.id, "");
+            return accept;
+        }
+        if (command == WindowCommand.sync-notes-with-pds-now && Cipo.note-sync.activity != NoteSyncActivity.not-set-up) {
+            if (!event.repeat) {
+                Cipo.sync-notes-with-pds-now();
+            }
             return accept;
         }
         if (command == WindowCommand.undo-last-change && root.menu == Open.nothing) {

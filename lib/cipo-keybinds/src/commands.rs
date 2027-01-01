@@ -43,6 +43,7 @@ window_commands! {
     CloseMenu => "menu.close", "Close the open menu or dialog.";
     RenameNode => "node.rename", "Rename the node whose row, card or title has the keyboard, or else the selected one.";
     UndoLastChange => "undo.last_change", "Undo the change that the toast names.";
+    SyncNotesWithPdsNow => "sync.sync_notes_with_pds_now", "Sync the project's nodes with its space on your AT Protocol PDS now, signing in first if need be.";
     MoveTreeRowUp => "tree.move_row_up", "Move the tree row above the one before it.";
     MoveTreeRowDown => "tree.move_row_down", "Move the tree row below the one after it.";
     MoveTreeRowIntoRowAbove => "tree.move_row_into_row_above", "Put the tree row inside the row above it.";

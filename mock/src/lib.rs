@@ -4,8 +4,10 @@
 //! the files kept in memory where there is no disk (`cipo_core::memory`). `rex` plays Rex: it starts
 //! made-up programs, says what they're doing and notes them in `running.toml`, as the real one does.
 //! `screen` draws their terminals, and `search` searches them. `script` is what they say.
+//! `note_sync_with_made_up_pds` plays the user's PDS and a laptop that syncs with it too.
 
 mod keybinds_from_page_address;
+mod note_sync_with_made_up_pds;
 mod projects_on_this_computer;
 mod rex;
 mod screen;
@@ -98,6 +100,9 @@ pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<
     projects_on_this_computer::write_projects_on_this_computer(root, folder)?;
     // One stand-in for each project, kept while the window shows another, as Rex keeps its programs running.
     let stand_ins: RefCell<BTreeMap<PathBuf, rex::Rex>> = RefCell::default();
+    // Only the example syncs, with a PDS that's made up, kept while another project is shown.
+    let made_up_pds: RefCell<Option<note_sync_with_made_up_pds::MadeUpPds>> = RefCell::default();
+    let example = folder.to_owned();
     let app = App::with_keybinds(folder, keybinds, move |ui, project| {
         let mut stand_ins = stand_ins.borrow_mut();
         stand_ins.values().for_each(rex::Rex::disconnect);
@@ -106,9 +111,19 @@ pub fn open_with_keybinds(folder: &Path, keybinds: KeybindsForWindow) -> Result<
             .or_insert_with(|| rex::Rex::new(project))
             .clone();
         rex.connect_soon();
+        let note_sync: Box<dyn app::NoteSyncWithPds> = if project == example {
+            let mut made_up_pds = made_up_pds.borrow_mut();
+            let pds = made_up_pds.get_or_insert_with(|| {
+                note_sync_with_made_up_pds::MadeUpPds::with_the_example_already_synced(project)
+            });
+            Box::new(pds.clone())
+        } else {
+            Box::new(app::NoSyncWithPds)
+        };
         Outside {
             rex: Box::new(rex.clone()),
             screen: Rc::new(screen::Screen::new(ui.as_weak(), rex)),
+            note_sync,
         }
     })?;
     app.remember_projects_in(projects_on_this_computer::projects_on_this_computer_file(

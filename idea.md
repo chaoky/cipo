@@ -315,6 +315,31 @@ Everything Cipó keeps is in `.cipo/`, inside the project's folder:
 
 **Opening a folder inside a project.** The folder the user named wins: it opens as a new map, like any folder without one. Like git looking for a repository's root, Cipó looks upward for the nearest folder with `.cipo/`, and if there is one it prints where, with the command that opens it.
 
+## Sync with an AT Protocol PDS
+
+**A project can live on the user's own PDS too**, as AT Protocol's permissioned data: a personal space of type
+`io.github.chaoky.cipo.notes`, whose key `config.lua` gives. Each node is a record of `io.github.chaoky.cipo.node`,
+keyed by the node's ID, with its kind, title, folder, text, edges and whether it's archived. TOML comments, versions,
+programs, pins and places stay on each computer. The lexicons are in `lexicons/`.
+
+- **Three ways.** Each node is compared as it is here, as the space has it, and as both had it at the last sync, kept
+  in `.local/last-synced-copies.json`. What changed on one side goes to the other. What changed on both is joined as
+  git joins branches: text by lines, edges as a set (added on either side stays, removed on either side goes), the
+  title and folder from whichever side changed them. Where both changed the same lines, this copy's text stays, and
+  the other's becomes a note beside it, "Plan (from your PDS)", by an edge of kind `conflicting copy`. Nothing is lost.
+- **Deleted on one side and changed on the other** comes back. Deleted on one side only is deleted on both. A node
+  whose program runs here isn't deleted by a sync: the bar says to put it to sleep first.
+- **What comes in is one change** in the log, `Verb::Sync`, with a toast and Undo, like a change Claude makes. Undoing
+  it and syncing again sends the old version back. It's decided on the versions it saw, so a node typed in meanwhile
+  stops it, and the next sync tries again.
+- **A file or a record that can't be read** is left alone on both sides, with its last agreed state, until it can.
+- **Signing in** is AT Protocol's OAuth, in the browser, with a DPoP key of Cipó's own, because a PDS doesn't let app
+  passwords write to spaces. The tokens and the key are in `$XDG_STATE_HOME/cipo/atproto-oauth-session.json`, only the
+  user's. Cipó never sees the password.
+- **When:** when the project opens, every `minutes_between_syncs` (5 unless `config.lua` says), and on
+  `sync.sync_notes_with_pds_now` (Ctrl+Shift+S) or the Sync row above Settings. One at a time. Nothing says that it
+  worked; the row's tip says when it last did, and the bar what went wrong.
+
 ## Stack
 
 **Decided** on 2026-12-23, after the minimal version worked with real shells and with Claude Code: Rust, Slint 1.19 and Nix, following `../gymini-slint`: its devenv setup, generated-UI crate, network worker thread, headless tests and memory caps. Its patched `i-slint-core` isn't needed here.

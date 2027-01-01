@@ -39,6 +39,14 @@ A project's data is in its `.cipo/` folder: `nodes/`, `archive/` for archived no
     the features, and `app.rs`, `window.rs` and `watch.rs` at the edges.
 - `cipo-keybinds` has the commands a key can call (`commands.rs`), the scopes they run in (`scopes.rs`), the
   default keys (`keybinds.rs`) and `config.lua` (`lua_config.rs`). It knows nothing of Slint.
+- `cipo-core`'s `sync_with_another_copy/` keeps nodes the same as another copy of them: the three-way merge, the
+  plan, and `.local/last-synced-copies.json`, the base of every merge. What comes in is one
+  `Command::TakeChangesFromAnotherCopy`, so the toast can undo it. It knows nothing of where the other copy is.
+- `atproto-note-sync` is that other copy on the user's AT Protocol PDS: a record per node in a personal space
+  (`node_record.rs`), one sync start to end (`sync_run.rs`), and with its `network` feature OAuth with DPoP
+  (`oauth/`) and the space endpoints (`pds/`). Its tests sign in and sync against a made-up PDS on 127.0.0.1; never
+  against the user's real one. In `cipo`, `note_sync.rs` is the window's side and `note_sync_on_pds.rs` runs it on
+  a thread; the mock plays the PDS and a laptop in `mock/src/note_sync_with_made_up_pds.rs`.
 - `mcp-tools-server` has the tools in `tools.rs`, what they take in `params.rs` and how they answer in `answers.rs`.
 - `harness-client` starts and talks with the program an agent runs in. Callers go through `Harness` and never
   name Claude Code: its command line, plugin, hook input and screen are in `claude_code/`. Another harness is

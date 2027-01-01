@@ -42,6 +42,7 @@ Cipó writes only what Rex doesn't do:
 - [ ] Git worktrees for parallel edits
 - [ ] A settings screen
 - [ ] Free placement of nodes
+- [x] Syncing a project's nodes with your own AT Protocol PDS, as a personal space
 
 ## Build, run and test
 
@@ -80,6 +81,31 @@ cipo.keymap.del("terminal", "shift+insert")                     -- the key goes 
 explained, to start from. A mistake in the file is shown in the window with its line, and every key stays as
 it is by default until it's fixed.
 
+### Sync with your AT Protocol PDS
+
+A project can keep its nodes in a space on your own PDS, as AT Protocol's permissioned data: a personal space,
+which only you and the apps you allow can read. Every computer that syncs the project with the same space gets the
+same nodes. Name the projects that sync in `config.lua`:
+
+```lua
+cipo.sync.atproto({
+  pds = "https://pds.example.com",
+  handle = "you.example.com",
+  projects = { ["~/notes"] = "notes" }, -- a project's folder, and the key of its space
+  minutes_between_syncs = 5,            -- 0 syncs only with Ctrl+Shift+S or the Sync row
+})
+```
+
+The first sync opens your PDS's page in the browser, where you sign in and allow Cipó into the space. No password
+goes in a file: Cipó keeps OAuth tokens bound to a key of its own in
+`$XDG_STATE_HOME/cipo/atproto-oauth-session.json`, readable only by you. Delete that file to sign out. App passwords
+can't be used, because a PDS doesn't let them write to spaces. Your PDS needs spaces, which `@atproto/pds` has had
+since 0.6.0.
+
+What a sync brings in is one change, which the toast can undo. Edits to different lines on two computers are both
+kept; where both changed the same lines, your text stays and the PDS's version becomes a note beside it. The records
+are described in `lexicons/`.
+
 ### Rex
 
 Cipó needs a running Rex server, tested against rex 1.0.1. It connects to the user's own one at
@@ -101,6 +127,8 @@ The tests that start a Rex server of their own need `rex` on the `PATH`.
 | `lib/terminal-renderer` | Terminal state from `ghostty-vt`, drawn to images |
 | `lib/cipo-ui` | Generated Slint code, from the files in `lib/cipo-ui/slint` |
 | `lib/cipo-keybinds` | The window's named commands, the keys that call them, and `config.lua` |
+| `lib/atproto-note-sync` | The sync with a space on your AT Protocol PDS: its records, OAuth with DPoP, and the PDS's space endpoints |
+| `lexicons` | The lexicons of the space and the records that Cipó writes there |
 | `examples/bike-shop` | A sample project |
 | `scripts/capped.sh` | The memory and CPU limits, for use outside `devenv shell` |
 

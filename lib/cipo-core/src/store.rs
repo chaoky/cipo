@@ -789,6 +789,8 @@ mod archive_tests;
 mod broken_tests;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod tests;

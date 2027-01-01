@@ -177,6 +177,27 @@ pub(crate) fn what_changed(change: &UndoableChange) -> String {
             format!("renamed \"{from}\" to \"{to}\"")
         }
         (Some(Detail::Inside(count)), _) => format!("archived \"{title}\" with {count} inside"),
+        (
+            Some(Detail::FromAnotherCopy {
+                nodes: 1,
+                other_copy_name,
+            }),
+            _,
+        ) => {
+            format!("synced \"{title}\" from {other_copy_name}")
+        }
+        (
+            Some(Detail::FromAnotherCopy {
+                nodes,
+                other_copy_name,
+            }),
+            _,
+        ) => {
+            format!(
+                "synced \"{title}\" and {} more from {other_copy_name}",
+                nodes - 1
+            )
+        }
         (_, Verb::Archive) => format!("archived \"{title}\""),
         (_, Verb::Delete) => format!("deleted \"{title}\""),
         (_, Verb::EditKind) => format!("changed the look of \"{title}\""),
@@ -241,6 +262,30 @@ mod tests {
         };
         assert_eq!(told("pay"), "\"Checkout\" changed itself");
         assert_eq!(told("mail"), "\"Email receipts\" changed \"Checkout\"");
+    }
+
+    #[test]
+    fn a_sync_names_a_node_and_counts_the_others() {
+        let mut change = UndoableChange {
+            id: 1,
+            by: Actor::User,
+            did: Verb::Sync,
+            node: "pay".into(),
+            title: "Checkout".into(),
+            detail: Some(Detail::FromAnotherCopy {
+                nodes: 3,
+                other_copy_name: "your PDS".into(),
+            }),
+        };
+        assert_eq!(
+            label(&what_changed(&change)),
+            "Synced \"Checkout\" and 2 more from your PDS"
+        );
+        change.detail = Some(Detail::FromAnotherCopy {
+            nodes: 1,
+            other_copy_name: "your PDS".into(),
+        });
+        assert_eq!(what_changed(&change), "synced \"Checkout\" from your PDS");
     }
 
     #[test]
