@@ -78,6 +78,7 @@ impl KeyScope {
             CloseMenu,
             RenameNode,
             UndoLastChange,
+            ToggleProgramCopiesToClipboard,
         ];
         match self {
             KeyScope::Everywhere

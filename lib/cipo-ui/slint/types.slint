@@ -328,6 +328,7 @@ export enum WindowCommand {
     open-terminal-link-anyway,
     close-terminal-links,
     start-terminal-program-again,
+    toggle-program-copies-to-clipboard,
 }
 
 // What the window shows, and what it asks for. The `app` crate fills this in.
@@ -726,6 +727,12 @@ export global Cipo {
     }
 
     in property <Toast> toast;
+    // A quiet note about the clipboard, shown for a moment each time its number changes: a program in the
+    // terminal copied, or copies from programs were turned on or off.
+    in property <string> clipboard-note;
+    in property <int> clipboard-note-number;
+    // Lets programs in the terminal copy to the clipboard, or stops them, until the window closes.
+    callback toggle-program-copies-to-clipboard();
     in property <Conflict> conflict;
     callback keep-mine(node: string);
     callback use-theirs(node: string);

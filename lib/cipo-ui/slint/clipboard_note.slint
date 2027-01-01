@@ -1,0 +1,50 @@
+import { Theme } from "theme.slint";
+
+// A quiet note about the clipboard, at the bottom right: "Copied 3 lines" when a program in the terminal has
+// copied, or that copies from programs are off or on now. It shows for a moment each time `number` changes, then
+// fades. It takes no keyboard and no clicks, so typing in the terminal goes on under it.
+export component ClipboardNote inherits Rectangle {
+    in property <string> text;
+    // One more with each note, so that the same words again show again.
+    in property <int> number;
+    // The number of the note that has had its moment. The first note, 1, is new.
+    private property <int> faded-number: 0;
+    private property <bool> showing: root.text != "" && root.number != root.faded-number;
+    changed number => {
+        fading.restart();
+    }
+
+    fading := Timer {
+        interval: 2500ms;
+        running: root.showing;
+        triggered => {
+            root.faded-number = root.number;
+        }
+    }
+
+    visible: self.opacity > 0;
+    opacity: root.showing ? 1 : 0;
+    animate opacity { duration: 180ms; }
+    height: 32px;
+    min-width: 0;
+    preferred-width: words.preferred-width + 28px;
+    background: Theme.paper;
+    border-radius: 16px;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.shadow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.showing ? root.text : "";
+    accessible-live-region: polite;
+
+    words := Text {
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.text;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.ink;
+    }
+}

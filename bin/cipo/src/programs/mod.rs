@@ -51,7 +51,9 @@ use anyhow::{Result, ensure};
 #[cfg(feature = "native")]
 use cipo_core::{Actor, Command, Kind, LocalRunningState, NodeRunState, RexTerminalAddress, store};
 #[cfg(feature = "native")]
-use rex_client::{Block, Client, Event, Input, Session, Size, TerminalOutputStream, Theme};
+use rex_client::{
+    Block, Client, Event, Input, ProgramClipboardCopy, Session, Size, TerminalOutputStream, Theme,
+};
 #[cfg(feature = "native")]
 use std::{collections::BTreeMap, time::Duration};
 
@@ -325,6 +327,9 @@ impl<'a> RexConnection<'a> {
         let block = match event {
             Event::Changed(block) => block,
             Event::Closed(block) => return self.closed(block),
+            Event::ProgramCopiedText { block, copy } => {
+                return self.program_copied_text(block, copy, view).await;
+            }
         };
         if node_of(&self.local, block).is_none() {
             // It may be an agent that `cipo mcp` has started. If that isn't noted yet, `look_at_new` finds it.
@@ -344,6 +349,37 @@ impl<'a> RexConnection<'a> {
             view.screen.data(ENDED.into());
         }
         self.report();
+        Ok(())
+    }
+
+    /// A program copied text. It's read from Rex only if its terminal is the one on the screen, because no other
+    /// may put it on the clipboard. The window decides the rest.
+    async fn program_copied_text(
+        &mut self,
+        block: &str,
+        copy: &ProgramClipboardCopy,
+        view: Option<&ShownTerminal>,
+    ) -> Result<()> {
+        let Some(node) = node_of(&self.local, block) else {
+            return Ok(());
+        };
+        let shown = view.filter(|view| view.node.id == node);
+        let on_screen = shown
+            .and_then(|_| self.block(&node))
+            .filter(|b| b.id == block);
+        let copied = match on_screen {
+            None => crate::CopiedTextFromProgram::NotReadBecauseItsTerminalIsNotOnScreen,
+            Some(terminal) => match self
+                .client
+                .read_program_clipboard_copy(&terminal, copy)
+                .await
+            {
+                Ok(text) => crate::CopiedTextFromProgram::Read(text),
+                Err(error) if self.client.is_closed() => return Err(error),
+                Err(error) => crate::CopiedTextFromProgram::CouldNotBeRead(format!("{error:#}")),
+            },
+        };
+        (self.news)(ConnectionNews::ProgramCopiedText { node, copied });
         Ok(())
     }
 

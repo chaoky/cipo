@@ -148,6 +148,11 @@ impl Rex {
         if kind != Kind::Agent || typed.trim().is_empty() {
             return;
         }
+        if let Some(delay) = script::copy_command(&typed) {
+            drop(state);
+            self.copy_last_answer(id, &typed, delay);
+            return;
+        }
         running.lines.push(script::said(&typed));
         running.doing = ProgramActivity::Working("Thinking".into());
         let project = state.project.clone();
@@ -166,6 +171,24 @@ impl Rex {
                 running.lines.extend(script::answer(&typed));
                 running.doing = ProgramActivity::Idle;
             });
+        });
+    }
+
+    /// Claude Code's `/copy`: the agent copies its last answer with OSC 52, at once or after a delay. The real
+    /// Rex would read the copy only from the terminal on the screen; here the window's own rule decides, which is
+    /// the same rule.
+    fn copy_last_answer(&self, id: &str, typed: &str, delay: Duration) {
+        self.change(id, |running| running.lines.push(script::said(typed)));
+        let rex = self.clone();
+        let id = id.to_owned();
+        Timer::single_shot(delay, move || {
+            let mut copied = String::new();
+            rex.change(&id, |running| {
+                copied = script::last_answer(&running.lines);
+                running.lines.push(script::copied(&copied));
+            });
+            let copied = app::CopiedTextFromProgram::Read(copied);
+            rex.tell(ConnectionNews::ProgramCopiedText { node: id, copied });
         });
     }
 

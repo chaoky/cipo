@@ -19,6 +19,7 @@ use crate::{
     model::OpenFailure,
     model::OpenFailureReason,
     model::mistakes,
+    program_clipboard,
     programs::ConnectionNews,
     projects_in_sidebar, search, undo_toast,
 };
@@ -135,6 +136,8 @@ pub enum Message {
     },
     /// Takes back what the toast is about, whoever did it. Without a toast, shows one about the latest change.
     Undo,
+    /// Lets programs in a terminal copy to the clipboard, or stops them, until the window closes.
+    ToggleProgramCopiesToClipboard,
     /// The toast has been there for long enough.
     HideNotice,
     /// Something in the table of the selected node's edges.
@@ -229,6 +232,8 @@ pub(crate) enum Effect {
     Undo(UndoableChange),
     /// Hide the toast in a moment, counted from now.
     HideNoticeSoon,
+    /// Put this on the computer's clipboard, as a program in the terminal copied it.
+    PutOnClipboard(String),
     /// Save what was typed. The answer is `Message::Saved`.
     Save(Save),
     /// Save the texts in a moment, unless that's planned already.
@@ -364,6 +369,7 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         }
         Message::Do { verb, node } => return act(model, verb, node),
         Message::Undo => return undo_toast::undo(model),
+        Message::ToggleProgramCopiesToClipboard => program_clipboard::toggle_program_copies(model),
         Message::HideNotice => model.notice = None,
         Message::Table(message) => return edges::update(model, message),
         Message::Settled => model.born = None,
@@ -495,6 +501,9 @@ fn take(model: &mut Model, message: Message) -> Vec<Effect> {
         Message::News(ConnectionNews::Looked { command, programs }) => {
             return vec![Effect::ApplyKnowing(command, programs)];
         }
+        Message::News(ConnectionNews::ProgramCopiedText { node, copied }) => {
+            return program_clipboard::program_copied_text(model, &node, copied);
+        }
         Message::News(news) => take_in(model, news),
         Message::Unreadable { node, reason } => {
             unopened(model, node, OpenFailureReason::Unreadable, &reason)
@@ -544,6 +553,7 @@ impl Message {
             | Self::StopTyping
             // The user can go on typing after it.
             | Self::Undo
+            | Self::ToggleProgramCopiesToClipboard
             | Self::Minute(_)
             | Self::PlaceCard { .. }
             | Self::CardDragged { .. }
@@ -1105,8 +1115,8 @@ fn take_in(model: &mut Model, news: ConnectionNews) {
         ConnectionNews::Online => model.problems.offline = None,
         ConnectionNews::Offline(reason) => model.problems.offline = Some(reason),
         ConnectionNews::Doing(programs) => model.programs = programs,
-        // It has an effect, so `take` does it.
-        ConnectionNews::Looked { .. } => {}
+        // They have effects, so `take` does them.
+        ConnectionNews::Looked { .. } | ConnectionNews::ProgramCopiedText { .. } => {}
         ConnectionNews::Refused(reason) => model.problems.refused = Some(reason),
         ConnectionNews::Unreached(node) => {
             let title = title_of(model, &node);

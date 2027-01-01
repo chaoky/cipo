@@ -85,6 +85,7 @@ window_commands! {
     OpenTerminalLinkAnyway => "terminal_links.open_anyway", "Open the link that was asked about, though it goes elsewhere than it says.";
     CloseTerminalLinks => "terminal_links.close", "Stop numbering the links.";
     StartTerminalProgramAgain => "terminal.start_again", "Start the program again after it has ended.";
+    ToggleProgramCopiesToClipboard => "clipboard.toggle_copies_from_programs", "Let programs in the terminal copy to the clipboard, or stop them, until Cipó closes. It starts as cipo.clipboard.programs_can_copy says.";
 }
 
 impl WindowCommand {

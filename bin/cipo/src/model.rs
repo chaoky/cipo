@@ -66,6 +66,8 @@ pub(crate) struct Model {
     pub closing: Closing,
     /// A section of the sidebar for each project on this computer.
     pub projects_in_sidebar: crate::projects_in_sidebar::ProjectsInSidebar,
+    /// Copies that programs in a terminal make, and what the window has said of them.
+    pub program_clipboard: crate::program_clipboard::ProgramClipboard,
     /// Rows dragged up to the top level, whose edges went and whose nodes were pinned. Undoing that edge's removal
     /// takes the pin off again, so the row goes back where it was. Newest last.
     pub pins_from_moving_rows_to_the_top_level: Vec<PinFromMovingRowToTheTopLevel>,
@@ -170,6 +172,7 @@ impl Model {
             table: Table::new(&followed),
             born: None,
             pins_from_moving_rows_to_the_top_level: vec![],
+            program_clipboard: Default::default(),
             renamed: None,
             followed,
             problems: Problems {

@@ -1,7 +1,7 @@
 //! A `config.lua` that sets every key Cipó has by default, to start one's own from: `cipo default-config`
 //! prints it. Each scope lists its keys, then the commands that run there with no key.
 
-use crate::{KeyScope, Keybinds};
+use crate::{KeyScope, Keybinds, ProgramClipboardSettingName, ProgramClipboardSettings};
 use std::fmt::Write;
 
 const HOW_TO: &str = "\
@@ -15,6 +15,8 @@ const HOW_TO: &str = "\
 --
 -- Keys are written like \"ctrl+shift+e\", \"alt+up\", \"f2\", \"escape\", \"space\" or \"ctrl+,\". A key that types
 -- a symbol is written as that symbol: \"ctrl+<\", not \"ctrl+shift+comma\".
+--
+-- cipo.clipboard's settings are true or false, as in cipo.clipboard.programs_can_copy = false. They're at the end.
 ";
 
 pub fn default_config_lua() -> String {
@@ -23,7 +25,26 @@ pub fn default_config_lua() -> String {
     for &scope in KeyScope::ALL {
         write_scope(&mut text, &keybinds, scope);
     }
+    write_clipboard_settings(&mut text);
     text
+}
+
+/// Each with its default value. A program in a terminal that isn't open in Focus never reaches the clipboard.
+fn write_clipboard_settings(text: &mut String) {
+    let settings = ProgramClipboardSettings::default();
+    let _ = writeln!(
+        text,
+        "\n-- clipboard: what programs in a terminal may do with it. One in a terminal that isn't open never can."
+    );
+    for &setting in ProgramClipboardSettingName::ALL {
+        let _ = writeln!(
+            text,
+            "cipo.clipboard.{} = {} -- {}",
+            setting.config_name(),
+            settings.value_of(setting),
+            setting.what_it_does()
+        );
+    }
 }
 
 fn write_scope(text: &mut String, keybinds: &Keybinds, scope: KeyScope) {
@@ -69,5 +90,7 @@ mod tests {
             "cipo.keymap.set(\"everywhere\", \"ctrl+k\", \"search.focus_field\") -- Put the cursor in the search"
         ));
         assert!(text.contains("-- \"node.rename\" also runs here"));
+        assert!(text.contains("cipo.clipboard.programs_can_copy = true -- A copy"));
+        assert!(text.contains("-- \"clipboard.toggle_copies_from_programs\" also runs here"));
     }
 }

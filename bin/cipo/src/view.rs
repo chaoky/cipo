@@ -75,6 +75,8 @@ pub(crate) struct WindowContents {
     pub conflict: Option<Conflict>,
     /// Something that has happened, for as long as it's news.
     pub toast: Option<Toast>,
+    /// The quiet note about the clipboard at the bottom right: a program's copy, or copies turned on or off.
+    pub program_clipboard_note: Option<crate::program_clipboard::ProgramClipboardNote>,
     pub naming: Option<Name>,
     pub selected: Option<NodeInfo>,
     /// What the menu of the selected node holds.
@@ -229,6 +231,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
         problems: problems.join("\n\n"),
         conflict: conflict(model),
         toast: model.notice.as_ref().map(|notice| toast(model, notice)),
+        program_clipboard_note: model.program_clipboard.latest_note.clone(),
         selected: model.selected().map(|node| info(model, on_map, node)),
         actions: model
             .selected()
