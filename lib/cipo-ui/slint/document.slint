@@ -426,6 +426,7 @@ component NodeLinkingHereRowView inherits Press {
 
                 Text {
                     text: root.linking.node.title;
+                    horizontal-stretch: 0;
                     overflow: elide;
                     font-size: 15px;
                     color: Theme.text;
@@ -437,6 +438,11 @@ component NodeLinkingHereRowView inherits Press {
                     font-size: 13px;
                     color: Theme.resting;
                     vertical-alignment: center;
+                }
+
+                // Keeps what's above right after the title.
+                Rectangle {
+                    horizontal-stretch: 1;
                 }
             }
 
@@ -454,6 +460,8 @@ component NodeLinkingHereRowView inherits Press {
 // edge, so this isn't in the table of edges. Each row opens its node, as the link in its text would.
 component NodesLinkingHere inherits VerticalLayout {
     padding-top: 14px;
+    // In line with the text, past the gutter where blocks have their drag handles.
+    padding-left: Cipo.editable ? 20px : 0px;
     spacing: 2px;
 
     Rectangle {
