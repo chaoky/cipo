@@ -51,7 +51,9 @@ use anyhow::{Result, ensure};
 #[cfg(feature = "native")]
 use cipo_core::{Actor, Command, Kind, LocalRunningState, NodeRunState, RexTerminalAddress, store};
 #[cfg(feature = "native")]
-use rex_client::{Block, Client, Event, Input, Session, Size, TerminalOutputStream, Theme};
+use rex_client::{
+    Block, Client, Event, Input, ListeningPort, Session, Size, TerminalOutputStream, Theme,
+};
 #[cfg(feature = "native")]
 use std::{collections::BTreeMap, time::Duration};
 
@@ -325,6 +327,10 @@ impl<'a> RexConnection<'a> {
         let block = match event {
             Event::Changed(block) => block,
             Event::Closed(block) => return self.closed(block),
+            Event::ListeningPortsChanged { block, ports } => {
+                self.listening_ports_changed(block, ports);
+                return Ok(());
+            }
         };
         if node_of(&self.local, block).is_none() {
             // It may be an agent that `cipo mcp` has started. If that isn't noted yet, `look_at_new` finds it.
@@ -358,12 +364,42 @@ impl<'a> RexConnection<'a> {
             return Ok(());
         };
         let is_agent = self.local.nodes[node].claude_session.is_some();
+        let doing = ProgramActivity::from(status, activity, is_agent);
+        let listening_ports = match doing {
+            ProgramActivity::Ended => Vec::new(),
+            _ => self.listening_ports(node, &block).await?,
+        };
         let seen = ObservedActivity {
-            doing: ProgramActivity::from(status, activity, is_agent),
+            doing,
             terminal: to_saved(&block),
+            listening_ports,
         };
         self.seen.insert(node.into(), seen);
         Ok(())
+    }
+
+    /// Asked once for each terminal. After that, Rex tells of changes with `Event::ListeningPortsChanged`.
+    /// A Rex that can't tell has nothing to show, and that's no reason to stop.
+    async fn listening_ports(&self, node: &str, block: &Block) -> Result<Vec<ListeningPort>> {
+        let seen = self.seen.get(node);
+        let known = seen.filter(|seen| seen.terminal == to_saved(block));
+        if let Some(known) = known {
+            return Ok(known.listening_ports.clone());
+        }
+        let asked = self.client.listening_ports(block).await;
+        Ok(self.unless_lost(asked)?.unwrap_or_default())
+    }
+
+    /// Keeps what Rex says a terminal listens on now. A terminal not looked at yet gets its ports when it is.
+    fn listening_ports_changed(&mut self, block: &str, ports: &[ListeningPort]) {
+        let mut seen = self.seen.values_mut();
+        let Some(seen) = seen.find(|seen| seen.terminal.block == block) else {
+            return;
+        };
+        if seen.listening_ports != ports && seen.doing != ProgramActivity::Ended {
+            seen.listening_ports = ports.to_vec();
+            self.report();
+        }
     }
 
     /// Forgets a terminal that's gone. Its node can have another one by now, from a second window or

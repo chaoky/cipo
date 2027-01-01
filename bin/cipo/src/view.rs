@@ -7,6 +7,7 @@ use crate::{
     edges::Field,
     edges::view::{hue, kinds, pattern, table},
     editing::view::{conflict, editor, name},
+    listening_ports::{listening_ports_line, listening_ports_of, listening_ports_shown},
     model::Model,
     model::OpenFailureReason,
     model::RenamedKind,
@@ -34,6 +35,7 @@ use cipo_core::{
     Graph, Kind, Link, Node, Refusal, Verb,
     layout::{self, Row},
 };
+use rex_client::ListeningPort;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -590,13 +592,18 @@ fn ended(model: &Model, node: &Node) -> bool {
 
 pub(crate) fn info(model: &Model, inside: &Descendants, node: &Node) -> NodeInfo {
     let doing = model.doing(node);
+    let ports = listening_ports_of(model, node);
+    let shown_ports = listening_ports_shown(ports);
     NodeInfo {
         id: node.id.as_str().into(),
         kind: kind(node.kind),
         title: node.title.as_str().into(),
         status: status(node.kind, doing),
-        tip: tip(node, doing, model.is_archived(node)).into(),
+        tip: tip(node, doing, model.is_archived(node), ports).into(),
         attention: attention(model, inside, node).into(),
+        first_listening_port: shown_ports.first,
+        second_listening_port: shown_ports.second,
+        more_listening_ports: shown_ports.more as i32,
     }
 }
 
@@ -630,8 +637,13 @@ fn status_name(kind: Kind, status: Status) -> &'static str {
     }
 }
 
-/// The status, and below it the question, what it's at, or what the node says.
-fn tip(node: &Node, doing: Option<&ProgramActivity>, is_archived: bool) -> String {
+/// The status, and below it the question, what it's at, or what the node says, and the ports it listens on.
+fn tip(
+    node: &Node,
+    doing: Option<&ProgramActivity>,
+    is_archived: bool,
+    ports: &[ListeningPort],
+) -> String {
     let status = match is_archived {
         true => "Archived",
         false => status_name(node.kind, status(node.kind, doing)),
@@ -642,7 +654,8 @@ fn tip(node: &Node, doing: Option<&ProgramActivity>, is_archived: bool) -> Strin
         }
         _ => node.gist(),
     };
-    let lines = [status, &more].into_iter();
+    let ports = listening_ports_line(ports);
+    let lines = [status, &more, &ports].into_iter();
     let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
     lines.join("\n")
 }

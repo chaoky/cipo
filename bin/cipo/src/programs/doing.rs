@@ -1,5 +1,5 @@
 use cipo_core::{ProgramStatus, RexTerminalAddress};
-use rex_client::{Activity, Status};
+use rex_client::{Activity, ListeningPort, Status};
 
 /// What a node's program is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub enum ProgramActivity {
 pub struct ObservedActivity {
     pub doing: ProgramActivity,
     pub terminal: RexTerminalAddress,
+    /// The TCP ports that its programs listen on, such as a dev server's, sorted by number.
+    pub listening_ports: Vec<ListeningPort>,
 }
 
 impl ProgramActivity {

@@ -166,6 +166,7 @@ const DEFAULT_KEYBINDS: &[(KeyScope, &str, WindowCommand)] = &[
     (TreeRow, "alt+right", MoveTreeRowIntoRowAbove),
     (TreeRow, "alt+left", MoveTreeRowOutOfParent),
     (MapCard, "f2", RenameNode),
+    (MapCard, "o", OpenListeningPort),
     (SearchField, "return", GoToNextSearchMatch),
     (SearchField, "shift+return", GoToPreviousSearchMatch),
     (SearchField, "escape", ClearOrLeaveSearch),

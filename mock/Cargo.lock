@@ -740,6 +740,7 @@ dependencies = [
  "i-slint-core",
  "js-sys",
  "png",
+ "rex-client",
  "slint",
  "tempfile",
  "wasm-bindgen",

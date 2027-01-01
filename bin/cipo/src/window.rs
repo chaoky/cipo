@@ -646,6 +646,14 @@ impl Window {
         cipo.on_stop_typing(alone(|| Message::StopTyping));
         cipo.on_keep_mine(with_text(Message::KeepMine));
         cipo.on_use_theirs(with_text(Message::UseTheirs));
+        cipo.on_open_listening_port({
+            let send = send.clone();
+            move |node, number| {
+                let node = node.into();
+                let number = u16::try_from(number).ok().filter(|number| *number != 0);
+                send(Message::OpenListeningPort { node, number });
+            }
+        });
         cipo.on_rename({
             let send = send.clone();
             move |node, row| {

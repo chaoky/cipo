@@ -1,7 +1,8 @@
 use super::*;
 use crate::{
     programs::ConnectionNews, update::Effect, update::Message, update::tests::ask,
-    update::tests::sample, update::tests::says, update::tests::terminal_of, update::update,
+    update::tests::listens, update::tests::port, update::tests::sample, update::tests::says,
+    update::tests::terminal_of, update::update,
 };
 use cipo_core::{Edge, LocalRunningState, NodeRunState};
 
@@ -246,6 +247,40 @@ fn a_tip_has_the_status_and_the_gist_or_what_the_agent_is_at() {
     );
     assert_eq!(told(&model, "mail").1, "Working\nTests");
     assert_eq!(view(&model).working, 1);
+}
+
+#[test]
+fn a_terminal_shows_the_ports_it_listens_on_until_its_program_ends() {
+    use rex_client::ListeningAddress::EveryAddress;
+    let mut model = sample();
+    let ports = [3000, 5173, 9229].map(|number| port(number, EveryAddress));
+    update(&mut model, listens("dev", ports.to_vec()));
+    let shown = view(&model);
+    let dev = row(&shown, "dev");
+    assert_eq!(
+        (
+            dev.first_listening_port.label.as_str(),
+            dev.second_listening_port.label.as_str()
+        ),
+        (":3000", ":5173")
+    );
+    assert_eq!(dev.more_listening_ports, 1);
+    assert!(dev.first_listening_port.can_open);
+    assert!(
+        dev.tip.ends_with("\nListening on :3000, :5173 and :9229"),
+        "{}",
+        dev.tip
+    );
+
+    update(&mut model, says([("dev", ProgramActivity::Ended)]));
+    let shown = view(&model);
+    assert_eq!(row(&shown, "dev").first_listening_port.number, 0);
+    update(&mut model, listens("dev", ports.into()));
+    update(
+        &mut model,
+        Message::News(ConnectionNews::Offline("gone".into())),
+    );
+    assert_eq!(row(&view(&model), "dev").more_listening_ports, 0);
 }
 
 #[test]

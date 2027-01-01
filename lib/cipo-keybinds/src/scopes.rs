@@ -92,7 +92,7 @@ impl KeyScope {
                 MoveTreeRowIntoRowAbove,
                 MoveTreeRowOutOfParent,
             ],
-            KeyScope::MapCard => &[RenameNode],
+            KeyScope::MapCard => &[RenameNode, OpenListeningPort],
             KeyScope::SearchField => &[
                 GoToNextSearchMatch,
                 GoToPreviousSearchMatch,

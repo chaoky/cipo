@@ -1,6 +1,12 @@
 import { Theme } from "theme.slint";
 import { Keyboard, KeyScope, Cipo, WindowCommand } from "types.slint";
-import { IconButton, KindIcon, NameField, Press } from "parts.slint";
+import {
+    IconButton,
+    KindIcon,
+    ListeningPortButton,
+    NameField,
+    Press,
+} from "parts.slint";
 import { Meter } from "meter.slint";
 
 // One row, or two where there's no room for that: the controls, and below them the title.
@@ -88,6 +94,37 @@ export component Bar inherits Rectangle {
                 vertical-alignment: center;
                 font-size: 22px;
                 color: Theme.accent;
+            }
+        }
+
+        // The ports that its terminal listens on, as on its card. A narrow bar keeps its room for the title.
+        if Cipo.has-selection && !root.naming && !root.narrow && Cipo.selected.first-listening-port.number != 0: HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+
+                ListeningPortButton {
+                    port: Cipo.selected.first-listening-port;
+                    node-id: Cipo.selected.id;
+                }
+            }
+
+            if Cipo.selected.second-listening-port.number != 0: VerticalLayout {
+                alignment: center;
+
+                ListeningPortButton {
+                    port: Cipo.selected.second-listening-port;
+                    node-id: Cipo.selected.id;
+                }
+            }
+
+            if Cipo.selected.more-listening-ports > 0: Text {
+                text: "+" + Cipo.selected.more-listening-ports;
+                vertical-alignment: center;
+                font-size: 13px;
+                color: Theme.text;
             }
         }
 

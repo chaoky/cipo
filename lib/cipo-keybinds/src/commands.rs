@@ -42,6 +42,7 @@ window_commands! {
     CancelTreeRowDrag => "tree.cancel_row_drag", "Stop dragging a tree row, leaving it where it was.";
     CloseMenu => "menu.close", "Close the open menu or dialog.";
     RenameNode => "node.rename", "Rename the node whose row, card or title has the keyboard, or else the selected one.";
+    OpenListeningPort => "node.open_listening_port", "Open the first port that the terminal of the card's node listens on, such as a dev server's, in the browser.";
     UndoLastChange => "undo.last_change", "Undo the change that the toast names.";
     MoveTreeRowUp => "tree.move_row_up", "Move the tree row above the one before it.";
     MoveTreeRowDown => "tree.move_row_down", "Move the tree row below the one after it.";

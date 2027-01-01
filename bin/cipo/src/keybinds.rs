@@ -207,6 +207,7 @@ same_variants!(
         CancelTreeRowDrag,
         CloseMenu,
         RenameNode,
+        OpenListeningPort,
         UndoLastChange,
         MoveTreeRowUp,
         MoveTreeRowDown,

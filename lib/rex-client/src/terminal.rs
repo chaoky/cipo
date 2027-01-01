@@ -1,7 +1,9 @@
 //! What Rex can do with terminals.
 
 #[cfg(feature = "client")]
-use crate::{Client, Input, SpawnRequest, Theme};
+use crate::{
+    Client, Input, ListeningPort, SpawnRequest, Theme, listening_ports::read_listening_ports,
+};
 #[cfg(feature = "client")]
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -163,6 +165,14 @@ impl Client {
         self.method(block, "process", json!({}))
             .await
             .map(|answer| Activity::read(&answer))
+    }
+
+    /// The TCP ports that the terminal's programs listen on. Rex tells of later changes with
+    /// `Event::ListeningPortsChanged`.
+    pub async fn listening_ports(&self, block: &Block) -> Result<Vec<ListeningPort>> {
+        self.method(block, "ports", json!({}))
+            .await
+            .map(|answer| read_listening_ports(&answer))
     }
 
     /// The screen as text with escape codes, below everything that has scrolled away. An error if the end of it

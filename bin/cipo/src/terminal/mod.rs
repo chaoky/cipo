@@ -14,6 +14,7 @@ use crate::{
 use cipo_core::Node;
 use cipo_keybinds::{KeyScope, WindowCommand};
 use input::{Mode, Pointer, TerminalAction, Wheel};
+pub(crate) use links::open as open_in_browser;
 use links::{Opening, opening};
 use rex_client::{CellPosition, Input, Size};
 use slint::ComponentHandle;
