@@ -74,7 +74,7 @@ pub(crate) fn program_copied_text(
     if !settings.programs_can_copy_to_clipboard {
         note(
             &mut model.program_clipboard,
-            "Not copied: programs can't copy to the clipboard now".into(),
+            "Not copied: copies from programs are off".into(),
         );
         return vec![];
     }
@@ -196,7 +196,7 @@ mod tests {
         assert!(put_on_clipboard(&effects).is_empty());
         assert_eq!(
             note_words(&model),
-            Some("Not copied: programs can't copy to the clipboard now")
+            Some("Not copied: copies from programs are off")
         );
         update(&mut model, Message::ToggleProgramCopiesToClipboard);
         let effects = copies(&mut model, "dev", Read("x".into()));

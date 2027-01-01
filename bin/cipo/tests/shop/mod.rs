@@ -50,7 +50,7 @@ pub(crate) fn open_with_keybinds_config(lua: Option<&str>) -> Shop {
     if let Some(lua) = lua {
         let path = folder.path().join("config.lua");
         fs::write(&path, lua).unwrap();
-        config.keybinds_config_file = Some(path);
+        config.lua_config_file = Some(path);
     }
     let app = App::new(config).unwrap();
     app.window().show().unwrap();
