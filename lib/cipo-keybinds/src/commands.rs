@@ -51,6 +51,7 @@ window_commands! {
     GoToPreviousSearchMatch => "search.previous_match", "Go to the match before.";
     ClearOrLeaveSearch => "search.clear_or_leave", "Empty the search, or leave it when it's empty.";
     StartEditingNote => "note.start_editing", "Start editing the note in Focus.";
+    GoToNodesLinkingHere => "note.go_to_nodes_linking_here", "Go to the list of notes and recaps that link to the node in Focus, at the foot of its text.";
     StopEditingNote => "note.stop_editing", "Stop editing the note, which is saved.";
     ContinueNoteList => "note_editor.continue_list", "In a list item of the note's source, start the next item; in an empty one, move it out a level or end the list.";
     IndentNoteListItems => "note_editor.indent_list_items", "Move the list items that the selection touches in a level.";

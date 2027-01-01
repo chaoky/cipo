@@ -10,6 +10,7 @@ use crate::{
     model::Model,
     model::OpenFailureReason,
     model::RenamedKind,
+    nodes_linking_here::rows_linking_to,
     programs::ProgramActivity,
     projects_in_sidebar::{ProjectSectionsShown, project_sections},
     search,
@@ -159,6 +160,8 @@ pub enum Focus {
         editable: bool,
         /// What to know before the text, or why there's none. Often empty.
         about: String,
+        /// The notes and recaps that link to it, for the list at the foot of the text.
+        nodes_linking_here: Vec<ui::NodeLinkingHereRow>,
     },
     Editor {
         node: String,
@@ -236,7 +239,7 @@ pub(crate) fn view(model: &Model) -> WindowContents {
             .unwrap_or_default(),
         focus: editor(model).or_else(|| {
             let node = model.selected().filter(|_| model.focus);
-            node.map(|node| focus(model, node))
+            node.map(|node| focus(model, on_map, node))
         }),
         project_sections: project_sections(model),
     }
@@ -532,7 +535,7 @@ fn card(model: &Model, inside: &Descendants, node: &Node, place: &layout::Card) 
     }
 }
 
-fn focus(model: &Model, node: &Node) -> Focus {
+fn focus(model: &Model, inside: &Descendants, node: &Node) -> Focus {
     if model.has_terminal(node) {
         Focus::Terminal {
             node: node.clone(),
@@ -549,6 +552,7 @@ fn focus(model: &Model, node: &Node) -> Focus {
             markdown: text.clone(),
             editable: node.kind == Kind::Note && !model.is_archived(node),
             about: about(model, node),
+            nodes_linking_here: rows_linking_to(model, inside, node),
         }
     }
 }

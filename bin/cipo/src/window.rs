@@ -53,6 +53,7 @@ pub(crate) struct Window {
     loose: Rc<VecModel<ui::TreeRow>>,
     cards: Rc<VecModel<ui::Card>>,
     text: Rc<VecModel<ui::TextBlock>>,
+    nodes_linking_here: Rc<VecModel<ui::NodeLinkingHereRow>>,
     actions: Rc<VecModel<ui::NodeAction>>,
     lines: Rc<VecModel<ui::MapLine>>,
     edges: Rc<VecModel<ui::EdgeRow>>,
@@ -76,6 +77,7 @@ impl Window {
             loose: Rc::default(),
             cards: Rc::default(),
             text: Rc::default(),
+            nodes_linking_here: Rc::default(),
             actions: Rc::default(),
             lines: Rc::default(),
             edges: Rc::default(),
@@ -97,6 +99,7 @@ impl Window {
         cipo.set_loose(ModelRc::from(window.loose.clone()));
         cipo.set_cards(ModelRc::from(window.cards.clone()));
         cipo.set_text(ModelRc::from(window.text.clone()));
+        cipo.set_nodes_linking_here(ModelRc::from(window.nodes_linking_here.clone()));
         cipo.set_actions(ModelRc::from(window.actions.clone()));
         cipo.set_lines(ModelRc::from(window.lines.clone()));
         cipo.set_edges(ModelRc::from(window.edges.clone()));
@@ -204,6 +207,10 @@ impl Window {
         cipo.on_has_card(move |id| tracked(&cards).any(|card| card.node.id == id));
         let edges = self.edges.clone();
         cipo.on_has_edge(move |key| tracked(&edges).any(|row| is_part_of(&key, &row.key)));
+        let nodes_linking_here = self.nodes_linking_here.clone();
+        cipo.on_has_node_linking_here(move |id| {
+            tracked(&nodes_linking_here).any(|row| row.node.id == id)
+        });
         let text = self.text.clone();
         cipo.on_has_task(move |line| {
             // Blocks change in place, so their number says too little.
@@ -422,17 +429,18 @@ impl Window {
         cipo.set_focus(focus.is_some());
         cipo.set_terminal(matches!(focus, Some(Focus::Terminal { .. })));
         cipo.set_writing(matches!(focus, Some(Focus::Editor { .. })));
-        let text = match focus {
+        let (text, nodes_linking_here) = match focus {
             Some(Focus::Text {
                 blocks,
                 markdown,
                 editable,
                 about,
+                nodes_linking_here,
             }) => {
                 *self.markdown_in_focus.borrow_mut() = markdown;
                 cipo.set_editable(editable);
                 cipo.set_about_text(about.into());
-                blocks
+                (blocks, nodes_linking_here)
             }
             Some(Focus::Editor {
                 node,
@@ -450,12 +458,15 @@ impl Window {
                 cipo.set_draft(text.into());
                 cipo.set_caret(caret as i32);
                 cipo.set_writing_node(node.into());
-                vec![]
+                (vec![], vec![])
             }
-            _ => vec![],
+            _ => (vec![], vec![]),
         };
         // The same places hold other texts, which are cheap to change.
         replace(&self.text, text, |_, _| true);
+        replace(&self.nodes_linking_here, nodes_linking_here, |a, b| {
+            a.node.id == b.node.id
+        });
     }
 
     fn show_map(&self, map: Map) {

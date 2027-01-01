@@ -2,7 +2,7 @@
 
 use cipo::{
     App, Config, Message,
-    ui::{AppWindow, Cipo, ColorThemeChoice, Kind, Theme},
+    ui::{AppWindow, Cipo, ColorThemeChoice, Keyboard, Kind, Theme},
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
@@ -247,6 +247,44 @@ fn a_sleeping_agent_shows_its_recap_and_links_lead_on() {
         cipo.get_terminal(),
         "an agent without a recap has a terminal"
     );
+}
+
+#[test]
+fn each_node_linking_to_the_text_in_focus_opens_its_source() {
+    let (_folder, app) = open();
+    let cipo = app.window().global::<Cipo>();
+    app.send(Message::Open("paynote".into()));
+    let titles: Vec<SharedString> = cipo
+        .get_nodes_linking_here()
+        .iter()
+        .map(|row| row.node.title)
+        .collect();
+    assert_eq!(titles, ["Email receipts"]);
+    let row =
+        ElementHandle::find_by_accessible_label(app.window(), "Email receipts").find(|element| {
+            element
+                .accessible_description()
+                .is_some_and(|more| more.contains("Send when the order ships"))
+        });
+    row.expect("a row under the text")
+        .invoke_accessible_default_action();
+    mock_elapsed_time(Duration::from_millis(16));
+    assert_eq!(selected(&app), "Email receipts");
+    assert!(cipo.get_focus() && !cipo.get_terminal());
+}
+
+#[test]
+fn a_key_takes_the_keyboard_from_the_text_to_the_nodes_linking_to_it() {
+    let (_folder, app) = open();
+    let cipo = app.window().global::<Cipo>();
+    app.send(Message::Open("paynote".into()));
+    cipo.invoke_give_keyboard(Keyboard::Content);
+    mock_elapsed_time(Duration::from_millis(16));
+    keys(app.window(), &[Key::Control.into(), Key::Shift.into(), 'b']);
+    assert_eq!(cipo.get_keyboard(), Keyboard::NodeLinkingHere);
+    assert_eq!(cipo.get_keyboard_key(), "mail");
+    keys(app.window(), &[Key::Return.into()]);
+    assert_eq!(selected(&app), "Email receipts");
 }
 
 #[test]

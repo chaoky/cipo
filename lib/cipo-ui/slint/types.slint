@@ -23,6 +23,8 @@ export enum Keyboard {
     undo,
     edge,
     link,
+    // A row of the list of nodes that link to the one in Focus.
+    node-linking-here,
 }
 
 // What a search does with the tree and the map: bring a match into view, go back to where they were before, or
@@ -197,6 +199,15 @@ export struct TextBlock {
     first-line-after-section: int,
 }
 
+// A node whose text links to the one in Focus, at the foot of its text.
+export struct NodeLinkingHereRow {
+    node: NodeInfo,
+    // The first line of its text with such a link, as it reads.
+    line: string,
+    // How many links it has here when that's more than one, and whether it's archived. Often empty.
+    more: string,
+}
+
 export enum MarkdownKeyEffect {
     // The key types or moves as it always does.
     none,
@@ -294,6 +305,7 @@ export enum WindowCommand {
     go-to-previous-search-match,
     clear-or-leave-search,
     start-editing-note,
+    go-to-nodes-linking-here,
     stop-editing-note,
     continue-note-list,
     indent-note-list-items,
@@ -667,7 +679,7 @@ export global Cipo {
     // What had the keyboard isn't there any more. Slint then sends keys to nobody, not even the shortcuts.
     out property <bool> keyboard-lost: root.is-gone(root.keyboard);
     pure function is-gone(part: Keyboard) -> bool {
-        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new)));
+        return (part == Keyboard.name && !root.naming) || (part == Keyboard.search && !root.sidebar) || (part == Keyboard.search && root.keyboard-key == "clear" && root.search == "") || (part == Keyboard.row && !(root.sidebar && root.has-row(root.keyboard-key))) || (part == Keyboard.card && (root.focus || !root.has-card(root.keyboard-key))) || (part == Keyboard.sidebar && !root.sidebar) || (part == Keyboard.map && root.focus) || (part == Keyboard.content && !root.focus) || (part == Keyboard.task && !(root.focus && root.editable && root.has-task(root.keyboard-key))) || (part == Keyboard.title && !root.has-selection) || (part == Keyboard.actions && !root.has-selection) || (part == Keyboard.problem && root.problem == "") || (part == Keyboard.needing && root.needing == 0) || (part == Keyboard.choice && root.conflict.text == "") || (part == Keyboard.undo && (root.conflict.text != "" || root.toast.text == "")) || (part == Keyboard.edge && !(root.table && root.has-edge(root.keyboard-key))) || (part == Keyboard.link && (!root.table || root.read-only || (root.keyboard-key == "line" && !root.link-is-new))) || (part == Keyboard.node-linking-here && !(root.focus && !root.writing && root.has-node-linking-here(root.keyboard-key)));
     }
 
     function leave-table() {
@@ -711,7 +723,7 @@ export global Cipo {
                 root.leave-table();
             }
         }
-        if (root.focus && (root.keyboard == Keyboard.card || root.keyboard == Keyboard.map || (root.keyboard == Keyboard.task && root.is-gone(Keyboard.task)))) {
+        if (root.focus && (root.keyboard == Keyboard.card || root.keyboard == Keyboard.map || (root.keyboard == Keyboard.task && root.is-gone(Keyboard.task)) || (root.keyboard == Keyboard.node-linking-here && root.is-gone(Keyboard.node-linking-here)))) {
             root.give-keyboard(Keyboard.content);
         } else if (root.keyboard == Keyboard.card && root.is-gone(Keyboard.card) && root.has-selection) {
             root.keyboard-key = root.selected.id;
@@ -737,6 +749,9 @@ export global Cipo {
     in property <bool> editable;
     // What to know before the text, or why there's none. Often empty.
     in property <string> about-text;
+    // The nodes whose text links to the one in Focus. Empty for a terminal and while a note is edited.
+    in property <[NodeLinkingHereRow]> nodes-linking-here;
+    pure callback has-node-linking-here(id: string) -> bool;
     // Edits the text, from the line at this share of a block's height.
     callback edit-text-at(line: int, lines: int, share: float);
     callback edit-text();

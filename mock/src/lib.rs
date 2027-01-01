@@ -46,23 +46,37 @@ pub fn start() {
     let app =
         open_with_keybinds(Path::new(PROJECT), keybinds).expect("the example can't be opened");
     #[cfg(target_arch = "wasm32")]
-    if let Some(note) = demo_note_in_address(&address_query()) {
-        open_demo_note_as_it_looks(&app, Path::new(PROJECT), note)
-            .expect("the demo note can't be added");
-    }
+    open_what_the_address_asks_for(&app);
     app.window().run().expect("the window can't run");
 }
 
 /// The part of a demo page's address that asks for a note, such as `?open-demo-note=try-the-editor`.
 const DEMO_NOTE_QUERY_KEY: &str = "open-demo-note";
 
+/// The part that opens a node of the example in Focus, such as `?open-node=paynote`, after any demo note is in.
+const NODE_TO_OPEN_QUERY_KEY: &str = "open-node";
+
 /// The demo note that the address asks for, if there is one by that ID.
 pub fn demo_note_in_address(query: &str) -> Option<&'static str> {
-    let asked = query.trim_start_matches('?').split('&').find_map(|pair| {
-        let (key, value) = pair.split_once('=')?;
-        (key == DEMO_NOTE_QUERY_KEY).then_some(value)
-    })?;
+    let asked = value_in_address(query, DEMO_NOTE_QUERY_KEY)?;
     DEMO_NOTES.iter().map(|(id, _)| *id).find(|id| *id == asked)
+}
+
+/// The node that the address asks to open, if it's in the example or among the demo notes.
+pub fn node_to_open_in_address(query: &str) -> Option<&'static str> {
+    let asked = value_in_address(query, NODE_TO_OPEN_QUERY_KEY)?;
+    let example_ids = EXAMPLE
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix(".cipo/nodes/")?.strip_suffix(".md"));
+    let demo_note_ids = DEMO_NOTES.iter().map(|(id, _)| *id);
+    example_ids.chain(demo_note_ids).find(|id| *id == asked)
+}
+
+fn value_in_address<'a>(query: &'a str, wanted_key: &str) -> Option<&'a str> {
+    query.trim_start_matches('?').split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        (key == wanted_key).then_some(value)
+    })
 }
 
 /// Adds a demo note to the example and opens it as it looks, as a page that shows off the editor wants. A
@@ -75,6 +89,19 @@ pub fn open_demo_note_as_it_looks(app: &App, folder: &Path, id: &str) -> Result<
     app.reload();
     app.send(Message::Open(id.into()));
     Ok(())
+}
+
+/// A demo note, then a node to open, as in `?open-demo-note=launch-week-plan&open-node=paynote`.
+#[cfg(target_arch = "wasm32")]
+fn open_what_the_address_asks_for(app: &App) {
+    let query = address_query();
+    if let Some(note) = demo_note_in_address(&query) {
+        open_demo_note_as_it_looks(app, Path::new(PROJECT), note)
+            .expect("the demo note can't be added");
+    }
+    if let Some(node) = node_to_open_in_address(&query) {
+        app.send(Message::Open(node.into()));
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -209,5 +236,22 @@ mod tests {
         );
         assert_eq!(demo_note_in_address("?open-demo-note=missing"), None);
         assert_eq!(demo_note_in_address(""), None);
+    }
+
+    #[test]
+    fn a_node_to_open_is_found_from_the_address() {
+        assert_eq!(
+            node_to_open_in_address("?open-demo-note=launch-week-plan&open-node=paynote"),
+            Some("paynote")
+        );
+        assert_eq!(
+            node_to_open_in_address("?open-node=launch-week-plan"),
+            Some("launch-week-plan")
+        );
+        assert_eq!(node_to_open_in_address("?open-node=nobody"), None);
+        assert_eq!(
+            node_to_open_in_address("?open-demo-note=try-the-editor"),
+            None
+        );
     }
 }
